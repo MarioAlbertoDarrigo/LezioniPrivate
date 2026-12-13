@@ -1,5 +1,7 @@
 # GitHub Copilot CLI status and Remote Approval
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non aggiornato alle decisioni del nostro fork (nel quale Claude Code e gli altri assistenti non-Cursor sono esclusi; consulta [`ROADMAP.md`](../ROADMAP.md) e [`docs/ANALISI_FORK.md`](ANALISI_FORK.md)).
+
 PhoneBox can show whether a [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli) session is
 **Working**, has **Turn finished** or **Needs attention** (a permission prompt or a question waiting for you), and how
 long ago that changed. Copilot CLI runs a small script from its hooks, and the script sends the state to the agent's

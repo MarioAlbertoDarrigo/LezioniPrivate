@@ -1,5 +1,7 @@
 # Pull request integration status
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso; consulta [`ROADMAP.md`](../ROADMAP.md) e [`docs/ANALISI_FORK.md`](ANALISI_FORK.md)).
+
 This records the reviewed scope after PhoneBox 0.7.0. An adapted contribution is credited in the changelog;
 it does not mean the original branch can be merged unchanged over newer fixes.
 

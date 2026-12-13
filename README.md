@@ -37,6 +37,7 @@ Progettato per funzionare <b>100% offline</b>, con accesso a internet limitato a
 <p align="center">
   <a href="ROADMAP.md"><b>Roadmap (MVP e Backlog)</b></a> ·
   <a href="docs/ANALISI_FORK.md"><b>Analisi Tecnica e Audit del Fork</b></a> ·
+  <a href="docs/SICUREZZA.md"><b>Specifica di Sicurezza e Rete</b></a> ·
   <a href="docs/UPSTREAM_SYNC.md"><b>Sincronizzazione Upstream</b></a> ·
   <a href="NOTICE"><b>Notice &amp; Copyright</b></a> ·
   <a href="LICENSE"><b>Licenza MIT</b></a>
@@ -49,12 +50,12 @@ Progettato per funzionare <b>100% offline</b>, con accesso a internet limitato a
 
 ## Panoramica del Fork
 
-Questo repository è un fork personalizzato di [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) (`v0.11.2`, rilasciato sotto licenza MIT da Ersin KOÇ), mantenendo la storia Git upstream e preparando la piattaforma per le seguenti scelte progettuali:
+Questo repository è un fork personalizzato di [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) (rilasciato sotto licenza MIT da Ersin KOÇ), importato da `upstream/main` al commit `46f72ad2d6a7ddf9514c988037e67589b6cc795b` (ovvero il tag `v0.11.2` [`1296f89eeb2fc1136b3eaf543f09d3a765387662`] più 2 commit: `e976075a` per i manifest 0.11.2 e `46f72ad2` per il pairing tramite link negli appunti senza fotocamera `#988`), preservando l'intera storia Git upstream e preparando la piattaforma per le seguenti scelte progettuali:
 
-- **PC di riferimento: macOS (`osx-arm64` / `osx-x64`)**: l'agent desktop (`.NET 10`) dà priorità a build, test ed esecuzione su macOS (Apple Silicon e Intel), pur preservando la compatibilità multi-piattaforma (Windows e Linux) del codice upstream.
+- **PC di riferimento: macOS Apple Silicon (`osx-arm64`)**: l'agent desktop (`.NET 10`) dà priorità assoluta a build, test, istruzioni ed esecuzione su **macOS Apple Silicon (`osx-arm64`)**, pur preservando la compatibilità per gli altri target (`osx-x64`, Windows e Linux) del codice upstream.
 - **Telefono di test: Emulatore Android e Android 5.0+ (API 21)**: l'app Android (`Kotlin + WebView`, `minSdk = 21`) può essere provata direttamente nell'**Emulatore Android** su macOS oppure installata tramite sideload APK su telefoni fisici Android 5.0+.
 - **Connessione USB (`adb reverse`) e Wi-Fi locale (LAN)**: entrambe le modalità sono supportate e documentate nell'MVP, incluso il caso dell'emulatore Android collegato via `adb reverse` o tramite rete virtuale verso l'host macOS (`10.0.2.2` / IP LAN).
-- **Regola Internet / Offline**: tutte le funzionalità dell'MVP operano **offline**; l'accesso alla rete esterna è consentito esclusivamente per funzioni opzionali dotate di un interruttore chiaro per spegnerle (es. meteo) e, ove possibile, mediate dall'agent desktop anziché effettuate direttamente dal telefono.
+- **Politica Internet / Offline**: tutte le funzionalità dell'MVP operano **offline** e **nessun dato esce dalla rete locale**, con le sole eccezioni del **Meteo** (opzionale e disattivabile, mediato dall'agent desktop) e, nel futuro Backlog post-MVP, dei moduli **Cursor** (Cloud Agents API) e **Grok Bot** (lancio routine via webhook + apertura app), che saranno accesi di default ma sempre disattivabili dalle impostazioni.
 
 ---
 
@@ -97,18 +98,17 @@ Quando l'agent si avvia:
 - L'interfaccia delle **Impostazioni e l'Editor del Layout** sono accessibili su: <http://127.0.0.1:8765>
 - Sulla barra dei menu di macOS compare l'icona di PhoneBox.
 
-#### Creazione del bundle `PhoneBox.app` e del `.dmg` per macOS
-Per generare il pacchetto `.dmg` pronto all'uso (`PhoneBox.app` autocontenuto, senza bisogno del runtime .NET installato):
+#### Creazione del bundle `PhoneBox.app` e del `.dmg` per macOS Apple Silicon (`osx-arm64`)
+Per generare il pacchetto `.dmg` pronto all'uso (`PhoneBox.app` autocontenuto per **Apple Silicon `osx-arm64`**, senza bisogno del runtime .NET installato):
 
 ```bash
-# Compila per l'architettura del tuo Mac (osx-arm64 su Apple Silicon, osx-x64 su Intel)
-./scripts/build.sh
-
-# Oppure specifica esplicitamente il target:
+# Compila per macOS Apple Silicon (osx-arm64, default su Mac M1/M2/M3/M4)
 ./scripts/build.sh osx-arm64
+
+# (Opzionale: per compilare anche il target Intel osx-x64)
 ./scripts/build.sh osx-x64
 ```
-Il file risultante viene salvato in `dist/PhoneBox-0.11.2-<rid>.dmg`.
+Il file risultante viene salvato in `dist/PhoneBox-0.11.2-osx-arm64.dmg`.
 
 ---
 
@@ -168,7 +168,7 @@ Per testare la connessione di rete locale (HTTPS con certificato TLS sottoposto 
 2. Vai in **Generale → Wi-Fi & Tailscale**, attiva **Consenti al telefono di connettersi senza il cavo USB**, clicca **Salva** e poi **Riavvia per applicare**.
 3. *(Solo per Emulatore Android se non usi l'IP LAN del Mac)*: nel campo degli indirizzi aggiuntivi o durante il collegamento dall'emulatore, ricorda che dall'interno dell'emulatore Android l'host macOS risponde all'indirizzo speciale **`10.0.2.2`** oltre che all'indirizzo IP LAN del Mac (es. `192.168.1.x`).
 4. Clicca su **Associa un telefono via Wi-Fi** nelle impostazioni dell'agent sul Mac e **copia il link di associazione** mostrato sotto il codice QR.
-5. Sull'emulatore Android (con appunti condivisi con il Mac, oppure incollando il link tramite `adb shell input text`), apri la schermata **Wi-Fi** dell'app PhoneBox e tocca **"Incolla un link di associazione"** (*Paste a pairing link*), verificando che il codice di controllo del certificato coincida.
+5. Sull'emulatore Android (con appunti condivisi con il Mac, oppure incollando il link tramite `adb shell input text`), apri la schermata **Wi-Fi** dell'app PhoneBox e tocca **"Incolla un link di associazione"** (*Paste a pairing link*, introdotto nel commit upstream `46f72ad2`), verificando che il codice di controllo del certificato coincida.
 
 ---
 
@@ -187,14 +187,15 @@ Apri quindi <http://127.0.0.1:8790/panel/> (pannello) oppure <http://127.0.0.1:8
 
 | Documento | Descrizione |
 |---|---|
-| [`ROADMAP.md`](ROADMAP.md) | Obiettivi dell'MVP (macOS, Emulatore Android, offline-first, azioni rapide, media, Pomodoro, processi, schermata Licenze) e Backlog futuro (Cursor Cloud Agents API, Grok Bot) |
-| [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md) | Analisi tecnica di cosa è già presente in `ersinkoc/phonebox` v0.11.2, cosa manca per l'MVP e audit riga per riga delle letture di credenziali/file locali |
+| [`ROADMAP.md`](ROADMAP.md) | Obiettivi dell'MVP (macOS, Emulatore Android, offline-first, meteo opzionale con switch, azioni rapide, media, Pomodoro, processi, schermata Licenze) e Backlog futuro (Cursor Cloud Agents API, Grok Bot) |
+| [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md) | Analisi tecnica di cosa è già presente nel commit upstream `46f72ad2` (`v0.11.2` + 2 commit), cosa manca per l'MVP e audit riga per riga di file locali, token e chiamate Internet |
+| [`docs/SICUREZZA.md`](docs/SICUREZZA.md) | Specifica del log di sicurezza JSONL (`security-rejections.jsonl`), rotazione, anti-injection e lista dichiarata di domini, endpoint, dati inviati e toggle |
 | [`docs/UPSTREAM_SYNC.md`](docs/UPSTREAM_SYNC.md) | Istruzioni per configurare il remote `upstream` e sincronizzarsi con `ersinkoc/phonebox` |
-| [`NOTICE`](NOTICE) | Avvisi di copyright (`Ersin KOÇ` e `Mario Alberto D'Arrigo`) e modalità di inclusione nelle build APK e desktop |
+| [`NOTICE`](NOTICE) | Avvisi di copyright (`Ersin KOÇ` e `Mario Alberto D'Arrigo`) e piano di inclusione nelle build APK e desktop |
 | [`LICENSE`](LICENSE) | Licenza MIT originale |
-| [`docs/SETUP.md`](docs/SETUP.md) | Guida upstream dettagliata a installazione e connessioni |
-| [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Architettura upstream, script di build e test |
-| [`PRIVACY.md`](PRIVACY.md) | Documentazione upstream sulle connessioni e sui dati letti |
+| [`docs/SETUP.md`](docs/SETUP.md) | Guida storica upstream a installazione e connessioni |
+| [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Architettura storica upstream, script di build e test |
+| [`PRIVACY.md`](PRIVACY.md) | Documentazione storica upstream sulle connessioni e sui dati letti |
 
 ---
 

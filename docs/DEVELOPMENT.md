@@ -1,5 +1,7 @@
 # Development guide
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso; consulta [`README.md`](../README.md), [`ROADMAP.md`](../ROADMAP.md) e [`docs/ANALISI_FORK.md`](ANALISI_FORK.md)).
+
 [Back to PhoneBox](../README.md) · [Installation and connections](SETUP.md) · [User guide](GUIDE.md)
 
 [How it works](#how-it-works) · [Development](#development)

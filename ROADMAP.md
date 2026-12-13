@@ -1,27 +1,32 @@
 # Roadmap del Progetto PhoneBox (Fork Personalizzato)
 
-Questo documento definisce la roadmap di evoluzione e personalizzazione del fork di **PhoneBox** (basato su [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) `v0.11.2`, licenza MIT), articolata tra gli obiettivi dell'**MVP** e il **Backlog per le release successive**.
+Questo documento definisce la roadmap di evoluzione e personalizzazione del fork di **PhoneBox** (importato da [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) su `upstream/main` al commit `46f72ad2d6a7ddf9514c988037e67589b6cc795b`, ovvero il tag `v0.11.2` [`1296f89eeb2fc1136b3eaf543f09d3a765387662`] più 2 commit, licenza MIT), articolata tra gli obiettivi dell'**MVP** e il **Backlog per le release successive**.
 
-Per l'analisi dettagliata di ciò che è già presente nel codice upstream `v0.11.2`, di ciò che va adattato e per l'audit di sicurezza sulle letture di credenziali/file locali, consulta [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md).
+Per l'analisi dettagliata di ciò che è già presente nel codice upstream importato (`46f72ad2`), di ciò che va adattato e per l'audit completo riga per riga sulle letture di credenziali/file locali e sulle chiamate Internet, consulta [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md) e la specifica [`docs/SICUREZZA.md`](docs/SICUREZZA.md).
+*(Il documento storico della roadmap originale upstream è conservato in [`docs/ROADMAP-upstream.md`](docs/ROADMAP-upstream.md) solo per riferimento).*
 
 ---
 
 ## Decisioni Architetturali e di Prodotto
 
-1. **PC di riferimento: macOS**:
-   - L'ambiente primario di sviluppo, compilazione, test e utilizzo quotidiano dell'agent desktop (`.NET 10`) è **macOS** (`osx-arm64` Apple Silicon e `osx-x64` Intel).
-   - Il supporto a Windows e Linux ereditato da upstream viene mantenuto nel codice e nella CI, ma tutte le scelte UX, le azioni rapide predefinite e le verifiche manuali danno priorità a **macOS**.
-2. **Telefono di test: Emulatore Android e supporto Android 5.0+ (API 21)**:
+1. **Base Upstream (`v0.11.2` + 2 commit = `46f72ad2d6a7ddf9514c988037e67589b6cc795b`)**:
+   - Il fork parte da `upstream/main` al commit `46f72ad2d6a7ddf9514c988037e67589b6cc795b` (2 commit oltre il tag `v0.11.2`), scelto espressamente perché il commit `46f72ad2` introduce nell'app Android il pulsante **"Incolla un link di associazione"** (*Paste a pairing link*, `#988` / `#1667`), indispensabile per testare il pairing Wi-Fi sull'**Emulatore Android** senza fotocamera.
+2. **PC di riferimento: macOS Apple Silicon (`osx-arm64`)**:
+   - Il Mac di Mario è **Apple Silicon (`osx-arm64`)**: la priorità assoluta di sviluppo, compilazione, pacchettizzazione (`.app` / `.dmg`) e istruzioni per l'agent desktop (`.NET 10`) è assegnata a **macOS Apple Silicon (`osx-arm64`)**.
+   - Il supporto agli altri target ereditati da upstream (`osx-x64`, Windows e Linux) viene mantenuto nel codice e nella CI, ma tutte le scelte UX, le azioni rapide predefinite e le verifiche danno priorità a **macOS `osx-arm64`**.
+3. **Telefono di test: Emulatore Android e supporto Android 5.0+ (API 21)**:
    - Lo sviluppo e la verifica funzionale dell'app Android (`Kotlin + WebView`, `minSdk = 21`) avvengono primariamente tramite **Emulatore Android** su macOS, garantendo al contempo la compatibilità per il sideload dell'APK su smartphone reali **Android 5.0+ (API 21)** con **tema scuro a card**.
-3. **Connessione duale: USB (`adb reverse`) e Wi-Fi locale (LAN)**:
+4. **Connessione duale: USB (`adb reverse`) e Wi-Fi locale (LAN)**:
    - L'MVP supporta e documenta sia il collegamento via **USB (`adb reverse`)** sia il collegamento via **Wi-Fi locale (LAN)**, includendo esplicitamente gli scenari su **Emulatore Android** (`adb reverse` e connessione di rete verso l'host macOS tramite `10.0.2.2` o IP LAN con pairing tramite link incollato senza fotocamera).
-4. **Regola Internet / Offline**:
-   - **Tutto l'MVP deve funzionare completamente offline**.
-   - L'accesso a internet è ammesso **esclusivamente per funzioni opzionali che l'utente può spegnere con un interruttore chiaro** (es. il meteo) e, ove possibile, tali richieste devono partire dall'**agent desktop** anziché direttamente dal telefono.
-   - Tutte le integrazioni upstream verso assistenti di coding non utilizzati vengono **disattivate e nascoste** in modo pulito e compatibile con la struttura upstream (gli unici strumenti AI di interesse futuro nel backlog sono **Cursor** e **Grok Bot**).
-5. **Identità e Licenza**:
+5. **Politica Internet / Offline ed Eccezioni Ammesse**:
+   - **Tutto l'MVP funziona offline; per tutto il resto nessun dato deve uscire dalla rete locale**.
+   - Le uniche eccezioni Internet ammesse sono:
+     * **Meteo (MVP)**: opzionale e **disattivabile** tramite un interruttore chiaro nelle impostazioni, con richieste effettuate dall'**agent desktop** anziché direttamente dal telefono.
+     * **Modulo Cursor (Backlog — Cloud Agents API)** e **Modulo Grok Bot (Backlog — lancio routine via webhook + apertura app)**: quando verranno implementati nel backlog, saranno **accesi di default ma disattivabili dalle impostazioni**.
+   - Tutte le integrazioni upstream verso assistenti di coding non utilizzati vengono **disattivate e nascoste** in modo pulito e compatibile con la struttura upstream.
+6. **Identità e Licenza**:
    - Il nome e l'icona restano **PhoneBox** per il momento.
-   - Pieno rispetto della licenza MIT originale (`LICENSE` con `Copyright (c) 2026 Ersin KOÇ` e `NOTICE` con `Copyright (c) Ersin KOÇ` e `Copyright (c) 2026 Mario Alberto D'Arrigo`), inclusa la visibilità delle licenze nelle build distribuite (APK e bundle/installer desktop).
+   - Pieno rispetto della licenza MIT originale (`LICENSE` con `Copyright (c) 2026 Ersin KOÇ` e `NOTICE` con `Copyright (c) Ersin KOÇ` e `Copyright (c) 2026 Mario Alberto D'Arrigo`), con l'impegno di includere `LICENSE` e `NOTICE` nelle build distribuite (APK, DMG e installer desktop) e nella schermata Licenze dedicata.
 
 ---
 
@@ -43,11 +48,11 @@ Le seguenti funzionalità costituiscono il perimetro dell'MVP e verranno rifinit
 ### 3. Griglia Azioni Rapide Configurabile (Default macOS + Comandi da Terminale Personalizzati)
 - **Azioni rapide predefinite su macOS**:
   1. **Terminale** (apertura `Terminal.app` o terminale configurato)
-  2. **Editor** (apertura di Cursor / editor di codice)
+  2. **Editor** (**Visual Studio Code**)
   3. **Browser** (apertura del browser predefinito)
   4. **Finder** (apertura di una finestra del Finder)
-  5. **Musica** (apertura dell'app Musica / player predefinito)
-  6. **Chat** (apertura dell'app di messaggistica configurata)
+  5. **Musica** (apertura dell'app `Musica` / `Music.app`)
+  6. **Chat** (**app Grok Bot**)
   7. **Screenshot** (acquisizione screenshot su macOS)
   8. **Blocco schermo** (blocco immediato della sessione macOS)
   9. **Sospendi il Mac** (*Sleep* — **protetto da conferma sul telefono**)
@@ -68,8 +73,12 @@ Le seguenti funzionalità costituiscono il perimetro dell'MVP e verranno rifinit
 - **Monitoraggio processi su macOS**: indicatore della **CPU totale**, elenco dei processi più impattanti ordinati per uso CPU o memoria RAM.
 - **Terminazione sicura**: pulsante **Termina** per chiudere un processo selezionato, **obbligatoriamente protetto da conferma sul telefono** prima dell'invio del comando all'agent desktop.
 
-### 7. Schermata Licenze nell'App Android e nell'Installer/Bundle Desktop
-- Inclusione di `LICENSE`, `NOTICE` (con `Copyright (c) Ersin KOÇ` e `Copyright (c) 2026 Mario Alberto D'Arrigo`) e `THIRD-PARTY-NOTICES.txt` nel bundle macOS (`PhoneBox.app/Contents/Resources/`), negli archivi/installer desktop e negli asset dell'APK Android.
+### 7. Meteo Opzionale con Interruttore Esplicito e Proxy via Agent Desktop
+- **Funzionalità opzionale con accesso a internet controllato**: il widget Meteo (e la riga meteo sull'orologio / AOD) deve essere governato da un **interruttore esplicito nelle impostazioni dell'agent desktop** (possibilità di spegnerlo completamente in qualsiasi momento).
+- **Richieste mediate dall'Agent Desktop**: quando il meteo è abilitato dall'utente, le richieste verso il servizio meteo (`api.open-meteo.com`) devono partire dall'**agent desktop** sul Mac (tramite il proxy locale dell'agent) anziché direttamente dalla WebView del telefono, così che il telefono possa operare anche senza accesso diretto a internet.
+
+### 8. Schermata Licenze nell'App Android e Inclusione `LICENSE` / `NOTICE` nelle Build Distribuite
+- Inclusione di `LICENSE` e `NOTICE` (con `Copyright (c) Ersin KOÇ` e `Copyright (c) 2026 Mario Alberto D'Arrigo`) insieme a `THIRD-PARTY-NOTICES.txt` nel bundle macOS (`PhoneBox.app/Contents/Resources/`), negli archivi/installer desktop e negli asset dell'APK Android.
 - Realizzazione di una **schermata Licenze** consultabile direttamente dall'interfaccia dell'app Android e dalla pagina impostazioni dell'agent desktop.
 
 ---
@@ -80,13 +89,13 @@ Le seguenti funzionalità verranno affrontate esclusivamente dopo il completamen
 
 ### 1. Modulo Cursor (Cloud Agents API Ufficiale)
 - Integrazione dedicata per monitorare lo stato e controllare i **Cloud Agent di Cursor** (avanzamento dei task, notifiche a fine lavoro, interazione rapida).
-- **Implementazione sicura**: basata esclusivamente sulla **Cloud Agents API ufficiale di Cursor**, con la chiave API salvata nel **Keychain di macOS** dell'agent desktop (mai trasmessa al telefono né salvata in chiaro) e attivabile tramite interruttore esplicito (eccezione controllata alla regola offline).
+- **Implementazione e Politica Internet**: basata esclusivamente sulla **Cloud Agents API ufficiale di Cursor**, con la chiave API salvata nel **Keychain di macOS** dell'agent desktop (mai trasmessa al telefono né salvata in chiaro). Rappresenta un'eccezione Internet ammessa: **acceso di default quando implementato, ma sempre disattivabile dalle impostazioni**.
 
 ### 2. Modulo Grok Bot
 - Integrazione leggera e mirata per **Grok Bot**, limitata esclusivamente a:
   - **Lancio di routine tramite webhook** configurati sull'agent desktop.
-  - **Apertura rapida dell'applicazione** sul Mac.
-- Nessuna lettura di file di autenticazione privati o transcript interni sul disco.
+  - **Apertura rapida dell'app Grok Bot** sul Mac.
+- **Politica Internet**: rappresenta un'eccezione Internet ammessa per il lancio delle routine via webhook, **acceso di default quando implementato ma sempre disattivabile dalle impostazioni**. Nessuna lettura di file di autenticazione privati (`~/.grok/auth.json`) o transcript interni sul disco.
 
 ### 3. Tasti Macro Stile Stream Deck
 - Pagine e griglie di tasti programmabili con scorciatoie da tastiera multi-tasto (`Cmd+Shift+...`), sequenze di azioni e cambio pagina automatico in base all'applicazione in primo piano su macOS.

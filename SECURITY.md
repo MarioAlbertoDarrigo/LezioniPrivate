@@ -1,5 +1,7 @@
 # Security policy
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso; consulta [`ROADMAP.md`](ROADMAP.md) e [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md)).
+
 Please report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/ersinkoc/phonebox/security/advisories/new).
 Include the affected version, operating system, connection mode (USB or paired Wi-Fi), reproduction steps and impact.
 Do not include access tokens, pairing keys, calendar URLs or personal session transcripts.

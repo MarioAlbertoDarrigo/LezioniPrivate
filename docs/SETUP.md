@@ -1,5 +1,7 @@
 # Installation and connections
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso; consulta [`README.md`](../README.md), [`ROADMAP.md`](../ROADMAP.md) e [`docs/ANALISI_FORK.md`](ANALISI_FORK.md)).
+
 [Back to PhoneBox](../README.md) · [User guide](GUIDE.md) · [Development](DEVELOPMENT.md)
 
 [Quick start](#quick-start) · [Wi-Fi & Tailscale](#wi-fi--tailscale) · [Updates](#updates) · [FAQ & troubleshooting](#faq--troubleshooting)

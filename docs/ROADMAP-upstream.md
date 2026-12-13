@@ -1,4 +1,6 @@
-# Roadmap
+# Roadmap (Upstream — Documento Storico)
+
+> **Avviso del Fork**: questo file (`docs/ROADMAP-upstream.md`, rinominato da `docs/ROADMAP.md`) è il documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) e non riflette le decisioni del nostro fork (nel quale Claude Code e gli altri assistenti non-Cursor sono esclusi). Per la roadmap ufficiale di questo fork consulta [`ROADMAP.md`](../ROADMAP.md) nella radice del repository.
 
 What is planned or waiting, in one place. Issues are closed once they have an answer, so this file is where the
 open work lives; each item links the issue or pull request it came from. Closed issues stay readable, and the

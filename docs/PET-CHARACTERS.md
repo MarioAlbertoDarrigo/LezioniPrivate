@@ -1,5 +1,7 @@
 # Pet characters
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso; consulta [`ROADMAP.md`](../ROADMAP.md) e [`docs/ANALISI_FORK.md`](ANALISI_FORK.md)).
+
 The **Pet** widget draws a slime by default. It can draw a character of your own instead, from PNG frames in a folder
 on the computer. Nothing has to be built or installed: the agent reads the folder, and the widget shows the animation
 that fits what is going on.

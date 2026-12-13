@@ -1,5 +1,7 @@
 # Changelog
 
+> **Avviso del Fork**: questo è il changelog storico del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) e non è aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso; consulta [`ROADMAP.md`](ROADMAP.md) e [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md)).
+
 ## Unreleased
 
 - **Pairing without a camera (#988)**: in the app, the **Wi-Fi** screen (the red **PC not connected** label, or Wi-Fi

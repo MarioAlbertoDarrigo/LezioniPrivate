@@ -1,5 +1,7 @@
 # PhoneBox on a QNAP NAS (Container Station)
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso; consulta [`ROADMAP.md`](../ROADMAP.md) e [`docs/ANALISI_FORK.md`](ANALISI_FORK.md)).
+
 [Back to setup](SETUP.md)
 
 Run the Linux agent in QNAP Container Station, so a phone or tablet on the desk stays connected over Wi-Fi without

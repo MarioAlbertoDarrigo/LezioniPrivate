@@ -360,14 +360,23 @@ public sealed class BambuMonitor(ConfigStore config, ILogger<BambuMonitor> log) 
     /// anything is sent ("notLocal"), as an internet address is refused in the settings. A name that does not resolve is
     /// reported as "dns". Answers the printer with the checked address to connect to.
     /// </summary>
-    internal static async Task<BambuPrinter> LocalOnlyAsync(BambuPrinter printer, CancellationToken ct)
+    internal static Task<BambuPrinter> LocalOnlyAsync(BambuPrinter printer, CancellationToken ct) =>
+        LocalOnlyAsync(printer, ct, resolve: null);
+
+    internal static async Task<BambuPrinter> LocalOnlyAsync(BambuPrinter printer, CancellationToken ct,
+        Func<string, CancellationToken, Task<IPAddress[]>>? resolve)
     {
         var host = printer.Host!;
         IPAddress[] addresses;
         if (IPAddress.TryParse(host, out var ip)) addresses = [ip];
+        // RFC 6761 §6.4: .invalid is a special-use domain name that must always be treated as non-existent,
+        // even on networks or test boxes whose DNS resolver intercepts unknown names.
+        else if (host.TrimEnd('.').EndsWith(".invalid", StringComparison.OrdinalIgnoreCase)
+                 || host.TrimEnd('.').Equals("invalid", StringComparison.OrdinalIgnoreCase))
+            throw new MqttFailure("dns");
         else
         {
-            try { addresses = await Dns.GetHostAddressesAsync(host, ct); }
+            try { addresses = await (resolve ?? Dns.GetHostAddressesAsync)(host, ct); }
             catch (SocketException) { throw new MqttFailure("dns"); }
         }
         if (addresses.Length == 0) throw new MqttFailure("dns");

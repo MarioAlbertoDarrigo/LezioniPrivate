@@ -4,7 +4,17 @@ Questo documento descrive come configurare il remote `upstream` e mantenere ques
 
 ---
 
-## 1. Configurazione del Remote `upstream`
+## 1. Versione e Commit Upstream Importati
+
+L'importazione iniziale del fork è stata effettuata da `upstream/main` al commit **`46f72ad2d6a7ddf9514c988037e67589b6cc795b`**, che corrisponde al tag **`v0.11.2`** (`1296f89eeb2fc1136b3eaf543f09d3a765387662`) più i 2 commit successivi su `upstream/main`:
+1. `e976075af1a72860edbd9d717448c79030abf5f8` — *"Scoop and winget manifests for 0.11.2"*
+2. `46f72ad2d6a7ddf9514c988037e67589b6cc795b` — *"Pairing without a camera: paste a pairing link (#988) (#1667)"*
+
+**Motivazione della scelta**: il commit `46f72ad2d6a7ddf9514c988037e67589b6cc795b` aggiunge nell'app Android (`PairingClipboard.kt` e `MainActivity.kt`) il pulsante **"Incolla un link di associazione"** (*Paste a pairing link*), fondamentale per effettuare il pairing Wi-Fi su un **Emulatore Android** (che non dispone di fotocamera per inquadrare il QR code) senza dover modificare i metadati di versione (`0.11.2`).
+
+---
+
+## 2. Configurazione del Remote `upstream`
 
 Dopo aver clonato questo repository sul tuo Mac, aggiungi il repository originale come remote denominato `upstream`:
 
@@ -19,16 +29,20 @@ git remote add upstream https://github.com/ersinkoc/phonebox.git
 git fetch upstream --tags
 ```
 
-Puoi verificare che il tag `v0.11.2` e il branch `upstream/main` siano presenti localmente con:
+Puoi verificare il tag `v0.11.2` e il commit `46f72ad2` importato da `upstream/main` con:
 
 ```bash
-git tag -l "v0.11.*"
-git log --oneline -n 5 upstream/main
+git rev-parse v0.11.2^{commit}
+# -> 1296f89eeb2fc1136b3eaf543f09d3a765387662
+
+git log --oneline v0.11.2..46f72ad2d6a7ddf9514c988037e67589b6cc795b
+# -> 46f72ad2 Pairing without a camera: paste a pairing link (#988) (#1667)
+# -> e976075a Scoop and winget manifests for 0.11.2
 ```
 
 ---
 
-## 2. Flusso di Sincronizzazione Periodica
+## 3. Flusso di Sincronizzazione Periodica
 
 Per integrare nuovi commit o release provenienti da `ersinkoc/phonebox` senza mai fare push diretti su `main`:
 
@@ -47,16 +61,16 @@ Per integrare nuovi commit o release provenienti da `ersinkoc/phonebox` senza ma
 
 3. **Esegui il merge dal tag o da `upstream/main` preservando la storia Git**:
    ```bash
-   # Per sincronizzarsi a una release specifica (consigliato):
+   # Per sincronizzarsi a un tag di release:
    git merge v0.11.2
 
-   # Oppure per portare gli ultimi commit di upstream/main:
+   # Oppure per portare un commit specifico di upstream/main:
    git merge upstream/main
    ```
 
 4. **Gestione di eventuali conflitti**:
    - Mantieni intatto il file `LICENSE` con l'avviso originale `Copyright (c) 2026 Ersin KOÇ`.
-   - Conserva il file `NOTICE`, la `ROADMAP.md` italiana e i documenti specifici del fork (`docs/UPSTREAM_SYNC.md`, `docs/ANALISI_FORK.md`).
+   - Conserva il file `NOTICE`, la `ROADMAP.md` italiana nella radice (tenendo la roadmap upstream separata in `docs/ROADMAP-upstream.md`) e i documenti specifici del fork (`docs/UPSTREAM_SYNC.md`, `docs/ANALISI_FORK.md`).
    - Nel `README.md`, assicurati che il blocco iniziale di selezione lingua (`<h1 align="center">PhoneBox</h1>` seguito dal `<p align="center">` con i link ai 24 file `docs/README.*.md`) e i contatori del catalogo (`**163 widgets**`, `**33 templates**` o i nuovi numeri aggiornati da `agent/PhoneBox.Agent/widgets.json` e `templates.json`) restino allineati affinché `python3 tools/check-release.py` passi.
 
 5. **Verifica locale prima di aprire la Pull Request**:
@@ -75,4 +89,4 @@ Per integrare nuovi commit o release provenienti da `ersinkoc/phonebox` senza ma
    ```bash
    git push -u origin sync/upstream-<versione-o-data>
    ```
-   Apri quindi una Pull Request verso `main` e attendi il completamento dei controlli GitHub Actions prima della revisione.
+   Apri quindi una Pull Request verso `main` per la revisione.

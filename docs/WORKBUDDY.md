@@ -1,5 +1,7 @@
 # WorkBuddy on the phone
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream (`ersinkoc/phonebox`) non aggiornato alle decisioni del nostro fork (nel quale Claude Code e gli altri assistenti non-Cursor sono esclusi; vedi [`ROADMAP.md`](../ROADMAP.md) e [`docs/ANALISI_FORK.md`](ANALISI_FORK.md)).
+
 PhoneBox can show, for each [WorkBuddy](https://workbuddy.com) chat that the agent sees, how far its task list has
 got (`3/7`) and what its last turn changed (`3 files · +127 −40`). The agent reads each chat's own files under
 `~/.workbuddy` — task lists, change records, session status and the chat transcripts — and with the usage switch on
@@ -54,7 +56,7 @@ A row that is busy or unknown — for example, a chat whose status file does not
 show a finish or failed toast. The toast only fires when the WorkBuddy file carries a `status` or `outcome` of
 `completed`, `stopped` or `failed`. With WorkBuddy 5.11.3's files those fields are not written, so the rows say
 honestly that they are busy or unknown, and reliable finish detection has its own line on the
-[roadmap](ROADMAP.md#contributions-in-progress). When WorkBuddy writes such a state, the toast can fire from it without
+[roadmap](ROADMAP-upstream.md#contributions-in-progress). When WorkBuddy writes such a state, the toast can fire from it without
 a second source of truth.
 
 ## What it does not do

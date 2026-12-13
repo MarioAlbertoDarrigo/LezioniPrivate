@@ -154,9 +154,14 @@ public sealed class BambuTests : IDisposable
         BambuPrinter At(string host) => new() { Name = "X", Host = host, Serial = Serial, AccessCode = Code };
         Assert.Equal("192.168.1.20", (await BambuMonitor.LocalOnlyAsync(At("192.168.1.20"), CancellationToken.None)).Host);
         // a name connects to the address it was checked at, not to a second lookup
-        Assert.True(IPAddress.IsLoopback(IPAddress.Parse((await BambuMonitor.LocalOnlyAsync(At("localhost"), CancellationToken.None)).Host!)));
+        Assert.Equal("127.0.0.1", (await BambuMonitor.LocalOnlyAsync(At("printer.local"), CancellationToken.None,
+            (_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]))).Host);
         Assert.Equal("notLocal", (await Assert.ThrowsAsync<MqttFailure>(() => BambuMonitor.LocalOnlyAsync(At("8.8.8.8"), CancellationToken.None))).Kind);
+        Assert.Equal("notLocal", (await Assert.ThrowsAsync<MqttFailure>(() => BambuMonitor.LocalOnlyAsync(At("printer.example"), CancellationToken.None,
+            (_, _) => Task.FromResult<IPAddress[]>([IPAddress.Parse("93.184.216.34")])))).Kind);
         Assert.Equal("dns", (await Assert.ThrowsAsync<MqttFailure>(() => BambuMonitor.LocalOnlyAsync(At("no-such-printer.invalid"), CancellationToken.None))).Kind);
+        Assert.Equal("dns", (await Assert.ThrowsAsync<MqttFailure>(() => BambuMonitor.LocalOnlyAsync(At("printer.local"), CancellationToken.None,
+            (_, _) => Task.FromException<IPAddress[]>(new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostNotFound))))).Kind);
         var r = await BambuMonitor.TestAsync(new BambuPrinter { Name = "X", Host = "1.1.1.1", Serial = Serial, AccessCode = Code }, CancellationToken.None);
         Assert.Equal(new BambuTestResult(false, "notLocal", null), r);
     }

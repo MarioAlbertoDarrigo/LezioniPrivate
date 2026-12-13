@@ -1,5 +1,7 @@
 # Contributing to PhoneBox
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso; consulta [`ROADMAP.md`](ROADMAP.md) e [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md)).
+
 Thanks for helping. PhoneBox runs on someone's computer all day, can start programs and talks to a phone over the
 network, so reviews focus on what a change lets the phone (or anyone else) do, and on what leaves the machine. This
 page lists what reviews keep asking for; following it gets a pull request merged much faster.
