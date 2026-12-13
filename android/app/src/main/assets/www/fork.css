@@ -285,6 +285,8 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
 .key.err::after { content: "✗"; color: var(--err); }
 
 /* Gestione overflow nelle card a griglia fissa quando la scala del testo aumenta (es. textZoom 125%-130%) */
+.jf-time { min-width: 0; overflow: hidden; }
+.jf-time > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .w-stat .t-label,
 .w-stat .t-val,
 .w-stat .t-sub,
