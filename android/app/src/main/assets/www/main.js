@@ -1131,16 +1131,42 @@ export function renderStatus(el, o = {}) {
 // ---------------------------------------------------------------- shortcuts
 export async function runShortcut(btn, id, hold = false) {
   haptic();
+  clearTimeout(btn._outcomeTimer);
   btn.classList.remove('ok', 'err');
   delete btn.dataset.outcome;
+  btn.querySelector('.k-outcome-sr')?.remove();
+  if ('_baseAriaLabel' in btn) {
+    if (btn._baseAriaLabel) btn.setAttribute('aria-label', btn._baseAriaLabel);
+    else btn.removeAttribute('aria-label');
+    delete btn._baseAriaLabel;
+  }
   btn.classList.add('busy');
   let ok = false;
   // hold: the agent runs the key's own long-press shortcut; the phone still sends only this key's id
   try { await api('/run/' + encodeURIComponent(id) + (hold ? '?hold=true' : ''), 'POST', 5000); ok = true; } catch (_) {}
   btn.classList.remove('busy');
-  btn.classList.add(ok ? 'ok' : 'err');
-  btn.dataset.outcome = ok ? 'ok' : 'err';
-  setTimeout(() => { btn.classList.remove('ok', 'err'); delete btn.dataset.outcome; }, 900);
+  const outcome = ok ? 'ok' : 'err';
+  const outcomeText = t(ok ? 'w.shortcutOutcomeOk' : 'w.shortcutOutcomeErr');
+  const baseName = (btn.getAttribute('aria-label') || btn.querySelector('.k-label')?.textContent || id || '').trim();
+  btn._baseAriaLabel = btn.getAttribute('aria-label');
+  btn.setAttribute('aria-label', baseName ? `${baseName} · ${outcomeText}` : outcomeText);
+  const sr = h('span', 'sr-only k-outcome-sr', ` (${outcomeText})`);
+  btn.appendChild(sr);
+  const live = $('armStatus');
+  if (live) live.textContent = baseName ? `${baseName}: ${outcomeText}` : outcomeText;
+  btn.classList.add(outcome);
+  btn.dataset.outcome = outcome;
+  btn._outcomeTimer = setTimeout(() => {
+    btn.classList.remove('ok', 'err');
+    delete btn.dataset.outcome;
+    sr.remove();
+    if ('_baseAriaLabel' in btn) {
+      if (btn._baseAriaLabel) btn.setAttribute('aria-label', btn._baseAriaLabel);
+      else btn.removeAttribute('aria-label');
+      delete btn._baseAriaLabel;
+    }
+    if (live && live.textContent === (baseName ? `${baseName}: ${outcomeText}` : outcomeText)) live.textContent = '';
+  }, 900);
 }
 
 const ICON_SIZES = new Set(['m', 'l', 'max']); // the agent only sends these; anything else is ignored, never a bad class token
@@ -2894,6 +2920,7 @@ export function buildDots() {
     makeSvg('i-pause', 'M7 5h4v14H7zM13 5h4v14h-4z'),
     makeSvg('i-play', 'M8 5v14l11-7z'));
   pagePauseBtn.type = 'button';
+  pagePauseBtn.setAttribute('aria-label', t('panel.pagePause'));
   pagePauseBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     if (scrubbed) { scrubbed = false; return; } // the touch that opened the page bar

@@ -2569,6 +2569,7 @@ W.rules = {
   needs: ['state'],
   create(box, { o }) {
     const list = h('div', 'ru-list'), btn = h('button', 'ru-pause');
+    btn.setAttribute('aria-label', tp('Pause'));
     box.append(h('div', 'w-title', o.title || t('s.nav.rules'), btn), list);
     btn.addEventListener('click', (e) => { e.stopPropagation(); toggleRulesPause(); });
     let key = '';
@@ -2580,7 +2581,9 @@ W.rules = {
         const k = JSON.stringify([rules, active, paused]);
         if (k === key) return;
         key = k;
-        btn.replaceChildren(icon(paused ? 'play' : 'pause', 'm'), paused ? tp('Resume') : tp('Pause'));
+        const lbl = paused ? tp('Resume') : tp('Pause');
+        btn.setAttribute('aria-label', lbl);
+        btn.replaceChildren(icon(paused ? 'play' : 'pause', 'm'), lbl);
         btn.hidden = !D.state;
         box.classList.toggle('paused', !!paused);
         if (!rules.length) { list.replaceChildren(h('div', 'empty', tp('Add rules in Settings › Rules'))); return; }

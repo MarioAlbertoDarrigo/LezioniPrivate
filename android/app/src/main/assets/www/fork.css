@@ -203,7 +203,8 @@ html[data-theme="depth"] {
 .deck-mic-mute-only .deck-mic-mute-toggle { font-size: calc(clamp(12px, 12cqmin, 17px) * var(--widget-font-scale, 1)); }
 @container (max-height: 70px) {
   .w-computer-time { padding: 3px 10px; gap: 1px; }
-  .w-computer-time .w-title, .w-computer-time .cpt-period { line-height: 1; }
+  .w-computer-time .w-title { line-height: 1; }
+  .w-computer-time .cpt-period { line-height: 1.25; }
 }
 @container (max-height: 60px) {
   .w-stat.stat-ram { padding: 3px 8px; }
@@ -287,6 +288,76 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
 /* Gestione overflow nelle card a griglia fissa quando la scala del testo aumenta (es. textZoom 125%-130%) */
 .jf-time { min-width: 0; overflow: hidden; }
 .jf-time > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.p-head { gap: clamp(4px, 2cqw, 12px); }
+.seg { flex-shrink: 0; }
+.seg button { padding: 5px clamp(6px, 2.5cqw, 14px); }
+.w-counter .w-title, .w-stopwatch .w-title, .w-inbox .w-title { min-width: 0; gap: 4px; }
+.w-counter .w-title > :not(.mini-btn),
+.w-stopwatch .w-title > :not(.mini-btn),
+.w-inbox .w-title > :not(.mini-btn) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.w-counter .mini-btn, .w-stopwatch .mini-btn, .w-inbox .mini-btn { flex-shrink: 0; }
+@container (max-width: 150px) {
+  .w-counter .w-title, .w-stopwatch .w-title { letter-spacing: 0; }
+  .w-counter .mini-btn, .w-stopwatch .mini-btn { padding: 2px 5px; }
+  .w-volume .pomo-btns,
+  .w-pomodoro .pomo-btns,
+  .w-counter .pomo-btns,
+  .w-stopwatch .pomo-btns,
+  .w-timer .pomo-btns {
+    gap: 3px;
+    max-width: 100%;
+  }
+  .w-volume .pb:not(.al-add),
+  .w-pomodoro .pb:not(.al-add),
+  .w-counter .pb:not(.al-add),
+  .w-stopwatch .pb:not(.al-add),
+  .w-timer .pb:not(.al-add) {
+    position: relative;
+    min-width: 30px;
+    min-height: 30px;
+    width: clamp(30px, 27cqw, 48px);
+    height: clamp(30px, 27cqw, 48px);
+  }
+  .w-volume .pb:not(.al-add)::after,
+  .w-pomodoro .pb:not(.al-add)::after,
+  .w-counter .pb:not(.al-add)::after,
+  .w-stopwatch .pb:not(.al-add)::after,
+  .w-timer .pb:not(.al-add)::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+  .w-timer .tm-btns { gap: 3px; }
+  .w-timer .chip-btn { padding: 1px 4px; line-height: 1.1; }
+}
+@container (max-height: 75px) {
+  .w-volume, .w-counter, .w-timer, .w-stopwatch { padding: 4px 8px; gap: 2px; }
+  .w-volume > .w-title { display: none; }
+  .w-volume { flex-direction: row; align-items: center; gap: 6px; }
+  .w-volume .vb-row { flex: 1; min-width: 0; }
+  .w-volume .pomo-btns { margin-top: 0; gap: 3px; flex-shrink: 0; }
+  .w-volume .pb:not(.al-add),
+  .w-counter .pb:not(.al-add),
+  .w-stopwatch .pb:not(.al-add),
+  .w-timer .pb:not(.al-add) {
+    position: relative;
+    min-width: 32px;
+    min-height: 32px;
+    width: clamp(30px, 68cqh, 40px);
+    height: clamp(30px, 68cqh, 40px);
+  }
+  .w-volume .pb:not(.al-add)::after,
+  .w-counter .pb:not(.al-add)::after,
+  .w-stopwatch .pb:not(.al-add)::after,
+  .w-timer .pb:not(.al-add)::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+  .timer-layout > :is(.pomo-btns, .tm-btns) { flex-direction: row; gap: 3px; }
+  .timer-layout > .tm-btns.presets { display: grid; grid-template-columns: repeat(3, auto); grid-template-rows: repeat(2, auto); gap: 2px; }
+  .timer-layout .chip-btn { padding: 1px 4px; line-height: 1; }
+}
 .w-stat .t-label,
 .w-stat .t-val,
 .w-stat .t-sub,

@@ -171,7 +171,7 @@ W.alarm = {
   needs: ['tick'],
   create(box, { o }) {
     const native = !!(bridge && bridge.nextAlarm && bridge.openAlarms);
-    const time = h('div', 'al-time'), day = h('div', 'al-day'), left = h('div', 'al-left');
+    const time = h('div', 'al-time', '—'), day = h('div', 'al-day', tp(native ? 'No alarm set' : 'Only in the phone app')), left = h('div', 'al-left');
     const add = labelled(h('button', 'pb al-add', icon('plus')), tp('New alarm'));
     add.hidden = !native;
     // a native button (named by the alarm it shows) so the alarm list opens from the keyboard too; its click reaches
@@ -228,7 +228,7 @@ W.counter = {
     const step = Number(o.step) || 1;
     const num = h('div', 'ct-n'), minus = h('button', 'pb', '−'), plus = h('button', 'pb main', '+'), reset = h('button', 'mini-btn', tp('Reset'));
     box.style.setProperty('--q', o.color || 'var(--gpuclock)');
-    box.append(h('div', 'timer-layout', h('div', 'w-title', o.label || en('Counter'), reset), num, h('div', 'pomo-btns', minus, plus)));
+    box.append(h('div', 'timer-layout', h('div', 'w-title', h('span', 'w-title-text', o.label || en('Counter')), reset), num, h('div', 'pomo-btns', minus, plus)));
     // "Start from zero every day" also when the panel stays open over midnight (it is never rebuilt then)
     const fresh = () => { const today = new Date().toDateString(); if (o.daily !== false && st.day !== today) { st = { n: 0, day: today }; num.textContent = st.n; } };
     const set = (n) => { st.n = n; st.day = new Date().toDateString(); store.set(key, st); num.textContent = st.n; };

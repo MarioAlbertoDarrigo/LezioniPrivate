@@ -47,6 +47,7 @@ W.slack = {
     };
     const button = h('button', 'sl-refresh', h('span', null, '↻'));
     button.type = 'button';
+    button.setAttribute('aria-label', t('w.slack.refresh'));
     button.addEventListener('click', refresh);
     const render = () => {
       // the times are in minutes: draw again when the minute changes, not on every tick

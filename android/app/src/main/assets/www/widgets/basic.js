@@ -2448,7 +2448,8 @@ W.mqtt = {
           const input = h('input', 'mq-range');
           Object.assign(input, { type: 'range', min: r.min, max: r.max, step: r.step });
           input.setAttribute('aria-label', a.name);
-          const val = h('b', 'mq-sv'), go = h('button', 'mq-go');
+          const val = h('b', 'mq-sv'), go = h('button', 'mq-go', tpv('Send {value}', { value: shown(r.min) }));
+          go.setAttribute('aria-label', go.textContent);
           const row = h('div', 'mq-slider', h('span', 'mq-an', a.name), input, val, go);
           const p = { row, input, val, go, dragging: false, pending: null, shown };
           input.addEventListener('pointerdown', () => { p.dragging = true; });

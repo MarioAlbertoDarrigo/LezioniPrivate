@@ -117,3 +117,8 @@ Le seguenti funzionalità verranno affrontate esclusivamente dopo il completamen
 
 ### 9. Wake-on-LAN
 - Invio di pacchetti Wake-on-LAN sulla rete locale per risvegliare computer remoti e integrazione con i comandi di alimentazione protetti da conferma.
+
+### 10. Rifinitura Accessibilità e Configurazione UX/UI
+- **Controlli sotto `48 px` ereditati dall'upstream (`.deck-button`, `.deck-slider`)**: adeguamento mirato delle dimensioni di tocco (`>= 48×48 px`) dei controlli del Control Deck (`.deck-button`, `.deck-slider`) in un intervento dedicato che riprogetti il layout interno delle card `control-deck` compatte senza comprimere le tracce o le liste adiacenti.
+- **Preset `old-phone` come sola configurazione**: rifattorizzazione del preset `old-phone` affinché sia espresso interamente come oggetto di configurazione dichiarativo nei dati di preset (senza logica imperativa dedicata sparsa tra `appearance.js` e `settings.html`).
+

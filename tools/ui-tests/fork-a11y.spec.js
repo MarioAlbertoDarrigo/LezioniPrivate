@@ -186,27 +186,69 @@ test('all visible widget text on the default fork pages has computed font-size >
   expect(tooSmall).toEqual([]);
 });
 
-test('interactive controls show a visible focus ring on :focus-visible and every button has an accessible name', async ({ page }) => {
+test('interactive controls show a visible focus ring on :focus-visible and every button in the DOM has a non-empty accessible name', async ({ page }) => {
+  const widgets = JSON.parse(fs.readFileSync(path.join(AGENT_DIR, 'widgets.json'), 'utf8'));
   await page.goto('/panel/');
   await expect(page.locator('.w').first()).toBeVisible();
 
-  // Check accessible name for every button on the active page
-  const unnamedButtons = await page.evaluate(() => {
-    const activePage = document.querySelector('#pager > .page');
-    if (!activePage) return [];
-    const buttons = [...activePage.querySelectorAll('button')];
-    return buttons.filter((btn) => {
-      if (btn.closest('[hidden]')) return false;
-      const cs = getComputedStyle(btn);
-      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-      const rect = btn.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return false;
-      const label = (btn.getAttribute('aria-label') || '').trim();
-      const text = (btn.textContent || '').trim();
-      const title = (btn.getAttribute('title') || '').trim();
-      return !label && !text && !title;
-    }).map((btn) => btn.outerHTML.slice(0, 120));
-  });
+  // Check accessible name for EVERY <button> and [role="button"] in the entire DOM (including hidden overlays and across all catalog widgets)
+  const unnamedButtons = await page.evaluate(async (catalogWidgets) => {
+    const main = await import('/panel/main.js');
+    const { W } = await import('/panel/registry.js');
+    const computeName = (el) => {
+      const al = (el.getAttribute('aria-label') || '').trim();
+      if (al) return al;
+      const alb = (el.getAttribute('aria-labelledby') || '').trim();
+      if (alb) {
+        const refText = alb.split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim();
+        if (refText) return refText;
+      }
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll('[aria-hidden="true"], script, style').forEach((n) => n.remove());
+      const txt = (clone.textContent || '').trim();
+      if (txt) return txt;
+      const title = (el.getAttribute('title') || '').trim();
+      if (title) return title;
+      return '';
+    };
+
+    const bad = [];
+    for (const btn of document.querySelectorAll('button, [role="button"]')) {
+      if (!computeName(btn)) {
+        bad.push(`panel-dom:${btn.id || btn.className || btn.tagName}:${btn.outerHTML.slice(0, 100)}`);
+      }
+    }
+
+    // Also mount all catalog widgets across pages and verify 0 unnamed buttons both on creation and after update
+    const chunks = [];
+    for (let i = 0; i < catalogWidgets.length; i += 4) {
+      chunks.push({
+        id: `audit-${i}`,
+        title: `Audit ${i}`,
+        enabled: true,
+        widgets: catalogWidgets.slice(i, i + 4).map((w, j) => ({
+          id: `audit-${w.type}`,
+          type: w.type,
+          x: (j % 2) * 6,
+          y: Math.floor(j / 2) * 3,
+          w: 6,
+          h: 3,
+          options: {},
+        })),
+      });
+    }
+    const prevPages = main.cfg.pages;
+    main.cfg.pages = chunks;
+    main.buildLayout();
+    for (const btn of document.querySelectorAll('button, [role="button"]')) {
+      if (!computeName(btn)) {
+        bad.push(`all-widgets:${btn.closest('.w')?.className || 'root'}:${btn.id || btn.className}:${btn.outerHTML.slice(0, 100)}`);
+      }
+    }
+    main.cfg.pages = prevPages;
+    main.buildLayout();
+    return bad;
+  }, widgets);
   expect(unnamedButtons).toEqual([]);
 
   // Check :focus-visible outline on media button, slider and shortcut key
@@ -369,6 +411,8 @@ test('locale-zz-fork.js has valid translations in all 25 languages without forei
       'w.mediaNext',
       'w.mediaMute',
       'w.mediaPosition',
+      'w.shortcutOutcomeOk',
+      'w.shortcutOutcomeErr',
       's.display.systemFontScale',
       's.display.systemFontScaleHint',
       's.display.oldPhonePreset',
@@ -528,12 +572,12 @@ test('old phone preset configures Flat surface, noShadows, widgetFill 100, zero 
   expect(applied.widgetShadow).toBe('false');
 });
 
-test('shortcut keys show non-color outcome indicators (✓ / ✗ and data-outcome) when triggered', async ({ page }) => {
+test('shortcut keys show non-color outcome indicators (✓ / ✗ and data-outcome) and screen-reader localized outcome text across all 25 languages', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('pb-demo-config', JSON.stringify({
       night: { enabled: false },
       rules: [],
-      display: { idleReturnSec: 0 },
+      display: { language: 'it', idleReturnSec: 0 },
       shortcuts: [
         { id: 'ok-key', label: 'Terminal', icon: '⌨️', color: '#4b5563', cmd: 'demo' },
         { id: 'err-key', label: 'Failing', icon: '⚠️', color: '#ef4444', cmd: 'demo' },
@@ -564,14 +608,45 @@ test('shortcut keys show non-color outcome indicators (✓ / ✗ and data-outcom
   await okKey.click();
   await expect(okKey).toHaveClass(/\bok\b/);
   await expect(okKey).toHaveAttribute('data-outcome', 'ok');
+  await expect(okKey).toHaveAttribute('aria-label', 'Terminal · Riuscito');
+  await expect(okKey.locator('.sr-only.k-outcome-sr')).toContainText('Riuscito');
   const okContent = await okKey.evaluate((el) => getComputedStyle(el, '::after').content);
   expect(okContent).toContain('✓');
 
   await errKey.click();
   await expect(errKey).toHaveClass(/\berr\b/);
   await expect(errKey).toHaveAttribute('data-outcome', 'err');
+  await expect(errKey).toHaveAttribute('aria-label', 'Failing · Errore');
+  await expect(errKey.locator('.sr-only.k-outcome-sr')).toContainText('Errore');
   const errContent = await errKey.evaluate((el) => getComputedStyle(el, '::after').content);
   expect(errContent).toContain('✗');
+
+  // Verify all 25 languages produce localized screen-reader outcome labels when triggered
+  const allLangOutcomes = await page.evaluate(async () => {
+    const main = await import('/panel/main.js');
+    const I18n = window.PhoneBoxI18n;
+    const missing = [];
+    for (const { code } of I18n.LANGUAGES) {
+      const dict = I18n.STRINGS[code] || {};
+      const okStr = dict['w.shortcutOutcomeOk'];
+      const errStr = dict['w.shortcutOutcomeErr'];
+      if (!okStr || !errStr) {
+        missing.push(`${code}: ok=${okStr} err=${errStr}`);
+        continue;
+      }
+      main.cfg.display.language = code;
+      main.applyDisplay();
+      const btn = document.querySelector('.key[data-id="ok-key"]');
+      await main.runShortcut(btn, 'ok-key');
+      const ariaOk = btn.getAttribute('aria-label') || '';
+      const srOk = btn.querySelector('.k-outcome-sr')?.textContent || '';
+      if (!ariaOk.includes(okStr) || !srOk.includes(okStr)) {
+        missing.push(`${code}: ok not announced (${ariaOk} / ${srOk})`);
+      }
+    }
+    return missing;
+  });
+  expect(allLangOutcomes).toEqual([]);
 });
 
 test('chart and stat canvases expose role="img" and descriptive aria-label with current metric values', async ({ page }) => {
@@ -683,6 +758,124 @@ test('fixed-grid widgets handle 125%–130% system font scale without card overf
     return bad;
   });
   expect(overflows).toEqual([]);
+
+  // Specifically verify 4x3 (processes RAM button), 2x2 and 3x1 (+ and control buttons) have 0 card overflows at both 100% and 130%
+  for (const scale of [100, 130]) {
+    const compactOverflows = await page.evaluate(async (fontScale) => {
+      const main = await import('/panel/main.js');
+      const pages = [
+        {
+          id: 'p-4x3',
+          title: '4x3',
+          enabled: true,
+          widgets: [
+            { id: 'pr-4x3', type: 'processes', x: 0, y: 0, w: 4, h: 3, options: {} },
+            { id: 'tp-4x3', type: 'topprocs', x: 4, y: 0, w: 4, h: 3, options: {} },
+            { id: 'vl-4x3', type: 'volume', x: 8, y: 0, w: 4, h: 3, options: {} },
+            { id: 'ct-4x3', type: 'counter', x: 0, y: 3, w: 4, h: 3, options: {} },
+            { id: 'al-4x3', type: 'alarm', x: 4, y: 3, w: 4, h: 3, options: {} },
+          ],
+        },
+        {
+          id: 'p-2x2',
+          title: '2x2',
+          enabled: true,
+          widgets: [
+            { id: 'vl-2x2', type: 'volume', x: 0, y: 0, w: 2, h: 2, options: {} },
+            { id: 'ct-2x2', type: 'counter', x: 2, y: 0, w: 2, h: 2, options: {} },
+            { id: 'al-2x2', type: 'alarm', x: 4, y: 0, w: 2, h: 2, options: {} },
+            { id: 'tm-2x2', type: 'timer', x: 6, y: 0, w: 2, h: 2, options: {} },
+            { id: 'sw-2x2', type: 'stopwatch', x: 8, y: 0, w: 2, h: 2, options: {} },
+            { id: 'pm-2x2', type: 'pomodoro', x: 10, y: 0, w: 2, h: 2, options: {} },
+          ],
+        },
+        {
+          id: 'p-3x1',
+          title: '3x1',
+          enabled: true,
+          widgets: [
+            { id: 'vl-3x1', type: 'volume', x: 0, y: 0, w: 3, h: 1, options: {} },
+            { id: 'ct-3x1', type: 'counter', x: 3, y: 0, w: 3, h: 1, options: {} },
+            { id: 'al-3x1', type: 'alarm', x: 6, y: 0, w: 3, h: 1, options: {} },
+            { id: 'cpt-3x1', type: 'computer-time', x: 9, y: 0, w: 3, h: 1, options: {} },
+          ],
+        },
+      ];
+      main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale } };
+      main.cfg.pages = pages;
+      main.applyDisplay();
+      main.buildLayout();
+
+      const bad = [];
+      for (let i = 0; i < pages.length; i++) {
+        main.goPage(i, true);
+        await new Promise((r) => setTimeout(r, 80));
+        const activePage = document.querySelectorAll('#pager > .page')[main.curPage];
+        for (const w of activePage.querySelectorAll('.w')) {
+          const wRect = w.getBoundingClientRect();
+          for (const el of w.querySelectorAll('button, [role="button"], .pb, .seg button, .al-add, .cpt-period')) {
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            if (
+              r.right > wRect.right + 1 ||
+              r.bottom > wRect.bottom + 1 ||
+              r.left < wRect.left - 1 ||
+              r.top < wRect.top - 1
+            ) {
+              bad.push(`${pages[i].id}@${fontScale}%:${w.className}:${el.className || el.textContent}`);
+            }
+          }
+        }
+      }
+      return bad;
+    }, scale);
+    expect(compactOverflows, `compact widget button overflows at ${scale}%`).toEqual([]);
+  }
+});
+
+test('.cpt-period in a 3x1 computer-time widget has height and font-size at least equal to the upstream base', async ({ page }) => {
+  await page.setViewportSize({ width: 780, height: 360 });
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      shortcuts: [],
+      display: { language: 'en', idleReturnSec: 0 },
+      computerTime: { enabled: true, idleMin: 5, ignore: [] },
+      pages: [{ id: 'one', title: 'One', enabled: true, widgets: [{ id: 'ct', type: 'computer-time', x: 0, y: 0, w: 3, h: 1, options: {} }] }],
+    }));
+  });
+
+  await page.goto('/panel/');
+  await expect(page.locator('.w-computer-time .cpt-total')).toBeVisible();
+
+  const metrics = await page.evaluate(() => {
+    const period = document.querySelector('.w-computer-time .cpt-period');
+    const forkRect = period.getBoundingClientRect();
+    const forkFont = parseFloat(getComputedStyle(period).fontSize);
+
+    const forkLink = document.querySelector('link[href="fork.css"]');
+    forkLink.disabled = true;
+    const baseRect = period.getBoundingClientRect();
+    const baseFont = parseFloat(getComputedStyle(period).fontSize);
+    forkLink.disabled = false;
+
+    return {
+      forkHeight: forkRect.height,
+      baseHeight: baseRect.height,
+      forkWidth: forkRect.width,
+      baseWidth: baseRect.width,
+      forkFont,
+      baseFont,
+    };
+  });
+
+  expect(metrics.forkFont).toBeGreaterThanOrEqual(12);
+  expect(metrics.forkFont).toBeGreaterThanOrEqual(metrics.baseFont);
+  expect(metrics.forkHeight).toBeGreaterThanOrEqual(metrics.baseHeight);
+  expect(metrics.forkWidth).toBeGreaterThanOrEqual(metrics.baseWidth);
 });
 
 test('no CSS animation or pulse flashes faster than 3 Hz (WCAG 2.3.1)', async ({ page }) => {
