@@ -796,10 +796,10 @@ public static class Shortcuts
             StartStandIn(alt, sc);
             return;
         }
-        if (psi.UseShellExecute && Path.IsPathRooted(psi.FileName) && !ShortcutValues.IsAddress(psi.FileName)
+        if (!OperatingSystem.IsWindows() && psi.UseShellExecute && Path.IsPathRooted(psi.FileName) && !ShortcutValues.IsAddress(psi.FileName)
             && !File.Exists(psi.FileName) && !Directory.Exists(psi.FileName))
         {
-            throw new FileNotFoundException("The shortcut target does not exist.", psi.FileName);
+            throw new FileNotFoundException($"The shortcut target '{psi.FileName}' does not exist.", psi.FileName);
         }
         Process.Start(psi);
 #endif
