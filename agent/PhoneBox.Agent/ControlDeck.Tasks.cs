@@ -29,7 +29,7 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
             if (_jobs.TryGetValue(action.Id, out var previous) && previous.Work?.IsCompleted == false) return new(false, "This task is already running");
             var cfgNow = config.Get();
             var shortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
-            if (shortcut is not null && Shortcuts.RequiresConfirmation(cfgNow, shortcut))
+            if (shortcut is not null && (Shortcuts.IsDestructivePower(shortcut) || string.Equals(shortcut.Cmd, "builtin:terminal", StringComparison.OrdinalIgnoreCase)))
             {
                 var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
                 var evtType = Shortcuts.IsTerminalCommand(shortcut) ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected;

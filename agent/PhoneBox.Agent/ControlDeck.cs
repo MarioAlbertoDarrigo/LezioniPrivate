@@ -640,12 +640,25 @@ public sealed partial class ControlDeck : BackgroundService
             foreach (var pair in profile.Defaults) { audioRole(pair.Key, out var role); if (!_native.DefaultDevice(pair.Value, role)) return new(false, "A profile's audio role could not be restored"); }
             if (profile.Output is { Length: > 0 } output && !_native.DefaultDevice(output)) return new(false, "Profile output is unavailable");
             if (profile.Input is { Length: > 0 } input && !_native.DefaultDevice(input)) return new(false, "Profile microphone is unavailable");
-            var configuredActions = _config.Get().Controls.Actions;
+            var cfgNow = _config.Get();
+            var configuredActions = cfgNow.Controls.Actions;
             foreach (var action in profile.Actions)
             {
                 if (!action.StartsWith("shortcut:", StringComparison.Ordinal)
                     && configuredActions.FirstOrDefault(a => a.Id == action) is { Enabled: false })
                     continue;
+                var targetShortcutId = action.StartsWith("shortcut:", StringComparison.Ordinal)
+                    ? action[9..]
+                    : configuredActions.FirstOrDefault(a => a.Id == action)?.Target;
+                if (targetShortcutId is not null
+                    && cfgNow.Shortcuts.FirstOrDefault(s => s.Id == targetShortcutId) is { } targetShortcut
+                    && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut))
+                {
+                    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+                    var evtType = Shortcuts.IsTerminalCommand(targetShortcut) ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected;
+                    secLog.Record(targetShortcut.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", "profile:" + profile.Id, cfgNow, evtType);
+                    return new(false, Shortcuts.AutomatedTriggerBlockedMessage);
+                }
                 var result = await Action(action, "", null, ct);
                 if (!result.Ok) return result;
             }
