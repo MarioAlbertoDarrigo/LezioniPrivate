@@ -486,7 +486,7 @@ function actionsView(box, options, type) {
             armedLease = res?.lease || null;
             if (!armedLease) return;
             b.classList.add('armed');
-            state.textContent = tp('Confirm');
+            state.textContent = t('panel.confirm');
             clearTimeout(armTimer);
             armTimer = setTimeout(() => { armedLease = null; b.classList.remove('armed'); state.textContent = tp(item.state || 'Ready'); }, 3500);
             return;
