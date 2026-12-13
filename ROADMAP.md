@@ -58,9 +58,9 @@ Le seguenti funzionalità costituiscono il perimetro dell'MVP e verranno rifinit
   9. **Sospendi il Mac** (*Sleep* — **protetto da conferma sul telefono verificata lato server tramite challenge monouso**)
   10. **Riavvia il Mac** (*Restart* — **protetto da conferma sul telefono verificata lato server tramite challenge monouso**)
   11. **Spegni il Mac** (*Shut Down* — **protetto da conferma sul telefono verificata lato server tramite challenge monouso**)
-- **Comandi da terminale personalizzati**:
-  - Possibilità di aggiungere azioni rapide che eseguono comandi da terminale personalizzati.
-  - **Vincolo di sicurezza**: i comandi sono **definiti e salvati esclusivamente sul Mac** nelle impostazioni dell'agent desktop (il telefono invia solo l'ID dell'azione, mai stringhe di comando) e sono **sempre protetti da un dialogo di conferma esplicita sul telefono verificata lato server tramite challenge monouso** (legata a ID azione e dispositivo, con TTL breve e consumata al primo uso) prima dell'esecuzione.
+- **Comandi da terminale personalizzati ed eseguibili esterni**:
+  - Possibilità di aggiungere azioni rapide e task che eseguono comandi da terminale o script/eseguibili esterni.
+  - **Vincolo di sicurezza**: i comandi sono **definiti e salvati esclusivamente sul Mac** nelle impostazioni dell'agent desktop (il telefono invia solo l'ID dell'azione, mai stringhe di comando) e **ogni comando da terminale o eseguibile esterno chiede sempre conferma (tocco per armare, poi conferma entro 30 s)** tramite challenge/lease monouso emessa dal server (legata a ID azione e dispositivo e consumata al primo uso).
 
 ### 4. Controlli Media (Now Playing e Volume)
 - **Card Now Playing**: titolo del brano, artista, album, avanzamento e **copertina (cover art)** letti localmente da macOS (`MediaRemote` / `nowplaying`), senza inviare richieste a server esterni non autorizzati.
@@ -117,3 +117,9 @@ Le seguenti funzionalità verranno affrontate esclusivamente dopo il completamen
 
 ### 9. Wake-on-LAN
 - Invio di pacchetti Wake-on-LAN sulla rete locale per risvegliare computer remoti e integrazione con i comandi di alimentazione protetti da conferma.
+
+### 10. Rifiniture Sicurezza, Lease, Rate-Limit, Audit e UI Azioni Confermate (`m2`, `m4`, `m8`, `n4`)
+- **`m2` — Rate-limiting per dispositivo sull'emissione dei `lease` di armamento**: limitazione granulare per-device / per-IP della frequenza di richieste `?arm=true` / `op=arm` in `ActionConfirmations` (oltre al cap globale di 128 lease pendenti) per evitare che un singolo client possa saturare o far ruotare i lease pendenti di altri dispositivi associati.
+- **`m4` — Finestra minima di tenuta/conferma e binding esteso del `lease`**: introduzione opzionale di una soglia minima di tempo tra `arm` e `consume` (analoga a `PowerConfirmations`) e binding crittografico al digest della sessione/connessione TLS oltre a `target` e `device`.
+- **`m8` — Consultazione e diagnostica dell'audit log `security-rejections.jsonl` nella UI desktop**: pannello di sola lettura nelle Impostazioni desktop (`http://127.0.0.1:8765`) per ispezionare, filtrare ed esportare gli ultimi eventi registrati in `security-rejections.jsonl` e i file ruotati `.1`..`.3`.
+- **`n4` — Gestione granulare nella UI degli eseguibili fidati e countdown visivo del `lease`**: indicatore visivo del conto alla rovescia del TTL del `lease` (30 s) sui tasti/task armati nel pannello touch e possibilità di approvare nella configurazione locale del Mac una lista ristretta di eseguibili/app desktop firmati esenti da conferma ripetuta.

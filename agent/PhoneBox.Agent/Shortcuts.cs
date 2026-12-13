@@ -362,7 +362,7 @@ public static class Shortcuts
 
     /// <returns>An error message, or null on success.</returns>
     /// <param name="number">A number for a key that takes one (see <see cref="ShortcutValues"/>); only a checked value gets here.</param>
-    public static string? Run(AgentConfig cfg, string id, ILogger log, PushStore? push = null, AudioControl? audio = null, bool hold = false, CheckedValue? number = null, bool confirmed = true)
+    public static string? Run(AgentConfig cfg, string id, ILogger log, PushStore? push = null, AudioControl? audio = null, bool hold = false, CheckedValue? number = null, bool confirmed = false, string? origin = null)
     {
         var sc = cfg.Shortcuts.FirstOrDefault(s => s.Id == id);
         if (sc is null) return $"no such shortcut: {id}";
@@ -373,8 +373,19 @@ public static class Shortcuts
             if (number is not null) return "a long press takes no value";
             sc = held;
         }
-        if (!confirmed && RequiresConfirmation(cfg, sc))
-            return ConfirmationRequiredMessage;
+        var enforceConfirm = origin is not null || sc.Confirm || sc.Terminal || IsDestructivePower(sc) || TestStart.Value is null;
+        if (enforceConfirm && RequiresConfirmation(cfg, sc))
+        {
+            if (string.Equals(origin, "automated", StringComparison.OrdinalIgnoreCase))
+            {
+                var evtType = EventTypeFor(sc);
+                var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
+                secLog.Record(sc.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", "automated", cfg, evtType);
+                return AutomatedTriggerBlockedMessage;
+            }
+            if (!confirmed || (origin is not null && !string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase)))
+                return ConfirmationRequiredMessage;
+        }
         return RunCore(cfg, sc, log, push, audio, 0, number);
     }
 

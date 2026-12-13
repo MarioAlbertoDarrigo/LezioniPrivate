@@ -21,15 +21,19 @@ public sealed class ControlTasksTests
             Assert.False(tasks.Start(new(){Id="builtin",Target="keys"},false).Ok);
 
             var runAction=new DeckAction{Id="run",Target="proof"};
-            var unconfirmed=tasks.Start(runAction,false);
-            Assert.False(unconfirmed.Ok);
-            Assert.Equal(SecurityRejectionLog.MissingConfirmation,unconfirmed.Reason);
+            var defaultAutomated=tasks.Start(runAction,false);
+            Assert.False(defaultAutomated.Ok);
+            Assert.Equal(SecurityRejectionLog.MissingConfirmation,defaultAutomated.Reason);
 
-            var armed=tasks.Start(runAction,false,op:"arm",device:"test-phone");
+            var unconfirmedPhone=tasks.Start(runAction,false,automated:false,origin:"phone");
+            Assert.False(unconfirmedPhone.Ok);
+            Assert.Equal(SecurityRejectionLog.MissingConfirmation,unconfirmedPhone.Reason);
+
+            var armed=tasks.Start(runAction,false,op:"arm",device:"test-phone",automated:false,origin:"phone");
             Assert.True(armed.Ok);
             Assert.NotNull(armed.Lease);
 
-            Assert.True(tasks.Start(runAction,false,op:"confirm",lease:armed.Lease,device:"test-phone").Ok);
+            Assert.True(tasks.Start(runAction,false,op:"confirm",lease:armed.Lease,device:"test-phone",automated:false,origin:"phone").Ok);
             await tasks.StopWhenCompleted();
             Assert.Equal("Completed",tasks.State("run"));Assert.Contains("owned-task-proof",tasks.Output("run"));
             Assert.False(tasks.Start(runAction,true).Ok);
@@ -51,12 +55,12 @@ public sealed class ControlTasksTests
             var action=new DeckAction{Id="owned",Target="server",Kind="server"};
 
             Assert.False(tasks.Start(action,false).Ok);
-            var armed=tasks.Start(action,false,op:"arm",device:"test-phone");
+            var armed=tasks.Start(action,false,op:"arm",device:"test-phone",automated:false,origin:"phone");
             Assert.True(armed.Ok);
             Assert.NotNull(armed.Lease);
 
-            Assert.True(tasks.Start(action,false,op:"confirm",lease:armed.Lease,device:"test-phone").Ok);
-            Assert.False(tasks.Start(action,false,op:"confirm",lease:armed.Lease,device:"test-phone").Ok);
+            Assert.True(tasks.Start(action,false,op:"confirm",lease:armed.Lease,device:"test-phone",automated:false,origin:"phone").Ok);
+            Assert.False(tasks.Start(action,false,op:"confirm",lease:armed.Lease,device:"test-phone",automated:false,origin:"phone").Ok);
             Assert.True(tasks.Start(action,true).Ok);
             await tasks.StopAsync();
             Assert.Equal("Stopped",tasks.State("owned"));Assert.False(unrelated.HasExited);

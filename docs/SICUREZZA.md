@@ -67,7 +67,7 @@ Per evitare la crescita indefinita del file su disco:
 ### 2.1 Azioni soggette a conferma obbligatoria (`RequiresConfirmation`)
 Richiedono **sempre conferma esplicita con challenge monouso emessa dal server**:
 1. **Azioni distruttive di sistema**: `sleep` (*Sospendi*, `builtin:sleep`), `restart` (*Riavvia*, `builtin:restart`), `shutdown` (*Spegni il Mac*, `builtin:shutdown`) — classificate nel log con `eventType: "quick_action_rejected"`.
-2. **Qualsiasi comando da terminale/shell o script/eseguibile esterno (anche senza argomenti)**: qualsiasi scorciatoia o task del Control Deck che non sia un'azione builtin non distruttiva sicura (o un launcher applicativo standard senza argomenti shell) — classificata nel log con `eventType: "custom_command_rejected"`.
+2. **Qualsiasi comando da terminale/shell o script/eseguibile esterno (anche senza argomenti)**: **ogni comando da terminale o eseguibile esterno chiede sempre conferma (tocco per armare, poi conferma entro 30 s)** — qualsiasi scorciatoia o task del Control Deck che non sia un'azione builtin non distruttiva sicura (o un launcher applicativo standard senza argomenti shell) è classificato nel log con `eventType: "custom_command_rejected"`.
 3. **Terminazione dei processi (`Termina` / `POST /api/procs/kill` e `POST /api/kill/{pid}`)**: sia per singolo PID (`?pid=<N>`) sia per nome (`?name=<nome>`) — classificata nel log con `eventType: "process_kill_rejected"`.
 
 ### 2.2 Flusso Challenge/Lease Monouso (Non Aggirabile dal Client)

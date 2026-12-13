@@ -6017,7 +6017,8 @@ function actionFields(s, upd, text, cmdIn, preset) {
   fields.push(h('label', { class: 'check', style: { marginTop: '4px' } },
     h('input', { type: 'checkbox', checked: !!s.confirm || mustConfirm, disabled: mustConfirm,
       onchange: (e) => { s.confirm = e.target.checked; changed(); } }),
-    t('panel.tapToConfirm')));
+    t('panel.tapToConfirm')),
+    h('span', { class: 'hint' }, t('s.k.confirmTerminalNote')));
   return fields;
 }
 

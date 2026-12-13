@@ -17,7 +17,7 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
     private readonly Dictionary<string, Job> _jobs = [];
     public string State(string id) { lock (_gate) return _jobs.TryGetValue(id, out var job) ? job.State : "Not started"; }
     public string Output(string id) { lock (_gate) return _jobs.TryGetValue(id, out var job) ? job.Output : "No task output"; }
-    public DeckResult Start(DeckAction action, bool stop, string? op = null, string? lease = null, string? device = null, bool automated = false)
+    public DeckResult Start(DeckAction action, bool stop, string? op = null, string? lease = null, string? device = null, bool automated = true, string? origin = null)
     {
         lock (_gate)
         {
@@ -29,11 +29,22 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
             var cfgNow = config.Get();
             var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
             var shortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
-            if (shortcut is not null && automated && Shortcuts.RequiresConfirmation(cfgNow, shortcut))
+            var isInteractivePhone = !automated
+                && (string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase)
+                    || (origin is null && (!string.IsNullOrWhiteSpace(op) || !string.IsNullOrWhiteSpace(lease))));
+            if (shortcut is not null && !isInteractivePhone && Shortcuts.RequiresConfirmation(cfgNow, shortcut))
             {
+                // When invoked without an explicit interactive phone context (or without arm/lease parameters),
+                // automated triggers are blocked and direct unconfirmed starts are rejected.
+                var reason = automated && string.IsNullOrWhiteSpace(op) && string.IsNullOrWhiteSpace(lease) && string.Equals(origin, "automated", StringComparison.OrdinalIgnoreCase)
+                    ? SecurityRejectionLog.AutomatedTriggerBlocked
+                    : (automated && origin is null && string.IsNullOrWhiteSpace(op) && string.IsNullOrWhiteSpace(lease)
+                        ? SecurityRejectionLog.MissingConfirmation
+                        : SecurityRejectionLog.AutomatedTriggerBlocked);
+                var msg = reason == SecurityRejectionLog.AutomatedTriggerBlocked ? Shortcuts.AutomatedTriggerBlockedMessage : Shortcuts.ConfirmationRequiredMessage;
                 var evtType = Shortcuts.EventTypeFor(shortcut);
-                secLog.Record(shortcut.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? ("deck-task:" + action.Id), cfgNow, evtType);
-                return new(false, Shortcuts.AutomatedTriggerBlockedMessage, Reason: SecurityRejectionLog.AutomatedTriggerBlocked);
+                secLog.Record(reason == SecurityRejectionLog.AutomatedTriggerBlocked ? shortcut.Id : action.Id, reason, "127.0.0.1", device ?? ("deck-task:" + action.Id), cfgNow, evtType);
+                return new(false, msg, Reason: reason);
             }
             if (shortcut is null)
             {

@@ -314,7 +314,7 @@ public sealed partial class ControlDeck : BackgroundService
 
     public string TaskOutput(string id) => _tasks.Output(id);
 
-    public async Task<DeckResult> Act(string kind, string? id, string? op, int? value, bool? muted, string? lease, CancellationToken ct, string? device = null)
+    public async Task<DeckResult> Act(string kind, string? id, string? op, int? value, bool? muted, string? lease, CancellationToken ct, string? device = null, string? origin = null)
     {
         id ??= ""; op ??= "";
         if (id.Length > 2048 || op.Length > 64 || lease?.Length > 64) return new(false, "Invalid control request");
@@ -384,7 +384,7 @@ public sealed partial class ControlDeck : BackgroundService
                         ok = lease is not null && (op == "renew" ? _ptt.Renew(lease) : op == "end" && _ptt.End(lease));
                     }
                     break;
-                case "profile": return await Profile(id, ct);
+                case "profile": return await Profile(id, ct, device);
                 case "duck":
                     lock (_state) { _duckPercent = op == "off" ? null : Math.Clamp(value ?? 25, 0, 100); }
                     ok = true; break;
@@ -421,7 +421,7 @@ public sealed partial class ControlDeck : BackgroundService
                     if (string.IsNullOrEmpty(id)) { StopAllRadios(clearLast: true); _native.StopSound(null); }
                     else { StopRadio(id, clearLast: true); }
                     ok = true; break;
-                case "action": return await Action(id, op, value, ct, lease, device);
+                case "action": return await Action(id, op, value, ct, lease, device, origin ?? "phone");
                 case "brightness":
                     // one set at a time, so the level shown is the one the monitor got last when a drag sends sets at once
                     lock (_brightnessGate)
@@ -609,7 +609,7 @@ public sealed partial class ControlDeck : BackgroundService
         }
     }
 
-    private async Task<DeckResult> Profile(string id, CancellationToken ct)
+    private async Task<DeckResult> Profile(string id, CancellationToken ct, string? device = null)
     {
         var profile = _config.Get().Controls.Profiles.FirstOrDefault(p => p.Id == id);
         if (profile is null) return new(false, "No such profile");
@@ -642,26 +642,36 @@ public sealed partial class ControlDeck : BackgroundService
             if (profile.Input is { Length: > 0 } input && !_native.DefaultDevice(input)) return new(false, "Profile microphone is unavailable");
             var cfgNow = _config.Get();
             var configuredActions = cfgNow.Controls.Actions;
+            var skippedItems = new List<SkippedProfileItem>();
             foreach (var action in profile.Actions)
             {
-                if (!action.StartsWith("shortcut:", StringComparison.Ordinal)
-                    && configuredActions.FirstOrDefault(a => a.Id == action) is { Enabled: false })
+                var deckAction = action.StartsWith("shortcut:", StringComparison.Ordinal)
+                    ? null
+                    : configuredActions.FirstOrDefault(a => a.Id == action);
+                if (deckAction is { Enabled: false })
                     continue;
                 var targetShortcutId = action.StartsWith("shortcut:", StringComparison.Ordinal)
                     ? action[9..]
-                    : configuredActions.FirstOrDefault(a => a.Id == action)?.Target;
+                    : deckAction?.Target;
                 if (targetShortcutId is not null
                     && cfgNow.Shortcuts.FirstOrDefault(s => s.Id == targetShortcutId) is { } targetShortcut
                     && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut))
                 {
-                    // Applying a profile skips auto-executing confirmation-required items without rejecting the profile itself;
-                    // the user confirms and runs those items individually when pressing them.
+                    var itemLabel = !string.IsNullOrWhiteSpace(deckAction?.Label)
+                        ? deckAction!.Label
+                        : (!string.IsNullOrWhiteSpace(targetShortcut.Label) ? targetShortcut.Label : targetShortcut.Id);
+                    skippedItems.Add(new SkippedProfileItem(action, itemLabel));
+                    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+                    var evtType = Shortcuts.EventTypeFor(targetShortcut);
+                    secLog.Record(targetShortcut.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? ("profile:" + profile.Id), cfgNow, evtType);
                     continue;
                 }
-                var result = await Action(action, "", null, ct);
+                var result = await Action(action, "", null, ct, lease: null, device: device, origin: "automated");
                 if (!result.Ok) return result;
             }
-            Invalidate(); return new(true);
+            Invalidate();
+            var skippedOut = skippedItems.Count > 0 ? skippedItems.ToArray() : null;
+            return new(true, SkippedConfirmationItems: skippedOut, Skipped: skippedOut);
         }
         finally { _profiles.Release(); }
         static bool audioRole(string text, out int role)
@@ -683,20 +693,26 @@ public sealed partial class ControlDeck : BackgroundService
         Invalidate();
     }
 
-    private async Task<DeckResult> Action(string id, string op, int? value, CancellationToken ct, string? lease = null, string? device = null)
+    private async Task<DeckResult> Action(string id, string op, int? value, CancellationToken ct, string? lease = null, string? device = null, string? origin = null)
     {
         var c = _config.Get();
+        var isPhone = string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase);
         if (id.StartsWith("shortcut:", StringComparison.Ordinal))
-            return await ShortcutAction(c, id[9..], op, ct, lease, device);
+            return await ShortcutAction(c, id[9..], op, ct, lease, device, origin ?? "phone");
         var action = c.Controls.Actions.FirstOrDefault(a => a.Id == id);
-        if (action is null) return new(false, "Choose a configured control in desktop settings");
+        if (action is null)
+        {
+            var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(c.SecurityLogPath));
+            secLog.Record(id, SecurityRejectionLog.UnknownAction, device: device, cfg: c, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Choose a configured control in desktop settings", Reason: SecurityRejectionLog.UnknownAction);
+        }
         if (!action.Enabled && !(op == "stop" && action.Kind is "task" or "server" or "sound" or "radio"))
             return new(false, "Control is disabled");
         switch (action.Kind)
         {
-            case "task": case "server": return _tasks.Start(action, op == "stop", op, lease, device);
+            case "task": case "server": return _tasks.Start(action, op == "stop", op, lease, device, automated: !isPhone, origin: origin ?? "phone");
             case "shortcut": case "macro": case "snippet": case "meeting": case "discord": case "project": case "app": case "focus":
-                return await ShortcutAction(c, action.Target, op, ct, lease, device);
+                return await ShortcutAction(c, action.Target, op, ct, lease, device, origin ?? "phone");
             case "keys": KeySender.SendKeys(action.Target); return new(true);
             case "text": KeySender.TypeText(action.Target); return new(true);
             case "sound":
@@ -763,17 +779,23 @@ public sealed partial class ControlDeck : BackgroundService
     }
     private static DeckItem DescribeShortcut(Shortcut s) => new(s.Id, s.Label, s.Cmd switch
     { "builtin:keys" => "keys", "builtin:text" => "text", "builtin:macro" => "macro", _ when s.Cmd.StartsWith("builtin:", StringComparison.Ordinal) => "shortcut", _ => "app" }, ShortcutRunning(s) ? "Running" : null, Confirm: Shortcuts.RequiresConfirmation(s));
-    private async Task<DeckResult> ShortcutAction(AgentConfig config, string id, string op, CancellationToken ct, string? lease = null, string? device = null)
+    private async Task<DeckResult> ShortcutAction(AgentConfig config, string id, string op, CancellationToken ct, string? lease = null, string? device = null, string? origin = null)
     {
         var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(config.SecurityLogPath));
         var shortcut = config.Shortcuts.FirstOrDefault(s => s.Id == id);
         if (shortcut is null)
         {
             secLog.Record(id, SecurityRejectionLog.UnknownAction, device: device, cfg: config, eventType: SecurityRejectionLog.QuickActionRejected);
-            return new(false, "Configured shortcut is missing");
+            return new(false, "Configured shortcut is missing", Reason: SecurityRejectionLog.UnknownAction);
         }
         if (Shortcuts.RequiresConfirmation(config, shortcut))
         {
+            if (!string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase))
+            {
+                var evtType = Shortcuts.EventTypeFor(shortcut);
+                secLog.Record(shortcut.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? (origin ?? "automated"), config, evtType);
+                return new(false, Shortcuts.AutomatedTriggerBlockedMessage, Reason: SecurityRejectionLog.AutomatedTriggerBlocked);
+            }
             var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
             var leaseTarget = $"shortcut:{shortcut.Id}";
             if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
@@ -790,7 +812,7 @@ public sealed partial class ControlDeck : BackgroundService
             var focused = await _native.PlatformAction("focus", shortcut.Cmd, null, 0, ct);
             return new(focused, focused ? null : "Windows could not focus the running application");
         }
-        var error = Shortcuts.Run(config, id, _log, _push, _master, confirmed: true);
+        var error = Shortcuts.Run(config, id, _log, _push, _master, confirmed: true, origin: "phone");
         return new(error is null, error is null ? null : "Configured shortcut failed");
     }
 

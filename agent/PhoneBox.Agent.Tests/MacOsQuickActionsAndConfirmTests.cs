@@ -292,8 +292,10 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             var (_, dev) = SecurityRejectionLog.CallerOf(ctx);
             var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
             var effectiveOp = arm == true ? "arm" : op;
-            var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, dev);
-            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnknownAction
+            var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, dev, origin: "phone");
+            if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
+                return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
+            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
                 || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
                 return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
             return Results.Json(res);
@@ -301,15 +303,28 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
 
         app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, string? lease, HttpContext ctx, CancellationToken ct) =>
         {
-            var (_, dev) = SecurityRejectionLog.CallerOf(ctx);
+            var (ip, dev) = SecurityRejectionLog.CallerOf(ctx);
+            var currentCfg = store.Get();
+            if (!currentCfg.Controls.Actions.Any(a => a.Id == id && a.Kind is "task" or "server"))
+            {
+                secLog.Record(id, SecurityRejectionLog.UnknownAction, ip, dev, currentCfg, SecurityRejectionLog.CustomCommandRejected);
+                return Results.Json(new DeckResult(false, "Choose a configured control in desktop settings", Reason: SecurityRejectionLog.UnknownAction), statusCode: StatusCodes.Status404NotFound);
+            }
             var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
             var effectiveOp = arm == true ? "arm" : op;
-            var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, dev);
-            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnknownAction
+            var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, dev, origin: "phone");
+            if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
+                return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
+            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
                 || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
                 return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
             return Results.Json(res);
         });
+
+        app.MapGet("/api/controls/task-output/{id}", (string id) =>
+            store.Get().Controls.Actions.Any(a => a.Id == id && a.Kind is "task" or "server")
+                ? Results.Text(deck.TaskOutput(id), "text/plain")
+                : Results.NotFound(new { error = "Task not found", reason = SecurityRejectionLog.UnknownAction }));
 
         await app.StartAsync();
         try
@@ -399,7 +414,7 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             var taskReplayBody = await taskReplay.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, taskReplayBody.GetProperty("reason").GetString());
 
-            // (g) ControlDeck Profile containing confirmation-required shortcuts applies safe items without failing and without running shutdown
+            // (g) ControlDeck Profile containing confirmation-required shortcuts applies safe items, lists skippedConfirmationItems, and logs automated_trigger_blocked
             var beforeBrowserCount = executed.Count(x => x == "browser");
             var beforeShutdownCount = executed.Count(x => x == "shutdown");
             var profResp = await client.PostAsync("/api/controls/command/profile?id=mixed-profile", null);
@@ -408,6 +423,17 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             Assert.True(profBody.GetProperty("ok").GetBoolean());
             Assert.Equal(beforeBrowserCount + 1, executed.Count(x => x == "browser"));
             Assert.Equal(beforeShutdownCount, executed.Count(x => x == "shutdown"));
+            var skippedItems = profBody.GetProperty("skippedConfirmationItems").EnumerateArray().ToArray();
+            Assert.Equal(2, skippedItems.Length);
+            Assert.Contains(skippedItems, x => x.GetProperty("id").GetString() == "shortcut:shutdown" && x.GetProperty("label").GetString() == "Spegni il Mac");
+            Assert.Contains(skippedItems, x => x.GetProperty("id").GetString() == "task-touch" && x.GetProperty("label").GetString() == "Touch task");
+
+            // (g2) m7: Unknown task IDs return 404 Not Found on start, arm, confirm, action, and task-output
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/controls/task/no-such-task", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/controls/task/no-such-task?arm=true", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/controls/task/no-such-task?op=confirm&lease=abc", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/controls/command/action?id=no-such-task", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/controls/task-output/no-such-task")).StatusCode);
 
             // (h) Protected process kill attempt at ?arm=true step (pid=1 and pid=0) -> 403 Forbidden, no lease issued, protected_process logged
             var protArmPid1 = await client.PostAsync("/api/procs/kill?pid=1&arm=true", null);
@@ -443,11 +469,15 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
     }
 
     [Fact]
-    public void AutomatedTriggersCannotExecuteDestructiveOrTerminalShortcuts()
+    public async Task AutomatedTriggersAndRealRuleEngineAndChargeGuardCannotExecuteConfirmationRequiredActions()
     {
         var logPath = Path.Combine(_dir, "rejections-auto.jsonl");
         var secLog = new SecurityRejectionLog(logPath);
         SecurityRejectionLog.Current.Value = secLog;
+        var prevShutdown = Shortcuts.ShutdownComputer;
+        var executed = new List<string>();
+        Shortcuts.ShutdownComputer = () => executed.Add("shutdown");
+        Shortcuts.OnTestTerminal = (cmd, _) => executed.Add("term:" + cmd);
         try
         {
             var cfgPath = Path.Combine(_dir, "auto-config.json");
@@ -457,6 +487,16 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
                 { "id": "shutdown", "label": "Spegni", "cmd": "builtin:shutdown", "confirm": true },
                 { "id": "term", "label": "Term", "cmd": "/usr/local/bin/my-script.sh" }
               ],
+              "rules": [
+                { "id": "r-term", "name": "Auto Term", "enabled": true, "when": "push", "match": "go", "then": "shortcut", "shortcut": "term" },
+                { "id": "r-shut", "name": "Auto Shut", "enabled": true, "when": "push", "match": "go", "then": "shortcut", "shortcut": "shutdown" }
+              ],
+              "charge": {
+                "enabled": true,
+                "method": "shortcuts",
+                "onShortcut": "term",
+                "offShortcut": "shutdown"
+              },
               "controls": {
                 "actions": [
                   { "id": "task-term", "label": "Task", "kind": "task", "target": "term", "enabled": true }
@@ -467,26 +507,50 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             var store = new ConfigStore(cfgPath);
             var cfg = store.Get();
 
-            var ruleErr = Shortcuts.RunAutomated(cfg, "shutdown", NullLogger.Instance, "rule:night-shutdown");
-            Assert.Equal(Shortcuts.AutomatedTriggerBlockedMessage, ruleErr);
-
-            var chargeErr = Shortcuts.RunAutomated(cfg, "term", NullLogger.Instance, "charge-guard:off");
-            Assert.Equal(Shortcuts.AutomatedTriggerBlockedMessage, chargeErr);
-
+            // 1. Default ControlTasks.Start (without interactive phone context) blocks confirmation-required tasks
             using var tasks = new ControlTasks(store, NullLogger.Instance);
-            var taskRes = tasks.Start(cfg.Controls.Actions.Single(), stop: false, automated: true);
+            var taskRes = tasks.Start(cfg.Controls.Actions.Single(), stop: false, origin: "automated");
             Assert.False(taskRes.Ok);
             Assert.Equal(Shortcuts.AutomatedTriggerBlockedMessage, taskRes.Error);
 
+            // 2. Real RuleEngine evaluation firing both rules (term and shutdown) blocks both and logs automated_trigger_blocked
+            var engine = new RuleEngine(store, _push,
+                new SessionMonitor(NullLogger<SessionMonitor>.Instance),
+                new MediaMonitor(NullLogger<MediaMonitor>.Instance),
+                new SystemMonitor(NullLogger<SystemMonitor>.Instance),
+                new PrivacyMonitor(NullLogger<PrivacyMonitor>.Instance),
+                new CalendarMonitor(store, NullLogger<CalendarMonitor>.Instance),
+                new ObsMonitor(store, NullLogger<ObsMonitor>.Instance),
+                new QuotaMonitor(NullLogger<QuotaMonitor>.Instance),
+                new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
+                new BatteryMonitor(NullLogger<BatteryMonitor>.Instance),
+                new PingMonitor(), _audio,
+                NullLogger<RuleEngine>.Instance);
+            _push.Set("go", JsonSerializer.SerializeToElement(true), null);
+            engine.Evaluate();
+            Assert.Empty(executed);
+
+            // 3. Real ChargeGuard switching power off/on via shortcuts blocks both and logs automated_trigger_blocked
+            using var guard = new ChargeGuard(store, new HomeAssistant(store, NullLogger<HomeAssistant>.Instance),
+                _push, _audio, NullLogger<ChargeGuard>.Instance);
+            var offErr = await guard.Switch(cfg.Charge, "off");
+            var onErr = await guard.Switch(cfg.Charge, "on");
+            Assert.Equal(Shortcuts.AutomatedTriggerBlockedMessage, offErr);
+            Assert.Equal(Shortcuts.AutomatedTriggerBlockedMessage, onErr);
+            Assert.Empty(executed);
+
             var entries = secLog.ReadEntries();
-            Assert.Equal(3, entries.Count);
+            Assert.Equal(5, entries.Count);
             Assert.All(entries, e => Assert.Equal(SecurityRejectionLog.AutomatedTriggerBlocked, e.Reason));
-            Assert.Equal(SecurityRejectionLog.QuickActionRejected, entries[0].EventType);
-            Assert.Equal(SecurityRejectionLog.CustomCommandRejected, entries[1].EventType);
-            Assert.Equal(SecurityRejectionLog.CustomCommandRejected, entries[2].EventType);
+            Assert.Contains(entries, e => e.ActionId == "term" && e.EventType == SecurityRejectionLog.CustomCommandRejected && e.Device == "rule:r-term");
+            Assert.Contains(entries, e => e.ActionId == "shutdown" && e.EventType == SecurityRejectionLog.QuickActionRejected && e.Device == "rule:r-shut");
+            Assert.Contains(entries, e => e.ActionId == "shutdown" && e.EventType == SecurityRejectionLog.QuickActionRejected && e.Device == "charge-guard:off");
+            Assert.Contains(entries, e => e.ActionId == "term" && e.EventType == SecurityRejectionLog.CustomCommandRejected && e.Device == "charge-guard:on");
         }
         finally
         {
+            Shortcuts.ShutdownComputer = prevShutdown;
+            Shortcuts.OnTestTerminal = null;
             SecurityRejectionLog.Current.Value = null;
         }
     }

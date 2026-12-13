@@ -1179,6 +1179,7 @@ function armKeyConfirmation(b, s) {
       b.setAttribute('aria-live', 'polite');
       b._confirmHold = isHold === true;
       b._confirmLeasePromise = armShortcut(s.id, b._confirmHold).catch(() => null);
+      toast(t('s.k.confirmTerminalNote'), 'info', '', 3);
       clearTimeout(b._confirmTimer);
       b._confirmTimer = setTimeout(disarm, 3500);
       return;

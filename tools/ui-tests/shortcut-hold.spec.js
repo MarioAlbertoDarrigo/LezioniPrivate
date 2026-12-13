@@ -135,14 +135,18 @@ test('a confirmation-required shortcut and a Control Deck task arm on the first 
       actions: [
         { id: 'build', label: 'Build', kind: 'task', target: 'build-sc', enabled: true },
       ],
+      profiles: [
+        { id: 'work', label: 'Work profile', levels: [], actions: ['shortcut:shutdown', 'build'] },
+      ],
     },
     pages: [
       {
         id: 'confirm-test',
         title: 'Confirm',
         widgets: [
-          { id: 'b0', type: 'button', x: 0, y: 0, w: 6, h: 6, options: { id: 'shutdown' } },
-          { id: 't0', type: 'task-runner', x: 6, y: 0, w: 6, h: 6, options: {} },
+          { id: 'b0', type: 'button', x: 0, y: 0, w: 4, h: 6, options: { id: 'shutdown' } },
+          { id: 't0', type: 'task-runner', x: 4, y: 0, w: 4, h: 6, options: {} },
+          { id: 'p0', type: 'audio-profiles', x: 8, y: 0, w: 4, h: 6, options: {} },
         ],
       },
     ],
@@ -150,25 +154,28 @@ test('a confirmation-required shortcut and a Control Deck task arm on the first 
   await page.goto('/panel/');
   const key = page.locator('[data-id="confirm-test"] .w-button .key');
   const taskBtn = page.locator('[data-id="confirm-test"] .w-task-runner .deck-button').first();
+  const profBtn = page.locator('[data-id="confirm-test"] .w-audio-profiles .deck-button').first();
   await expect(key).toBeVisible();
   await expect(taskBtn).toBeVisible();
+  await expect(profBtn).toBeVisible();
 
   await page.evaluate(() => {
     const original = window.fetch;
     window.__confirmCalls = [];
     window.fetch = (input, init) => {
       const u = new URL(String(input.url || input), location.href);
-      if (u.pathname.includes('/api/run/') || u.pathname.includes('/api/controls/command/action')) {
+      if (u.pathname.includes('/api/run/') || u.pathname.includes('/api/controls/command/')) {
         window.__confirmCalls.push(u.pathname + u.search);
       }
       return original(input, init);
     };
   });
 
-  // 1st tap on shortcut: arms with ?arm=true, button gets .armed class and "Confirm: Spegni il Mac"
+  // 1st tap on shortcut: arms with ?arm=true, button gets .armed class and "Confirm: Spegni il Mac", toast shows the 30 s note
   await key.click();
   await expect(key).toHaveClass(/armed/);
   await expect(key.locator('.k-label')).toContainText('Confirm: Spegni il Mac');
+  await expect(page.locator('#toast')).toContainText('30 s');
   await expect.poll(() => page.evaluate(() => window.__confirmCalls)).toEqual(['/agent/api/run/shutdown?arm=true']);
 
   // 2nd tap on shortcut: consumes lease (?lease=...) and clears .armed
@@ -191,4 +198,8 @@ test('a confirmation-required shortcut and a Control Deck task arm on the first 
   const callsAfterTaskConfirm = await page.evaluate(() => window.__confirmCalls);
   expect(callsAfterTaskConfirm).toHaveLength(4);
   expect(callsAfterTaskConfirm[3]).toMatch(/\/agent\/api\/controls\/command\/action\?id=build&op=confirm&lease=demo-lease-/);
+
+  // Tapping a profile with confirmation-required items applies the profile and shows a warning toast naming the skipped items
+  await profBtn.click();
+  await expect(page.locator('#toast')).toContainText('Spegni il Mac, Build');
 });

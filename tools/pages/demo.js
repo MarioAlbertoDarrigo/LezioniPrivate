@@ -789,13 +789,24 @@
       if (!deck.powerPlans.some(x => x.id === id)) return { ok: false, error: 'Power plan unavailable' };
       deck.powerPlans.forEach(x => x.state = x.id === id ? 'Active' : 'Available');
     } else if (kind === 'profile') {
-      if (!(c.controls?.profiles || []).some(x => x.id === id)) return { ok: false, error: 'Profile unavailable' };
+      const prof = (c.controls?.profiles || []).find(x => x.id === id);
+      if (!prof) return { ok: false, error: 'Profile unavailable', status: 404 };
+      const skipped = [];
+      for (const act of prof.actions || []) {
+        const deckAct = act.startsWith('shortcut:') ? null : (c.controls?.actions || []).find(x => x.id === act);
+        const scId = act.startsWith('shortcut:') ? act.slice(9) : deckAct?.target;
+        const sc = scId ? (c.shortcuts || []).find(x => x.id === scId) : null;
+        if (deckAct?.kind === 'task' || deckAct?.kind === 'server' || (sc && (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')))) {
+          skipped.push({ id: act, label: deckAct?.label || sc?.label || scId || act });
+        }
+      }
+      if (skipped.length) return { ok: true, skippedConfirmationItems: skipped, skipped };
     } else if (kind === 'action') {
       const demoLeases = (window.__pbDemoLeases ??= new Map());
       // "shortcut:<id>" runs one of the settings' shortcuts; anything else is a configured control
       if (id?.startsWith('shortcut:')) {
         const sc = c.shortcuts.find(x => x.id === id.slice(9));
-        if (!sc) return { ok: false, error: 'Configured shortcut is missing', reason: 'unknown_action', status: 403 };
+        if (!sc) return { ok: false, error: 'Configured shortcut is missing', reason: 'unknown_action', status: 404 };
         const needsConfirm = !!(sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || ''));
         if (needsConfirm) {
           const leaseTarget = 'shortcut:' + sc.id;
@@ -813,7 +824,7 @@
         }
         return { ok: true };
       }
-      const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured', reason: 'unknown_action', status: 403 };
+      const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured', reason: 'unknown_action', status: 404 };
       if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(a.kind))) return { ok: false, error: 'Control is disabled' };
       if ((a.kind === 'task' || a.kind === 'server') && op !== 'stop') {
         const leaseTarget = 'task:' + a.id;

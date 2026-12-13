@@ -272,19 +272,30 @@ app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, stri
     var (_, device) = SecurityRejectionLog.CallerOf(ctx);
     var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
     var effectiveOp = arm == true ? "arm" : op;
-    var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, device);
-    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnknownAction
+    var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, device, origin: "phone");
+    if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
+        return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
+    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
         || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
         return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
     return Results.Json(res);
 });
-app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, string? lease, HttpContext ctx, ControlDeck deck, CancellationToken ct) =>
+app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, string? lease, HttpContext ctx, ConfigStore cfg, ControlDeck deck, CancellationToken ct) =>
 {
-    var (_, device) = SecurityRejectionLog.CallerOf(ctx);
+    var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+    var currentCfg = cfg.Get();
+    if (!currentCfg.Controls.Actions.Any(a => a.Id == id && a.Kind is "task" or "server"))
+    {
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+        secLog.Record(id, SecurityRejectionLog.UnknownAction, ip, device, currentCfg, SecurityRejectionLog.CustomCommandRejected);
+        return Results.Json(new DeckResult(false, "Choose a configured control in desktop settings", Reason: SecurityRejectionLog.UnknownAction), statusCode: StatusCodes.Status404NotFound);
+    }
     var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
     var effectiveOp = arm == true ? "arm" : op;
-    var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, device);
-    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnknownAction
+    var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, device, origin: "phone");
+    if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
+        return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
+    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
         || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
         return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
     return Results.Json(res);
@@ -292,7 +303,10 @@ app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, 
 app.MapGet("/api/controls/listen", async (HttpRequest req, HttpResponse response, string? widget, ControlDeck deck, CancellationToken ct) =>
     await deck.Listen(req.Headers["X-PhoneBox-Device"].ToString(), widget, response, ct));
 app.MapPost("/api/controls/capture", (ControlDeck deck) => Results.Json(deck.CaptureProfile()));
-app.MapGet("/api/controls/task-output/{id}", (string id, ControlDeck deck) => Results.Text(deck.TaskOutput(id), "text/plain"));
+app.MapGet("/api/controls/task-output/{id}", (string id, ConfigStore cfg, ControlDeck deck) =>
+    cfg.Get().Controls.Actions.Any(a => a.Id == id && a.Kind is "task" or "server")
+        ? Results.Text(deck.TaskOutput(id), "text/plain")
+        : Results.NotFound(new { error = "Task not found", reason = SecurityRejectionLog.UnknownAction }));
 app.MapGet("/api/controls/radio-logo", async (string? id, ControlDeck deck, HttpContext ctx, CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(id)) return Results.NotFound();
@@ -2559,7 +2573,7 @@ public partial class Program
         }
         if (value is not null && !(gate ?? ValueRateGate.Shared).TryTake(id))
             return Results.Json(new { error = $"At most {ValueRateGate.PerSecond} values a second for one shortcut." }, statusCode: StatusCodes.Status429TooManyRequests);
-        return Shortcuts.Run(cfg, id, log, push, audio, hold, number, confirmed: true) is { } error ? Results.Problem(HintOrGeneric(error)) : Results.Ok();
+        return Shortcuts.Run(cfg, id, log, push, audio, hold, number, confirmed: true, origin: "phone") is { } error ? Results.Problem(HintOrGeneric(error)) : Results.Ok();
     }
 
     /// <summary>
