@@ -292,6 +292,37 @@ test('primary touch targets (media controls, pomodoro, volume, shortcuts, proces
   });
   expect(miniBtnHit.hitW).toBeGreaterThanOrEqual(48);
   expect(miniBtnHit.hitH).toBeGreaterThanOrEqual(48);
+
+  // Also verify narrow media widget (<= 280px wide) keeps >= 48x48 px effective hit areas on visible controls via ::after
+  const narrowMediaHits = await page.evaluate(() => {
+    const media = document.querySelector('.w-media');
+    const prevStyle = media.style.cssText;
+    media.style.width = '265px';
+    const controls = [...media.querySelectorAll('.ic')].filter((el) => {
+      if (el.closest('[hidden]')) return false;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }).map((el) => {
+      const r = el.getBoundingClientRect();
+      const after = getComputedStyle(el, '::after');
+      const hasAfter = after.content && after.content !== 'none' && after.content !== 'normal';
+      const parseInset = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n < 0 ? n : 0; };
+      const top = hasAfter ? parseInset(after.top) : 0;
+      const bottom = hasAfter ? parseInset(after.bottom) : 0;
+      const left = hasAfter ? parseInset(after.left) : 0;
+      const right = hasAfter ? parseInset(after.right) : 0;
+      return { w: r.width - left - right, h: r.height - top - bottom };
+    });
+    media.style.cssText = prevStyle;
+    return controls;
+  });
+  expect(narrowMediaHits.length).toBeGreaterThanOrEqual(4);
+  for (const hit of narrowMediaHits) {
+    expect(hit.w).toBeGreaterThanOrEqual(48);
+    expect(hit.h).toBeGreaterThanOrEqual(48);
+  }
 });
 
 test('media widget aria-label attributes are translated in Italian and English via locale-zz-fork.js', async ({ page }) => {
@@ -328,7 +359,53 @@ test('media widget aria-label attributes are translated in Italian and English v
   await expect(media.locator('.bar[role="slider"]')).toHaveAttribute('aria-label', 'Position');
 });
 
-test('Process Manager End button announces armed state to screen readers on first tap and only posts kill on second tap', async ({ page }) => {
+test('locale-zz-fork.js has valid translations in all 25 languages without foreign-script corruption', async ({ page }) => {
+  await page.goto('/panel/');
+  const issues = await page.evaluate(() => {
+    const I18n = window.PhoneBoxI18n;
+    const keys = [
+      'w.mediaPrev',
+      'w.mediaPlayPause',
+      'w.mediaNext',
+      'w.mediaMute',
+      'w.mediaPosition',
+      's.display.systemFontScale',
+      's.display.systemFontScaleHint',
+      's.display.oldPhonePreset',
+      's.display.oldPhonePresetHint',
+    ];
+    const hangul = /[\uac00-\ud7af\u1100-\u11ff]/;
+    const cyrillic = /[\u0400-\u04ff]/;
+    const greek = /[\u0370-\u03ff]/;
+    const arabic = /[\u0600-\u06ff]/;
+    const devanagari = /[\u0900-\u097f]/;
+    const thai = /[\u0e00-\u0e7f]/;
+    const cjk = /[\u4e00-\u9fff\u3040-\u30ff]/;
+
+    const problems = [];
+    for (const { code } of I18n.LANGUAGES) {
+      const dict = I18n.STRINGS[code] || {};
+      for (const k of keys) {
+        const val = dict[k];
+        if (typeof val !== 'string' || !val.trim()) {
+          problems.push(`${code}:${k} missing`);
+          continue;
+        }
+        if (code !== 'ko' && hangul.test(val)) problems.push(`${code}:${k} contains Hangul: ${val}`);
+        if (code !== 'ru' && code !== 'uk' && cyrillic.test(val)) problems.push(`${code}:${k} contains Cyrillic: ${val}`);
+        if (code !== 'el' && greek.test(val)) problems.push(`${code}:${k} contains Greek: ${val}`);
+        if (code !== 'ar' && code !== 'fa' && arabic.test(val)) problems.push(`${code}:${k} contains Arabic: ${val}`);
+        if (code !== 'hi' && devanagari.test(val)) problems.push(`${code}:${k} contains Devanagari: ${val}`);
+        if (code !== 'th' && thai.test(val)) problems.push(`${code}:${k} contains Thai: ${val}`);
+        if (!['zh', 'zh-Hant', 'ja'].includes(code) && cjk.test(val)) problems.push(`${code}:${k} contains CJK: ${val}`);
+      }
+    }
+    return problems;
+  });
+  expect(issues).toEqual([]);
+});
+
+test('Process Manager End button keeps button semantics, announces armed state via live region, and only posts kill on second tap', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('pb-demo-config', JSON.stringify({
       night: { enabled: false },
@@ -357,28 +434,35 @@ test('Process Manager End button announces armed state to screen readers on firs
   await expect(sheet).toBeVisible();
 
   const endBtn = sheet.locator('#psList .pi .ps-btn.danger:not([disabled])').first();
+  const armStatus = page.locator('#armStatus');
   await expect(endBtn).toBeVisible();
-  await expect(endBtn).toHaveAttribute('aria-live', 'polite');
+  await expect(armStatus).toHaveAttribute('role', 'status');
+  await expect(armStatus).toHaveAttribute('aria-live', 'polite');
 
-  // First tap: arms the button, announces confirmation state, and sends NO kill request
+  // First tap: arms the button, keeps button semantics (no role="status" on button), announces in #armStatus, and sends NO kill request
   await endBtn.click();
   await expect(endBtn).toHaveClass(/\barmed\b/);
-  await expect(endBtn).toHaveAttribute('role', 'status');
+  expect(await endBtn.getAttribute('role')).toBeNull();
   await expect(endBtn).toHaveAttribute('aria-label', 'Conferma');
   await expect(endBtn).toHaveText('Conferma');
+  await expect(armStatus).toHaveText('Conferma');
   expect(await page.evaluate(() => window.__killCalls)).toEqual([]);
 
   const endBox = await endBtn.boundingBox();
   expect(endBox.width).toBeGreaterThanOrEqual(48);
   expect(endBox.height).toBeGreaterThanOrEqual(48);
 
-  // Second tap within 3.5s: executes kill action
+  // Second tap within 3.5s: executes kill action and clears announcement
   await endBtn.click();
   await expect.poll(() => page.evaluate(() => window.__killCalls.length)).toBe(1);
+  await expect(armStatus).toHaveText('');
 });
 
-test('default config files enable home, system, procs, deck, music, focus and disable ai and work', async () => {
+test('default config files enable home, system, procs, deck, music, focus, disable ai and work, and keep interactive widgets >= 2 cells wide', async () => {
   const files = ['config.default.json', 'config.default.linux.json', 'config.default.macos.json'];
+  const templates = JSON.parse(fs.readFileSync(path.join(AGENT_DIR, 'templates.json'), 'utf8'));
+  const widgets = JSON.parse(fs.readFileSync(path.join(AGENT_DIR, 'widgets.json'), 'utf8'));
+
   for (const name of files) {
     const cfg = parseJsonc(path.join(AGENT_DIR, name));
     const enabled = cfg.pages.filter((p) => p.enabled !== false).map((p) => p.template);
@@ -387,6 +471,20 @@ test('default config files enable home, system, procs, deck, music, focus and di
     expect(enabled, `${name} enabled pages`).toEqual(['home', 'system', 'procs', 'deck', 'music', 'focus']);
     expect(disabled, `${name} disabled pages`).toContain('ai');
     expect(disabled, `${name} disabled pages`).toContain('work');
+  }
+
+  // Every widget on every template has w >= 2 (no 1x1 compressed interactive widgets)
+  const narrowTemplateWidgets = templates.flatMap((tpl) =>
+    (tpl.widgets || []).filter((w) => w.w < 2).map((w) => `${tpl.id}:${w.type}(${w.w}x${w.h})`)
+  );
+  expect(narrowTemplateWidgets).toEqual([]);
+
+  // Primary interactive catalog widgets (media, volume, shortcuts, pomodoro, processes, topprocs, pcswitch) have minW >= 2
+  const primaryInteractive = ['media', 'volume', 'shortcuts', 'pomodoro', 'processes', 'topprocs', 'pcswitch'];
+  for (const type of primaryInteractive) {
+    const entry = widgets.find((w) => w.type === type);
+    expect(entry, `catalog entry ${type}`).toBeTruthy();
+    expect(entry.minW, `${type} minW`).toBeGreaterThanOrEqual(2);
   }
 });
 
@@ -428,4 +526,196 @@ test('old phone preset configures Flat surface, noShadows, widgetFill 100, zero 
   expect(applied.widgetSurface).toBe('flat');
   expect(applied.widgetBorder).toBe('false');
   expect(applied.widgetShadow).toBe('false');
+});
+
+test('shortcut keys show non-color outcome indicators (✓ / ✗ and data-outcome) when triggered', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      display: { idleReturnSec: 0 },
+      shortcuts: [
+        { id: 'ok-key', label: 'Terminal', icon: '⌨️', color: '#4b5563', cmd: 'demo' },
+        { id: 'err-key', label: 'Failing', icon: '⚠️', color: '#ef4444', cmd: 'demo' },
+      ],
+      pages: [{
+        id: 'deck',
+        title: 'Deck',
+        enabled: true,
+        widgets: [{ id: 's', type: 'shortcuts', x: 0, y: 0, w: 6, h: 3, options: { columns: 2 } }],
+      }],
+    }));
+  });
+
+  await page.goto('/panel/');
+  const okKey = page.locator('.key[data-id="ok-key"]');
+  const errKey = page.locator('.key[data-id="err-key"]');
+  await expect(okKey).toBeVisible();
+
+  await page.evaluate(() => {
+    const origFetch = window.fetch;
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.includes('/run/err-key')) return Promise.reject(new Error('failed'));
+      return origFetch(input, init);
+    };
+  });
+
+  await okKey.click();
+  await expect(okKey).toHaveClass(/\bok\b/);
+  await expect(okKey).toHaveAttribute('data-outcome', 'ok');
+  const okContent = await okKey.evaluate((el) => getComputedStyle(el, '::after').content);
+  expect(okContent).toContain('✓');
+
+  await errKey.click();
+  await expect(errKey).toHaveClass(/\berr\b/);
+  await expect(errKey).toHaveAttribute('data-outcome', 'err');
+  const errContent = await errKey.evaluate((el) => getComputedStyle(el, '::after').content);
+  expect(errContent).toContain('✗');
+});
+
+test('chart and stat canvases expose role="img" and descriptive aria-label with current metric values', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      display: { idleReturnSec: 0 },
+      pages: [{
+        id: 'sys',
+        title: 'System',
+        enabled: true,
+        widgets: [
+          { id: 'st', type: 'stat', x: 0, y: 0, w: 3, h: 2, options: { metric: 'cpu' } },
+          { id: 'ch1', type: 'chart', x: 3, y: 0, w: 4, h: 3, options: { metrics: ['cpu'] } },
+          { id: 'ch2', type: 'chart', x: 7, y: 0, w: 5, h: 3, options: { metrics: ['down', 'up'] } },
+        ],
+      }],
+    }));
+  });
+
+  await page.goto('/panel/');
+  const statCanvas = page.locator('.w-stat canvas');
+  const singleChartCanvas = page.locator('.w-chart').nth(0).locator('canvas');
+  const multiChartCanvas = page.locator('.w-chart').nth(1).locator('canvas');
+
+  await expect(statCanvas).toHaveAttribute('role', 'img');
+  await expect(statCanvas).toHaveAttribute('aria-label', /CPU:\s*\d+\s*%/);
+
+  await expect(singleChartCanvas).toHaveAttribute('role', 'img');
+  await expect(singleChartCanvas).toHaveAttribute('aria-label', /Processor:\s*\d+\s*%/);
+
+  await expect(multiChartCanvas).toHaveAttribute('role', 'img');
+  await expect(multiChartCanvas).toHaveAttribute('aria-label', /Network:.*DOWNLOAD.*UPLOAD/);
+});
+
+test('Pomodoro phase is readable as visible text without relying on color alone', async ({ page }) => {
+  const NOON = new Date(2026, 0, 15, 12, 0, 0);
+  await page.clock.install({ time: NOON });
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      display: { language: 'it', idleReturnSec: 0 },
+      pages: [{
+        id: 'focus',
+        title: 'Focus',
+        enabled: true,
+        widgets: [{ id: 'p', type: 'pomodoro', x: 0, y: 0, w: 5, h: 6, options: { focus: 1, break: 1, longEvery: 2, longBreak: 2 } }],
+      }],
+    }));
+  });
+
+  await page.goto('/panel/');
+  const pomo = page.locator('.w-pomodoro');
+  const phaseLabel = pomo.locator('.g-label');
+  await expect(phaseLabel).toBeVisible();
+  await expect(phaseLabel).toHaveText('Focus 1/2');
+
+  await pomo.locator('.pb.main').click();
+  await page.clock.fastForward(61_500);
+  await expect(phaseLabel).toHaveText('Pausa');
+
+  await page.clock.fastForward(61_500);
+  await expect(phaseLabel).toHaveText('Focus 2/2');
+
+  await page.clock.fastForward(61_500);
+  await expect(phaseLabel).toHaveText('Pausa lunga');
+});
+
+test('fixed-grid widgets handle 125%–130% system font scale without card overflow or text clipping out of bounds', async ({ page }) => {
+  await page.setViewportSize({ width: 780, height: 360 });
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      display: { idleReturnSec: 0, appearance: { fontScale: 130 } },
+      pages: [{
+        id: 'home',
+        title: 'Home',
+        enabled: true,
+        widgets: [
+          { id: 'c', type: 'clock', x: 0, y: 0, w: 6, h: 4, options: { status: true, weather: true } },
+          { id: 'm', type: 'media', x: 6, y: 0, w: 6, h: 4, options: {} },
+          { id: 's1', type: 'stat', x: 0, y: 4, w: 3, h: 2, options: { metric: 'cpu' } },
+          { id: 's2', type: 'stat', x: 3, y: 4, w: 3, h: 2, options: { metric: 'gpu' } },
+          { id: 's3', type: 'stat', x: 6, y: 4, w: 3, h: 2, options: { metric: 'ram' } },
+          { id: 's4', type: 'stat', x: 9, y: 4, w: 3, h: 2, options: { metric: 'net' } },
+        ],
+      }],
+    }));
+  });
+
+  await page.goto('/panel/');
+  await expect(page.locator('.w').first()).toBeVisible();
+
+  const overflows = await page.evaluate(() => {
+    const grid = document.querySelector('#pager > .page > .grid');
+    const bad = [];
+    if (grid.scrollWidth > grid.clientWidth + 1 || grid.scrollHeight > grid.clientHeight + 1) {
+      bad.push(`grid overflow: ${grid.scrollWidth}x${grid.scrollHeight} > ${grid.clientWidth}x${grid.clientHeight}`);
+    }
+    for (const w of grid.querySelectorAll('.w')) {
+      const cs = getComputedStyle(w);
+      if (cs.overflowX !== 'hidden' && w.scrollWidth > w.clientWidth + 1) {
+        bad.push(`${w.id} horizontal overflow`);
+      }
+    }
+    return bad;
+  });
+  expect(overflows).toEqual([]);
+});
+
+test('no CSS animation or pulse flashes faster than 3 Hz (WCAG 2.3.1)', async ({ page }) => {
+  await page.goto('/panel/');
+  await expect(page.locator('.w').first()).toBeVisible();
+
+  const fastAnimations = await page.evaluate(() => {
+    const bad = [];
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch (_) { continue; }
+      const checkRules = (list) => {
+        for (const r of list || []) {
+          if (r.cssRules) checkRules(r.cssRules);
+          if (!r.style) continue;
+          const count = r.style.animationIterationCount;
+          const durStr = r.style.animationDuration;
+          const anim = r.style.animation;
+          if (count === 'infinite' || /\binfinite\b/.test(anim)) {
+            const m = (durStr || anim).match(/(\d*\.?\d+)(ms|s)\b/);
+            if (m) {
+              const sec = m[2] === 'ms' ? parseFloat(m[1]) / 1000 : parseFloat(m[1]);
+              // A full blink cycle < 0.34s would exceed 3 flashes per second (3 Hz)
+              if (sec > 0 && sec < 0.34) {
+                bad.push(`${r.selectorText}: ${sec}s`);
+              }
+            }
+          }
+        }
+      };
+      checkRules(rules);
+    }
+    return bad;
+  });
+  expect(fastAnimations).toEqual([]);
 });

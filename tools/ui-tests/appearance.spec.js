@@ -317,6 +317,7 @@ test('desktop settings font and font size controls preview and persist',async({p
   await editor.getByRole('button',{name:'Show live appearance preview',exact:true}).click();
   const frame=page.frameLocator('iframe[title="Live appearance preview"]');
   await expect.poll(()=>css(frame.locator('.w-note'),'fontFamily')).toMatch(/Mono|monospace/i);
+  // fork.css raises .w-title minimum font-size from 11px to 12px (specifica UX/UI v1.2 §3.3), so at 200% fontScale it computes to 24px
   await expect.poll(async()=>parseFloat(await css(frame.locator('.w-audio-mixer .w-title'),'fontSize'))).toBeCloseTo(24,0);
   await page.locator('#save').click();await expect(page.locator('#save')).toBeDisabled();
   await page.goto('/settings/#pages');

@@ -10,8 +10,6 @@
     // border and shadow stay unset: the glass surface draws its own rim and depth (appearance.css), and resolve()
     // drops a border or shadow inherited from an earlier layer
     glass: { radius: 20, gap: 10, padding: 12 },
-    // Old phone preset (UX/UI v1.2 §8): Flat surfaces without borders or shadows for smooth rendering on Android 5.0+
-    'old-phone': { radius: 12, gap: 12, padding: 12, border: false, shadow: false },
   });
   const oldPhoneDisplay = Object.freeze({
     theme: 'amoled',
@@ -146,7 +144,7 @@
       if (appearance[key] != null) element.dataset['widget' + key[0].toUpperCase() + key.slice(1)] = String(appearance[key]);
       else delete element.dataset['widget' + key[0].toUpperCase() + key.slice(1)];
     }
-    if (appearance.style && appearance.style !== 'default') element.dataset.widgetSurface = appearance.style === 'old-phone' ? 'flat' : appearance.style;
+    if (appearance.style && appearance.style !== 'default') element.dataset.widgetSurface = appearance.style;
     else delete element.dataset.widgetSurface;
     const vars = {
       '--tile-fill': own.useGlobalFill === false ? String((percent(own.widgetFill) ?? 100) / 100) : 'var(--global-tile-fill, 1)',

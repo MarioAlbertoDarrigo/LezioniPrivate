@@ -1,6 +1,6 @@
 /* fork.css — caricato per ultimo in index.html. Solo override per contrasto WCAG AA,
-   soglia minima testo 12px, focus-visible su tutti i controlli, bersagli touch >= 48px
-   e preset "telefono vecchio" (flat + noShadows + widgetFill 100 + amoled/graphite). */
+   soglia minima testo 12px, focus-visible su tutti i controlli, bersagli touch >= 48px,
+   indicatori non cromatici per l'esito dei tasti e preset "telefono vecchio". */
 
 :root, body[data-theme] {
   --dim: var(--muted);               /* testo "dim" era ~3:1; con --muted e' >= 4,5:1 su card/card-hi */
@@ -201,6 +201,18 @@ html[data-theme="depth"] {
 .pt-row { font-size: calc(clamp(12px, 8cqh, 16px) * var(--widget-font-scale, 1)); }
 .pt-row.pt-sub { font-size: calc(clamp(12px, 7cqh, 14px) * var(--widget-font-scale, 1)); }
 .deck-mic-mute-only .deck-mic-mute-toggle { font-size: calc(clamp(12px, 12cqmin, 17px) * var(--widget-font-scale, 1)); }
+@container (max-height: 70px) {
+  .w-computer-time { padding: 3px 10px; gap: 1px; }
+  .w-computer-time .w-title, .w-computer-time .cpt-period { line-height: 1; }
+}
+@container (max-height: 60px) {
+  .w-stat.stat-ram { padding: 3px 8px; }
+  .w-stat.stat-ram .t-sub { line-height: 1.05; }
+}
+@container (max-height: 80px) {
+  .deck-mic-mute-only .deck-mic-mute-toggle { gap: 1px; padding: 2px; }
+  .deck-mic-mute-icon svg { width: clamp(16px, 26cqmin, 36px); height: clamp(16px, 26cqmin, 36px); }
+}
 html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13px); }
 @container (max-width: 260px) { .w-focushistory .fh-days { font-size: calc(12px * var(--widget-font-scale, 1)); } }
 @container (max-height: 44px) { .w-batteries > .w-title { font-size: calc(12px * var(--widget-font-scale, 1)); } }
@@ -214,7 +226,11 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
 }
 @container (max-height: 175px) { .sl-tile.armed .sl-status { font-size: calc(12px * var(--widget-font-scale, 1)); } }
 @container (min-height: 1px) { .radio-carousel .radio-name { font-size: calc(clamp(12px, 7.5cqh, 12px) * var(--widget-font-scale, 1)); } }
-@container (max-width: 150px) { .w-media-remote > .deck-caption { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-width: 150px) {
+  .w-media-remote.control-deck { padding: 6px 8px; gap: 2px; }
+  .w-media-remote > .deck-caption { font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1; }
+  .w-media-remote > .deck-track { flex-shrink: 0; }
+}
 
 /* Focus visibile su qualunque controllo interattivo, non solo sui puntini */
 :where(button, [role="button"], [role="slider"], input, select, textarea, a[href], [tabindex="0"]):focus-visible {
@@ -222,26 +238,61 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   outline-offset: 2px;
 }
 
-/* Area di tocco >= 48x48 px per i controlli primari e i bottoncini */
+/* Area di tocco >= 48x48 px senza alterare l'aspetto dei bottoncini */
 .mini-btn { position: relative; }
-.mini-btn::after { content: ""; position: absolute; inset: -14px -8px; }
+.mini-btn::after { content: ""; position: absolute; inset: -16px -12px; }
 
 .ic { min-width: 48px; min-height: 48px; width: 48px; height: 48px; }
 .ic.play { min-width: 50px; min-height: 50px; width: 50px; height: 50px; }
 .ic.sm { min-width: 48px; min-height: 48px; width: 48px; height: 48px; }
+/* Su widget media stretti (<= 280px) la riga resta compatta per lasciare >= 32px allo slider del volume,
+   mentre l'area di tocco di ogni pulsante resta >= 48x48 px tramite ::after */
 @container (max-width: 280px) {
-  .w-media .ic { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  .w-media .ic { position: relative; min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  .w-media .ic::after { content: ""; position: absolute; inset: -2px; }
   .w-media .ic.play { min-width: 50px; min-height: 50px; width: 50px; height: 50px; }
-  .w-media .ic.sm { min-width: 34px; min-height: 34px; width: 34px; height: 34px; }
+  .w-media .ic.play::after { inset: 0; }
+  .w-media .ic.sm { position: relative; min-width: 34px; min-height: 34px; width: 34px; height: 34px; }
+  .w-media .ic.sm::after { content: ""; position: absolute; inset: -7px; }
 }
-.pb { min-width: 48px; min-height: 48px; width: clamp(48px, 14cqh, 52px); height: clamp(48px, 14cqh, 52px); }
+.pb:not(.al-add) { min-width: 48px; min-height: 48px; width: clamp(48px, 14cqh, 52px); height: clamp(48px, 14cqh, 52px); }
+.al-add { position: relative; }
+.al-add::after { content: ""; position: absolute; inset: -8px; }
 .ps-btn { min-width: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; }
 .pi .ps-btn { min-width: 48px; min-height: 48px; }
 #wake button,
 .nv-btn,
-.ap-btn,
-.deck-button,
-.deck-hold {
+.ap-btn {
   min-width: 48px;
   min-height: 48px;
+}
+.deck-hold { position: relative; }
+.deck-hold::after { content: ""; position: absolute; inset: -2px; pointer-events: none; }
+
+/* AC-KEY-2: esito dei tasti (✓ / ✗) distinguibile anche senza colore */
+.key.ok::after,
+.key.err::after {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.key.ok::after { content: "✓"; color: var(--ok); }
+.key.err::after { content: "✗"; color: var(--err); }
+
+/* Gestione overflow nelle card a griglia fissa quando la scala del testo aumenta (es. textZoom 125%-130%) */
+.w-stat .t-label,
+.w-stat .t-val,
+.w-stat .t-sub,
+.w-gauge .g-label,
+.w-gauge .g-sub,
+.w-pomodoro .g-label,
+.w-pomodoro .g-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

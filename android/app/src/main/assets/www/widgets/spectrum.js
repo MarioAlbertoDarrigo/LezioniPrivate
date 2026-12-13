@@ -100,6 +100,8 @@ W.spectrum = {
     const fall = FALL[o.falloff] || FALL.normal;
 
     const canvas = h('canvas', 'spec-canvas');
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', o.title || t('w.media'));
     const wrap = h('div', 'spec-wrap', canvas);
     const msg = h('div', 'spec-msg', t('w.spectrum.waiting'));
     if (o.title) box.append(h('div', 'w-title', o.title));

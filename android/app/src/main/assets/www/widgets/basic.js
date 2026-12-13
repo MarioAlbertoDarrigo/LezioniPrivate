@@ -586,6 +586,8 @@ W.stat = {
     let c = color(m.color);
     box.style.setProperty('--c', c);
     const canvas = h('canvas');
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', tp(m.label));
     const lbl = h('div', 't-label', tp(m.label));
     const val = h('b', null, '—'), unit = h('small'), sub = h('div', 't-sub', ' ');
     box.append(canvas, lbl, h('div', 't-val', val, unit), sub);
@@ -602,6 +604,7 @@ W.stat = {
         unit.textContent = u;
         if (o.metric === 'swap') lbl.textContent = load == null ? tp(m.label) : `${tp(m.label)} (${Math.round(load)}%)`;
         sub.replaceChildren(h('bdi', null, m.sub?.(s) || ' '));
+        canvas.setAttribute('aria-label', `${lbl.textContent}: ${v}${u ? ' ' + u : ''}`);
         chart(canvas, [{ data: hist[m.hist || o.metric] || hist.cpu, color: c, max: Math.max(floor, m.max(s)) }]);
       },
     };
@@ -660,6 +663,8 @@ W.chart = {
     const head = h('div', 's-head', h('span', 's-label', label), h('span', 's-name', ''));
     const main = h('div', 's-main');
     const canvas = h('canvas');
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', label);
     box.append(head, main, canvas);
     if (missing) {
       const message = t('w.chartUnknownMetrics', { metrics: missing });
@@ -678,11 +683,14 @@ W.chart = {
           const [v, u] = metricText(single, s);
           main.replaceChildren(h('b', null, v), h('small', null, u), h('span', 'chips', single.sub?.(s) ? h('span', 'chip', h('bdi', null, single.sub(s))) : ''));
           head.lastChild.textContent = single.title?.(s) || '';
+          canvas.setAttribute('aria-label', `${label}: ${v}${u ? ' ' + u : ''}`);
         } else {
           const white = document.body.dataset.theme === 'white';
+          const summaryParts = [];
           main.replaceChildren(...keys.map((k, i) => {
             const mm = METRICS[k];
             const [v, u] = metricText(mm, s);
+            summaryParts.push(`${tp(mm.label)} ${v}${u ? ' ' + u : ''}`);
             const e = h('span', 'multi', (k === 'down' ? '↓ ' : k === 'up' ? '↑ ' : tp(mm.label) + ' '), h('b', null, v + ' ' + u));
             if (white) {
               const dash = whiteChartDash(i);
@@ -704,6 +712,7 @@ W.chart = {
             return e;
           }));
           head.lastChild.textContent = isNet && s.ping ? tpv('Ping {ms} · loss {loss}%', { ms: s.ping.ms != null ? Math.round(s.ping.ms) + ' ' + tp('ms') : '—', loss: s.ping.lossPct }) : '';
+          canvas.setAttribute('aria-label', `${label}: ${summaryParts.join(', ')}`);
         }
         chart(canvas, keys.map((k) => {
           const m = METRICS[k];

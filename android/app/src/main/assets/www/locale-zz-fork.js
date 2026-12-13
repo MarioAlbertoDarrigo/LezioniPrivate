@@ -21,7 +21,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "w.mediaMute": "Sesi kapat",
       "w.mediaPosition": "Konum",
       "s.display.systemFontScale": "Android sistem yazı tipi boyutunu izle",
-      "s.display.systemFontScaleHint": "Panel metnini Android sistem yazı tipi boyutuyla ölçekler; WebView metin yakınlaştırmasını %100'de 고정 tutmak için kapatın.",
+      "s.display.systemFontScaleHint": "Panel metnini Android sistem yazı tipi boyutuyla ölçekler; WebView metin yakınlaştırmasını %100'de sabit tutmak için kapatın.",
       "s.display.oldPhonePreset": "Eski telefon ön ayarı (düşük kaynak kullanımı)",
       "s.display.oldPhonePresetHint": "Düz yüzeyleri uygular, gölgeleri kapatır, widget dolgusunu %100 yapar, duvar kağıdı bulanıklığını sıfırlar ve koyu tema (AMOLED veya Grafit) kullanır."
     }
@@ -281,7 +281,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "w.mediaMute": "Ztlumit",
       "w.mediaPosition": "Pozice",
       "s.display.systemFontScale": "Sledovat velikost písma systému Android",
-      "s.display.systemFontScaleHint": "Mění velikost textu panelu podle системního písma Androidu; vypnutím ponecháte přiblížení textu WebView pevně na 100 %.",
+      "s.display.systemFontScaleHint": "Mění velikost textu panelu podle systémového písma Androidu; vypnutím ponecháte přiblížení textu WebView pevně na 100 %.",
       "s.display.oldPhonePreset": "Předvolba pro starý telefon (nízká spotřeba zdrojů)",
       "s.display.oldPhonePresetHint": "Použije ploché povrchy, vypne stíny, nastaví výplň widgetů na 100 %, vypne rozostření tapety a zvolí tmavý motiv (AMOLED nebo Grafit)."
     }

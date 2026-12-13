@@ -1132,13 +1132,15 @@ export function renderStatus(el, o = {}) {
 export async function runShortcut(btn, id, hold = false) {
   haptic();
   btn.classList.remove('ok', 'err');
+  delete btn.dataset.outcome;
   btn.classList.add('busy');
   let ok = false;
   // hold: the agent runs the key's own long-press shortcut; the phone still sends only this key's id
   try { await api('/run/' + encodeURIComponent(id) + (hold ? '?hold=true' : ''), 'POST', 5000); ok = true; } catch (_) {}
   btn.classList.remove('busy');
   btn.classList.add(ok ? 'ok' : 'err');
-  setTimeout(() => btn.classList.remove('ok', 'err'), 900);
+  btn.dataset.outcome = ok ? 'ok' : 'err';
+  setTimeout(() => { btn.classList.remove('ok', 'err'); delete btn.dataset.outcome; }, 900);
 }
 
 const ICON_SIZES = new Set(['m', 'l', 'max']); // the agent only sends these; anything else is ignored, never a bad class token
@@ -1815,7 +1817,10 @@ export let sheet = null;   // { group, detail, canKill }
 
 /** Two-tap confirmation: the first tap arms the button, the second one runs the action. */
 export function armButton(btn, armedText, action) {
-  btn.setAttribute('aria-live', 'polite');
+  const announce = (msg) => {
+    const live = $('armStatus');
+    if (live) live.textContent = msg;
+  };
   btn.addEventListener('click', (ev) => {
     ev.stopPropagation();
     if (btn.disabled) return;
@@ -1824,21 +1829,21 @@ export function armButton(btn, armedText, action) {
       btn.dataset.text = btn.textContent;
       btn.textContent = armedText;
       btn.setAttribute('aria-label', armedText);
-      btn.setAttribute('role', 'status');
       btn.classList.add('armed');
+      announce(armedText);
       clearTimeout(btn._t);
       btn._t = setTimeout(() => {
         btn.classList.remove('armed');
         btn.textContent = btn.dataset.text;
         btn.removeAttribute('aria-label');
-        btn.removeAttribute('role');
+        announce('');
       }, 3500);
       return;
     }
     clearTimeout(btn._t);
     btn.classList.remove('armed');
     btn.removeAttribute('aria-label');
-    btn.removeAttribute('role');
+    announce('');
     action();
   });
 }
