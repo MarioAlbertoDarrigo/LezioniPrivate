@@ -54,19 +54,41 @@ public sealed class ActionConfirmations(Func<long>? nowMs = null, long ttlMs = A
         }
     }
 
-    public bool Consume(string? lease, string target, string? device)
+    public bool Consume(string? lease, string target, string? device) =>
+        TryConsume(lease, target, device, out _);
+
+    public bool TryConsume(string? lease, string target, string? device, out string failureReason)
     {
-        if (string.IsNullOrWhiteSpace(lease)) return false;
+        if (string.IsNullOrWhiteSpace(lease))
+        {
+            failureReason = SecurityRejectionLog.MissingConfirmation;
+            return false;
+        }
         var normTarget = (target ?? "").Trim();
         var normDevice = NormalizeDevice(device);
         var now = _now();
         lock (_gate)
         {
-            if (!_pending.Remove(lease.Trim(), out var entry)) return false;
+            if (!_pending.Remove(lease.Trim(), out var entry))
+            {
+                SweepLocked(now);
+                failureReason = SecurityRejectionLog.InvalidOrExpiredConfirmation;
+                return false;
+            }
             SweepLocked(now);
-            if (now - entry.IssuedAt < 0 || now - entry.IssuedAt > _ttlMs) return false;
-            return string.Equals(entry.Target, normTarget, StringComparison.Ordinal)
-                && string.Equals(entry.Device, normDevice, StringComparison.Ordinal);
+            if (now - entry.IssuedAt < 0 || now - entry.IssuedAt > _ttlMs)
+            {
+                failureReason = SecurityRejectionLog.InvalidOrExpiredConfirmation;
+                return false;
+            }
+            if (!string.Equals(entry.Target, normTarget, StringComparison.Ordinal)
+                || !string.Equals(entry.Device, normDevice, StringComparison.Ordinal))
+            {
+                failureReason = SecurityRejectionLog.InvalidOrExpiredConfirmation;
+                return false;
+            }
+            failureReason = "";
+            return true;
         }
     }
 
@@ -100,6 +122,7 @@ public sealed partial class SecurityRejectionLog(string? path = null, TimeProvid
 
     // Rejection reasons
     public const string MissingConfirmation = "missing_confirmation";
+    public const string InvalidOrExpiredConfirmation = "invalid_or_expired_confirmation";
     public const string UnknownAction = "unknown_action";
     public const string UnauthorizedCustomCommand = "unauthorized_custom_command";
     public const string KillDisabled = "kill_disabled";

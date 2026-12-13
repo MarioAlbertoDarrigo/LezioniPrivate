@@ -75,7 +75,8 @@ public sealed record DeckMonitor(string Id, string Name, int? Brightness, int Wi
 /// <see cref="Mics"/> by "mics-on"), so the phone can say in its own language what happened to each.</summary>
 public sealed record DeckResult(bool Ok, string? Error = null, string? Lease = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Mics = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Camera = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Camera = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Reason = null);
 public sealed record DeckAudioPacket(int Rate, int Channels, int Bits, string Encoding, string? Data);
 
 internal interface IDeckNative : IDisposable

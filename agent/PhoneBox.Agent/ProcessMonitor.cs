@@ -266,7 +266,7 @@ public sealed class ProcessMonitor(ILogger<ProcessMonitor> log, SessionMonitor s
     {
         if (pid is { } id)
         {
-            if (id == 0 || id == _selfPid) return true;
+            if (id <= 4 || id == _selfPid) return true;
             try
             {
                 using var p = Process.GetProcessById(id);

@@ -654,10 +654,9 @@ public sealed partial class ControlDeck : BackgroundService
                     && cfgNow.Shortcuts.FirstOrDefault(s => s.Id == targetShortcutId) is { } targetShortcut
                     && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut))
                 {
-                    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
-                    var evtType = Shortcuts.IsTerminalCommand(targetShortcut) ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected;
-                    secLog.Record(targetShortcut.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", "profile:" + profile.Id, cfgNow, evtType);
-                    return new(false, Shortcuts.AutomatedTriggerBlockedMessage);
+                    // Applying a profile skips auto-executing confirmation-required items without rejecting the profile itself;
+                    // the user confirms and runs those items individually when pressing them.
+                    continue;
                 }
                 var result = await Action(action, "", null, ct);
                 if (!result.Ok) return result;
@@ -695,7 +694,7 @@ public sealed partial class ControlDeck : BackgroundService
             return new(false, "Control is disabled");
         switch (action.Kind)
         {
-            case "task": case "server": return _tasks.Start(action, op == "stop");
+            case "task": case "server": return _tasks.Start(action, op == "stop", op, lease, device);
             case "shortcut": case "macro": case "snippet": case "meeting": case "discord": case "project": case "app": case "focus":
                 return await ShortcutAction(c, action.Target, op, ct, lease, device);
             case "keys": KeySender.SendKeys(action.Target); return new(true);
@@ -779,11 +778,11 @@ public sealed partial class ControlDeck : BackgroundService
             var leaseTarget = $"shortcut:{shortcut.Id}";
             if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
                 return new(true, Lease: confirmations.Arm(leaseTarget, device));
-            if (!confirmations.Consume(lease, leaseTarget, device))
+            if (!confirmations.TryConsume(lease, leaseTarget, device, out var failureReason))
             {
-                var evtType = Shortcuts.IsTerminalCommand(shortcut) ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected;
-                secLog.Record(shortcut.Id, SecurityRejectionLog.MissingConfirmation, device: device, cfg: config, eventType: evtType);
-                return new(false, Shortcuts.ConfirmationRequiredMessage);
+                var evtType = Shortcuts.EventTypeFor(shortcut);
+                secLog.Record(shortcut.Id, failureReason, device: device, cfg: config, eventType: evtType);
+                return new(false, Shortcuts.ConfirmationRequiredMessage, Reason: failureReason);
             }
         }
         if (op == "focus" && ShortcutRunning(shortcut))

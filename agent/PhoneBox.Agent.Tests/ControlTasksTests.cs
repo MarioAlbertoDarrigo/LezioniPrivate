@@ -19,10 +19,20 @@ public sealed class ControlTasksTests
             using var tasks=new ControlTasks(new ConfigStore(path),NullLogger.Instance);
             Assert.False(tasks.Start(new(){Id="bad",Target="not-configured"},false).Ok);
             Assert.False(tasks.Start(new(){Id="builtin",Target="keys"},false).Ok);
-            Assert.True(tasks.Start(new(){Id="run",Target="proof"},false).Ok);
+
+            var runAction=new DeckAction{Id="run",Target="proof"};
+            var unconfirmed=tasks.Start(runAction,false);
+            Assert.False(unconfirmed.Ok);
+            Assert.Equal(SecurityRejectionLog.MissingConfirmation,unconfirmed.Reason);
+
+            var armed=tasks.Start(runAction,false,op:"arm",device:"test-phone");
+            Assert.True(armed.Ok);
+            Assert.NotNull(armed.Lease);
+
+            Assert.True(tasks.Start(runAction,false,op:"confirm",lease:armed.Lease,device:"test-phone").Ok);
             await tasks.StopWhenCompleted();
             Assert.Equal("Completed",tasks.State("run"));Assert.Contains("owned-task-proof",tasks.Output("run"));
-            Assert.False(tasks.Start(new(){Id="run",Target="proof"},true).Ok);
+            Assert.False(tasks.Start(runAction,true).Ok);
         }
         finally {Directory.Delete(directory,true);}
     }
@@ -39,8 +49,14 @@ public sealed class ControlTasksTests
             var path=Path.Combine(directory,"config.json");File.WriteAllText(path,JsonSerializer.Serialize(new{shortcuts=new[]{new{id="server",cmd=executable,args=arguments,cwd=directory}}}));
             using var tasks=new ControlTasks(new ConfigStore(path),NullLogger.Instance);
             var action=new DeckAction{Id="owned",Target="server",Kind="server"};
-            Assert.True(tasks.Start(action,false).Ok);
+
             Assert.False(tasks.Start(action,false).Ok);
+            var armed=tasks.Start(action,false,op:"arm",device:"test-phone");
+            Assert.True(armed.Ok);
+            Assert.NotNull(armed.Lease);
+
+            Assert.True(tasks.Start(action,false,op:"confirm",lease:armed.Lease,device:"test-phone").Ok);
+            Assert.False(tasks.Start(action,false,op:"confirm",lease:armed.Lease,device:"test-phone").Ok);
             Assert.True(tasks.Start(action,true).Ok);
             await tasks.StopAsync();
             Assert.Equal("Stopped",tasks.State("owned"));Assert.False(unrelated.HasExited);

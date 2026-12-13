@@ -1200,7 +1200,8 @@ function armKeyConfirmation(b, s) {
  *  instead of the centred icon; without `label`, the key shows no name (screen readers still get it). */
 export function keyButton(s, { cover = false, label = true } = {}) {
   const icon = h('span', 'k-icon', s.icon ? rich(s.icon) : '•');
-  const b = h('button', 'key' + (s.toggle ? ' toggle' : '') + (s.cycle ? ' cycle' : '') + (s.confirm ? ' confirm-req' : '') + (s.terminal ? ' terminal' : '') + (label ? '' : ' k-nolabel'), icon, h('span', 'k-label', s.label));
+  const needsConfirm = !!(s.confirm || s.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(s.cmd || ''));
+  const b = h('button', 'key' + (s.toggle ? ' toggle' : '') + (s.cycle ? ' cycle' : '') + (needsConfirm ? ' confirm-req' : '') + (s.terminal ? ' terminal' : '') + (label ? '' : ' k-nolabel'), icon, h('span', 'k-label', s.label));
   // The agent accepts a blank label, and a filled key hides its icon, so the id keeps the button named when no text
   // is shown; visible text names it otherwise.
   const name = String(s.label || '').trim();
@@ -1209,15 +1210,15 @@ export function keyButton(s, { cover = false, label = true } = {}) {
   if (ICON_SIZES.has(s.iconSize)) b.classList.add('k-isz-' + s.iconSize);
   b.dataset.id = s.id;
   b._cover = cover;
-  const confirmTrigger = (s.confirm || s.holdConfirm) ? armKeyConfirmation(b, s) : null;
+  const confirmTrigger = (needsConfirm || s.holdConfirm) ? armKeyConfirmation(b, s) : null;
   if (s.hold) {
     holdToRun(
       b,
       s.id,
-      s.confirm ? () => confirmTrigger(false) : null,
-      (s.holdConfirm || s.confirm) ? () => confirmTrigger(true) : null,
+      needsConfirm ? () => confirmTrigger(false) : null,
+      (s.holdConfirm || needsConfirm) ? () => confirmTrigger(true) : null,
     );
-  } else if (s.confirm) {
+  } else if (needsConfirm) {
     b.addEventListener('click', () => confirmTrigger(false));
   } else {
     b.addEventListener('click', () => runShortcut(b, s.id));

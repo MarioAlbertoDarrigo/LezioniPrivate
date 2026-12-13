@@ -102,7 +102,10 @@ public sealed class DeckAuditTests
             var path = Path.Combine(dir, "config.json");
             File.WriteAllText(path, JsonSerializer.Serialize(new { shortcuts = new[] { new { id = "build", cmd = Path.Combine(dir, "missing-build-tool.exe"), args = "", cwd = dir } } }));
             using var tasks = new ControlTasks(new ConfigStore(path), NullLogger.Instance);
-            var result = tasks.Start(new() { Id = "run", Target = "build", Kind = "task" }, false);
+            var action = new DeckAction { Id = "run", Target = "build", Kind = "task" };
+            var armed = tasks.Start(action, false, op: "arm");
+            Assert.True(armed.Ok);
+            var result = tasks.Start(action, false, op: "confirm", lease: armed.Lease);
             Assert.Equal("Failed to start", tasks.State("run"));
             Assert.False(result.Ok);
         }

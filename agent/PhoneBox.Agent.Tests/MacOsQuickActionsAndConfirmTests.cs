@@ -86,7 +86,6 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
     [Fact]
     public void MacOsScreenshotDefaultBrowserAndLockHelpersBehaveAsSpecified()
     {
-        // 1. Screenshot: reads com.apple.screencapture location with fallback to ~/Desktop, non-interactive file + clipboard
         var customDir = Directory.CreateDirectory(Path.Combine(_dir, "CustomShots")).FullName;
         var resolvedCustom = Shortcuts.ResolveMacScreenshotDirectory(
             runner: (tool, _) => tool == "defaults" ? customDir + "\n" : null,
@@ -113,7 +112,6 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
         Assert.Equal("osascript", shotCmds[1].Tool);
         Assert.Contains("set the clipboard to", shotCmds[1].Args[1], StringComparison.Ordinal);
 
-        // 2. Default browser: uses LaunchServices bundle id without opening an external URL
         var (browserTool, browserArgs) = Shortcuts.BuildMacDefaultBrowserCommand((_, _) => "com.google.Chrome\n");
         Assert.Equal("open", browserTool);
         Assert.Equal(["-b", "com.google.Chrome"], browserArgs);
@@ -122,7 +120,6 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
         Assert.Equal("open", fallbackTool);
         Assert.Equal(["-a", "Safari"], fallbackArgs);
 
-        // 3. Immediate session lock: includes CGSession -suspend (when present), Ctrl+Cmd+Q keystroke, and pmset displaysleepnow
         var lockCmds = Shortcuts.MacLockCommands(_ => true);
         Assert.Equal(Shortcuts.MacCgSessionPath, lockCmds[0].Tool);
         Assert.Equal(["-suspend"], lockCmds[0].Args);
@@ -143,7 +140,7 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
     }
 
     [Fact]
-    public void EveryTerminalOrShellShortcutForcesConfirmInConfig()
+    public void EveryTerminalOrScriptShortcutEvenWithoutArgumentsForcesConfirmInConfig()
     {
         var path = Path.Combine(_dir, "config-confirm.json");
         File.WriteAllText(path, """
@@ -154,6 +151,7 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             { "id": "shutdown", "label": "Spegni il Mac", "cmd": "builtin:shutdown", "confirm": false },
             { "id": "brew", "label": "Brew Update", "cmd": "builtin:terminal", "args": "brew update", "confirm": false },
             { "id": "zsh-script", "label": "Script", "cmd": "/bin/zsh", "args": "-c 'echo ciao'", "confirm": false },
+            { "id": "no-args-script", "label": "Deploy", "cmd": "/usr/local/bin/deploy-script.sh", "confirm": false },
             { "id": "raw-cli", "label": "CLI", "cmd": "curl", "args": "-fsSL http://127.0.0.1:8080/health", "confirm": false },
             { "id": "finder", "label": "Finder", "cmd": "open", "args": "~", "confirm": false }
           ]
@@ -164,12 +162,24 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
         var byId = cfg.Shortcuts.ToDictionary(s => s.Id);
 
         Assert.True(byId["sleep"].Confirm);
+        Assert.Equal(SecurityRejectionLog.QuickActionRejected, Shortcuts.EventTypeFor(byId["sleep"]));
         Assert.True(byId["restart"].Confirm);
+        Assert.Equal(SecurityRejectionLog.QuickActionRejected, Shortcuts.EventTypeFor(byId["restart"]));
         Assert.True(byId["shutdown"].Confirm);
+        Assert.Equal(SecurityRejectionLog.QuickActionRejected, Shortcuts.EventTypeFor(byId["shutdown"]));
+
         Assert.True(byId["brew"].Confirm);
         Assert.True(byId["brew"].Terminal);
+        Assert.Equal(SecurityRejectionLog.CustomCommandRejected, Shortcuts.EventTypeFor(byId["brew"]));
+
         Assert.True(byId["zsh-script"].Confirm);
         Assert.True(byId["zsh-script"].Terminal);
+        Assert.Equal(SecurityRejectionLog.CustomCommandRejected, Shortcuts.EventTypeFor(byId["zsh-script"]));
+
+        Assert.True(byId["no-args-script"].Confirm);
+        Assert.True(byId["no-args-script"].Terminal);
+        Assert.Equal(SecurityRejectionLog.CustomCommandRejected, Shortcuts.EventTypeFor(byId["no-args-script"]));
+
         Assert.True(byId["raw-cli"].Confirm);
         Assert.True(byId["raw-cli"].Terminal);
         Assert.False(byId["finder"].Confirm);
@@ -177,28 +187,46 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
     }
 
     [Fact]
-    public async Task RealHttpFlowEnforcesSingleUseChallengeAntiReplayExpiryTargetAndDeviceBinding()
+    public async Task RealHttpFlowEnforcesSingleUseChallengeAntiReplayExpiryTargetDeviceTasksAndProfiles()
     {
         var logPath = Path.Combine(_dir, "http-logs", "security-rejections.jsonl");
         long nowMs = 10_000;
         var confirmations = new ActionConfirmations(() => nowMs, ttlMs: 30_000);
         var secLog = new SecurityRejectionLog(logPath);
+        var touchFile = Path.Combine(_dir, "touched-by-task.txt");
+        var noArgsScript = Path.Combine(_dir, "no-args-script.sh");
+        File.WriteAllText(noArgsScript, "#!/bin/sh\necho hi\n");
 
         var cfgPath = Path.Combine(_dir, "http-config.json");
-        File.WriteAllText(cfgPath, """
+        var cfgJson = JsonSerializer.Serialize(new
         {
-          "pages": [
-            { "id": "procs", "enabled": true, "widgets": [ { "id": "w1", "type": "processes" } ] }
-          ],
-          "shortcuts": [
-            { "id": "shutdown", "label": "Spegni il Mac", "cmd": "builtin:shutdown", "confirm": true },
-            { "id": "restart", "label": "Riavvia", "cmd": "builtin:restart", "confirm": true },
-            { "id": "clean", "label": "Clean", "cmd": "builtin:terminal", "args": "echo cleaned", "confirm": true, "terminal": true },
-            { "id": "tap-safe", "label": "Safe", "cmd": "builtin:browser", "longPress": "shutdown" },
-            { "id": "no-hold", "label": "NoHold", "cmd": "builtin:browser" }
-          ]
-        }
-        """);
+            pages = new[]
+            {
+                new { id = "procs", enabled = true, widgets = new[] { new { id = "w1", type = "processes" } } },
+            },
+            shortcuts = new object[]
+            {
+                new { id = "shutdown", label = "Spegni il Mac", cmd = "builtin:shutdown", confirm = true },
+                new { id = "restart", label = "Riavvia", cmd = "builtin:restart", confirm = true },
+                new { id = "clean", label = "Clean", cmd = "builtin:terminal", args = "echo cleaned", confirm = true, terminal = true },
+                new { id = "script-no-args", label = "NoArgs", cmd = noArgsScript },
+                new { id = "touch-sc", label = "Touch", cmd = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh", args = OperatingSystem.IsWindows() ? $"/c echo ok > \"{touchFile}\"" : $"-c \"touch '{touchFile}'\"" },
+                new { id = "tap-safe", label = "Safe", cmd = "builtin:browser", longPress = "shutdown" },
+                new { id = "no-hold", label = "NoHold", cmd = "builtin:browser" },
+            },
+            controls = new
+            {
+                actions = new object[]
+                {
+                    new { id = "task-touch", label = "Touch task", kind = "task", target = "touch-sc", enabled = true },
+                },
+                profiles = new object[]
+                {
+                    new { id = "mixed-profile", label = "Mixed", levels = Array.Empty<object>(), actions = new[] { "shortcut:no-hold", "shortcut:shutdown", "task-touch" } },
+                },
+            },
+        });
+        File.WriteAllText(cfgPath, cfgJson);
 
         var store = new ConfigStore(cfgPath);
         var procMonitor = new ProcessMonitor(NullLogger<ProcessMonitor>.Instance, new SessionMonitor(NullLogger<SessionMonitor>.Instance));
@@ -259,11 +287,26 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
                 securityLog: secLog, confirmations: confirmations, clientIp: ip, device: dev);
         });
 
-        app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, int? value, bool? muted, string? lease, HttpContext ctx, CancellationToken ct) =>
+        app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, bool? arm, int? value, bool? muted, string? lease, HttpContext ctx, CancellationToken ct) =>
         {
             var (_, dev) = SecurityRejectionLog.CallerOf(ctx);
-            var res = await deck.Act(kind, id, op, value, muted, lease, ct, dev);
-            if (!res.Ok && res.Error == Shortcuts.ConfirmationRequiredMessage)
+            var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+            var effectiveOp = arm == true ? "arm" : op;
+            var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, dev);
+            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnknownAction
+                || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
+                return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+            return Results.Json(res);
+        });
+
+        app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, string? lease, HttpContext ctx, CancellationToken ct) =>
+        {
+            var (_, dev) = SecurityRejectionLog.CallerOf(ctx);
+            var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+            var effectiveOp = arm == true ? "arm" : op;
+            var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, dev);
+            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnknownAction
+                || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
                 return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
             return Results.Json(res);
         });
@@ -274,24 +317,23 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
             client.DefaultRequestHeaders.Add("X-PhoneBox-Device", "phone-alpha");
 
-            // (a) Direct call with ?confirmed=true / ?confirm=true / X-PhoneBox-Confirmed / op=confirm without arming -> 403
+            // (a) Direct call with ?confirmed=true / header / op=confirm without arming -> 403 missing_confirmation
             using (var req = new HttpRequestMessage(HttpMethod.Post, "/api/run/shutdown?confirmed=true&confirm=true"))
             {
                 req.Headers.Add("X-PhoneBox-Confirmed", "true");
                 var resp = await client.SendAsync(req);
                 Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
             }
-            var deckBypass = await client.PostAsync("/api/controls/command/action?id=shortcut:shutdown&op=confirm", null);
-            Assert.Equal(HttpStatusCode.Forbidden, deckBypass.StatusCode);
+            var noArgsUnconfirmed = await client.PostAsync("/api/run/script-no-args", null);
+            Assert.Equal(HttpStatusCode.Forbidden, noArgsUnconfirmed.StatusCode);
             Assert.Empty(executed);
 
-            // (b) Arm -> get lease -> 1st call succeeds (200), 2nd and 3rd calls with same lease fail (403, anti-replay)
+            // (b) Arm -> get lease -> 1st call succeeds (200), 2nd and 3rd calls with same lease fail (403 invalid_or_expired_confirmation)
             var armResp = await client.PostAsync("/api/run/shutdown?arm=true", null);
             Assert.Equal(HttpStatusCode.OK, armResp.StatusCode);
             var armJson = await armResp.Content.ReadFromJsonAsync<JsonElement>();
             var lease1 = armJson.GetProperty("lease").GetString()!;
-            Assert.False(string.IsNullOrWhiteSpace(lease1));
-            Assert.Empty(executed); // arming never executes
+            Assert.Empty(executed);
 
             var run1 = await client.PostAsync($"/api/run/shutdown?lease={lease1}", null);
             Assert.Equal(HttpStatusCode.OK, run1.StatusCode);
@@ -301,24 +343,28 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             var replay3 = await client.PostAsync($"/api/run/shutdown?lease={lease1}", null);
             Assert.Equal(HttpStatusCode.Forbidden, replay2.StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, replay3.StatusCode);
-            Assert.Equal(["shutdown"], executed); // still only 1 execution
+            var replay2Body = await replay2.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, replay2Body.GetProperty("reason").GetString());
+            Assert.Equal(["shutdown"], executed);
 
-            // (c) Expired challenge (TTL > 30s) -> 403
+            // (c) Expired challenge (TTL > 30s) -> 403 invalid_or_expired_confirmation
             var armExp = await (await client.PostAsync("/api/run/clean?arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
             var expLease = armExp.GetProperty("lease").GetString()!;
             nowMs += 30_001;
             var expiredRun = await client.PostAsync($"/api/run/clean?lease={expLease}", null);
             Assert.Equal(HttpStatusCode.Forbidden, expiredRun.StatusCode);
-            Assert.Equal(["shutdown"], executed);
+            var expiredBody = await expiredRun.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, expiredBody.GetProperty("reason").GetString());
 
-            // (d) Challenge used for a different action ID -> 403
+            // (d) Challenge used for a different action ID -> 403 invalid_or_expired_confirmation
             var armDiffTarget = await (await client.PostAsync("/api/run/shutdown?arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
             var diffTargetLease = armDiffTarget.GetProperty("lease").GetString()!;
             var wrongTargetRun = await client.PostAsync($"/api/run/restart?lease={diffTargetLease}", null);
             Assert.Equal(HttpStatusCode.Forbidden, wrongTargetRun.StatusCode);
-            Assert.Equal(["shutdown"], executed);
+            var wrongTargetBody = await wrongTargetRun.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, wrongTargetBody.GetProperty("reason").GetString());
 
-            // (e) Challenge used from a different device -> 403
+            // (e) Challenge used from a different device -> 403 invalid_or_expired_confirmation
             var armDiffDev = await (await client.PostAsync("/api/run/restart?arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
             var diffDevLease = armDiffDev.GetProperty("lease").GetString()!;
             using (var wrongDevReq = new HttpRequestMessage(HttpMethod.Post, $"/api/run/restart?lease={diffDevLease}"))
@@ -326,50 +372,62 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
                 wrongDevReq.Headers.Add("X-PhoneBox-Device", "phone-beta");
                 var wrongDevResp = await client.SendAsync(wrongDevReq);
                 Assert.Equal(HttpStatusCode.Forbidden, wrongDevResp.StatusCode);
+                var wrongDevBody = await wrongDevResp.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, wrongDevBody.GetProperty("reason").GetString());
             }
-            Assert.Equal(["shutdown"], executed);
 
-            // (f) ControlDeck action arm + confirm flow works with valid lease and rejects replay
-            var deckArm = await (await client.PostAsync("/api/controls/command/action?id=shortcut:clean&op=arm", null)).Content.ReadFromJsonAsync<JsonElement>();
-            var deckLease = deckArm.GetProperty("lease").GetString()!;
-            var deckConfirm = await client.PostAsync($"/api/controls/command/action?id=shortcut:clean&op=confirm&lease={deckLease}", null);
-            Assert.Equal(HttpStatusCode.OK, deckConfirm.StatusCode);
-            Assert.Contains("term:echo cleaned", executed);
-            var deckReplay = await client.PostAsync($"/api/controls/command/action?id=shortcut:clean&op=confirm&lease={deckLease}", null);
-            Assert.Equal(HttpStatusCode.Forbidden, deckReplay.StatusCode);
+            // (f) ControlDeck Task (touch-sc): unconfirmed -> 403 Forbidden + file not created; arm + confirm -> 200 OK + file created; replay -> 403
+            var taskUnconfirmed = await client.PostAsync("/api/controls/command/action?id=task-touch", null);
+            Assert.Equal(HttpStatusCode.Forbidden, taskUnconfirmed.StatusCode);
+            Assert.False(File.Exists(touchFile));
 
-            // (g) Long-press (?hold=true) on a shortcut whose LongPress target requires confirmation
-            var holdUnconfirmed = await client.PostAsync("/api/run/tap-safe?hold=true", null);
-            Assert.Equal(HttpStatusCode.Forbidden, holdUnconfirmed.StatusCode);
-            var holdArm = await (await client.PostAsync("/api/run/tap-safe?hold=true&arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
-            var holdLease = holdArm.GetProperty("lease").GetString()!;
-            var holdConfirmed = await client.PostAsync($"/api/run/tap-safe?hold=true&lease={holdLease}", null);
-            Assert.Equal(HttpStatusCode.OK, holdConfirmed.StatusCode);
-            Assert.Equal(2, executed.Count(x => x == "shutdown"));
+            var taskAliasUnconfirmed = await client.PostAsync("/api/controls/task/task-touch", null);
+            Assert.Equal(HttpStatusCode.Forbidden, taskAliasUnconfirmed.StatusCode);
+            Assert.False(File.Exists(touchFile));
 
-            // (h) 4xx instead of 500 for unknown ID + ?value=5, and ?hold=true on a shortcut without LongPress
+            var taskArm = await (await client.PostAsync("/api/controls/task/task-touch?arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
+            var taskLease = taskArm.GetProperty("lease").GetString()!;
+            Assert.False(File.Exists(touchFile));
+
+            var taskRun = await client.PostAsync($"/api/controls/task/task-touch?op=confirm&lease={taskLease}", null);
+            Assert.Equal(HttpStatusCode.OK, taskRun.StatusCode);
+            for (var i = 0; i < 100 && !File.Exists(touchFile); i++) await Task.Delay(25);
+            Assert.True(File.Exists(touchFile));
+
+            var taskReplay = await client.PostAsync($"/api/controls/task/task-touch?op=confirm&lease={taskLease}", null);
+            Assert.Equal(HttpStatusCode.Forbidden, taskReplay.StatusCode);
+            var taskReplayBody = await taskReplay.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, taskReplayBody.GetProperty("reason").GetString());
+
+            // (g) ControlDeck Profile containing confirmation-required shortcuts applies safe items without failing and without running shutdown
+            var beforeBrowserCount = executed.Count(x => x == "browser");
+            var beforeShutdownCount = executed.Count(x => x == "shutdown");
+            var profResp = await client.PostAsync("/api/controls/command/profile?id=mixed-profile", null);
+            Assert.Equal(HttpStatusCode.OK, profResp.StatusCode);
+            var profBody = await profResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(profBody.GetProperty("ok").GetBoolean());
+            Assert.Equal(beforeBrowserCount + 1, executed.Count(x => x == "browser"));
+            Assert.Equal(beforeShutdownCount, executed.Count(x => x == "shutdown"));
+
+            // (h) Protected process kill attempt at ?arm=true step (pid=1 and pid=0) -> 403 Forbidden, no lease issued, protected_process logged
+            var protArmPid1 = await client.PostAsync("/api/procs/kill?pid=1&arm=true", null);
+            Assert.Equal(HttpStatusCode.Forbidden, protArmPid1.StatusCode);
+            var protArmBody = await protArmPid1.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.False(protArmBody.TryGetProperty("lease", out var lProp) && lProp.ValueKind == JsonValueKind.String);
+
+            // (i) 4xx instead of 500 for unknown ID + ?value=5, and ?hold=true on a shortcut without LongPress
             var unknownWithVal = await client.PostAsync("/api/run/does-not-exist?value=5", null);
             Assert.Equal(HttpStatusCode.Forbidden, unknownWithVal.StatusCode);
 
             var noHoldResp = await client.PostAsync("/api/run/no-hold?hold=true", null);
             Assert.Equal(HttpStatusCode.BadRequest, noHoldResp.StatusCode);
 
-            // (i) Overlong ID (> 128 chars) and null byte (%00) rejected with 400 and logged
-            var overlongResp = await client.PostAsync("/api/run/" + new string('a', 150), null);
-            Assert.Equal(HttpStatusCode.BadRequest, overlongResp.StatusCode);
-
-            var nullByteResp = await client.PostAsync("/api/run/bad%00id", null);
-            Assert.Equal(HttpStatusCode.BadRequest, nullByteResp.StatusCode);
-
-            // (j) Protected process kill attempt -> 403 + protected_process logged
-            var protKill = await client.PostAsync("/api/procs/kill?pid=0", null);
-            Assert.Equal(HttpStatusCode.Forbidden, protKill.StatusCode);
-
             var entries = secLog.ReadEntries();
-            Assert.Contains(entries, e => e.Reason == SecurityRejectionLog.MissingConfirmation);
-            Assert.Contains(entries, e => e.Reason == SecurityRejectionLog.UnknownAction);
-            Assert.Contains(entries, e => e.Reason == SecurityRejectionLog.InvalidActionId);
-            Assert.Contains(entries, e => e.Reason == SecurityRejectionLog.ProtectedProcess && e.ActionId == "pid:0");
+            Assert.Contains(entries, e => e.ActionId == "shutdown" && e.EventType == SecurityRejectionLog.QuickActionRejected && e.Reason == SecurityRejectionLog.MissingConfirmation);
+            Assert.Contains(entries, e => e.ActionId == "shutdown" && e.EventType == SecurityRejectionLog.QuickActionRejected && e.Reason == SecurityRejectionLog.InvalidOrExpiredConfirmation);
+            Assert.Contains(entries, e => e.ActionId == "clean" && e.EventType == SecurityRejectionLog.CustomCommandRejected && e.Reason == SecurityRejectionLog.InvalidOrExpiredConfirmation);
+            Assert.Contains(entries, e => e.ActionId == "task-touch" && e.EventType == SecurityRejectionLog.CustomCommandRejected && e.Reason == SecurityRejectionLog.MissingConfirmation);
+            Assert.Contains(entries, e => e.ActionId == "pid:1" && e.EventType == SecurityRejectionLog.ProcessKillRejected && e.Reason == SecurityRejectionLog.ProtectedProcess);
         }
         finally
         {
@@ -397,7 +455,7 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             {
               "shortcuts": [
                 { "id": "shutdown", "label": "Spegni", "cmd": "builtin:shutdown", "confirm": true },
-                { "id": "term", "label": "Term", "cmd": "builtin:terminal", "args": "rm -rf /tmp/x", "confirm": true, "terminal": true }
+                { "id": "term", "label": "Term", "cmd": "/usr/local/bin/my-script.sh" }
               ],
               "controls": {
                 "actions": [
@@ -416,13 +474,16 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             Assert.Equal(Shortcuts.AutomatedTriggerBlockedMessage, chargeErr);
 
             using var tasks = new ControlTasks(store, NullLogger.Instance);
-            var taskRes = tasks.Start(cfg.Controls.Actions.Single(), stop: false);
+            var taskRes = tasks.Start(cfg.Controls.Actions.Single(), stop: false, automated: true);
             Assert.False(taskRes.Ok);
             Assert.Equal(Shortcuts.AutomatedTriggerBlockedMessage, taskRes.Error);
 
             var entries = secLog.ReadEntries();
             Assert.Equal(3, entries.Count);
             Assert.All(entries, e => Assert.Equal(SecurityRejectionLog.AutomatedTriggerBlocked, e.Reason));
+            Assert.Equal(SecurityRejectionLog.QuickActionRejected, entries[0].EventType);
+            Assert.Equal(SecurityRejectionLog.CustomCommandRejected, entries[1].EventType);
+            Assert.Equal(SecurityRejectionLog.CustomCommandRejected, entries[2].EventType);
         }
         finally
         {
@@ -437,7 +498,6 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
         var logPath = Path.Combine(logsDir, "security-rejections.jsonl");
         var secLog = new SecurityRejectionLog(logPath, maxBytes: 400);
 
-        // Surrogate pair (😀 = \uD83D\uDE00) placed right at index 127..128 boundary
         var prefix127 = new string('x', 127);
         var boundaryEmoji = prefix127 + "😀tail";
         var truncated = SecurityRejectionLog.TruncateUtf16Safe(boundaryEmoji, 128);

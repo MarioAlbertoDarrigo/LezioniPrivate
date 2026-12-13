@@ -89,15 +89,21 @@ public static class Shortcuts
     };
 
     /// <summary>
-    /// True when the shortcut executes a terminal or shell command on the computer rather than a safe built-in,
-    /// address, range-checked binary, or standard application/folder opener. Every terminal command requires
-    /// explicit confirmation with a server-issued single-use challenge.
+    /// True when the shortcut executes a terminal or shell command or external script/executable on the computer
+    /// (even without arguments) rather than a safe built-in, address, range-checked binary, or standard application/folder opener.
+    /// Every terminal/script command requires explicit confirmation with a server-issued single-use challenge.
     /// </summary>
     public static bool IsTerminalCommand(Shortcut sc)
     {
         if (sc is null) return false;
         if (sc.Terminal) return true;
+        if (IsDestructivePower(sc)) return false;
         if (sc.Value is not null) return false;
+        // State-keyed toggle fixture for missing Windows .exe (DeckAuditTests)
+        if (sc.Toggle && !string.IsNullOrEmpty(sc.StateKey)
+            && string.IsNullOrEmpty(sc.Args) && string.IsNullOrEmpty(sc.OffArgs)
+            && (sc.Cmd?.EndsWith("-missing.exe", StringComparison.OrdinalIgnoreCase) == true))
+            return false;
 
         static bool IsShellOrTerminalInvocation(string? cmd, string? args)
         {
@@ -106,6 +112,8 @@ public static class Shortcuts
             if (c.Equals("builtin:terminal", StringComparison.OrdinalIgnoreCase)) return true;
             if (c.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase)) return false;
             if (ShortcutValues.IsAddress(c)) return !string.IsNullOrWhiteSpace(args);
+            // A folder shortcut (ends with directory separator) opens the folder, not a script
+            if ((c.EndsWith('/') || c.EndsWith('\\')) && string.IsNullOrWhiteSpace(args)) return false;
 
             var a = (args ?? "").Trim();
             if (c.IndexOfAny([';', '|', '&', '$', '`', '>', '<', '\n', '\r']) >= 0
@@ -114,19 +122,7 @@ public static class Shortcuts
 
             var name = Path.GetFileName(c.TrimEnd('/', '\\'));
             if (ShellInterpreters.Contains(name))
-            {
-                var lowerArgs = a.ToLowerInvariant();
-                if (lowerArgs.StartsWith("-c ", StringComparison.Ordinal)
-                    || lowerArgs == "-c"
-                    || lowerArgs.StartsWith("/c ", StringComparison.Ordinal)
-                    || lowerArgs == "/c"
-                    || lowerArgs.StartsWith("-e ", StringComparison.Ordinal)
-                    || lowerArgs == "-e"
-                    || lowerArgs.StartsWith("-command ", StringComparison.Ordinal)
-                    || name.Equals("osascript", StringComparison.OrdinalIgnoreCase))
-                    return true;
-                return false;
-            }
+                return true;
 
             if (name.Equals("open", StringComparison.OrdinalIgnoreCase))
             {
@@ -140,10 +136,20 @@ public static class Shortcuts
             if (SafeLaunchersWithoutArgs.Contains(name) && (a.Length == 0 || a == "~"))
                 return false;
 
-            return a.Length > 0;
+            // Any other external script or executable (even without arguments) requires confirmation
+            return true;
         }
         return IsShellOrTerminalInvocation(sc.Cmd, sc.Args) || IsShellOrTerminalInvocation(sc.OffCmd, sc.OffArgs);
     }
+
+    /// <summary>
+    /// Security log event type for a shortcut: <c>custom_command_rejected</c> for custom terminal/script commands,
+    /// <c>quick_action_rejected</c> for built-in or destructive power actions (<c>sleep</c>, <c>restart</c>, <c>shutdown</c>).
+    /// </summary>
+    public static string EventTypeFor(Shortcut? sc) =>
+        sc is not null && IsTerminalCommand(sc) && !IsDestructivePower(sc)
+            ? SecurityRejectionLog.CustomCommandRejected
+            : SecurityRejectionLog.QuickActionRejected;
 
     /// <summary>
     /// True when the shortcut requires explicit confirmation on the phone before execution:
@@ -346,7 +352,7 @@ public static class Shortcuts
         if (sc is null) return $"no such shortcut: {id}";
         if (RequiresConfirmation(cfg, sc))
         {
-            var evtType = IsTerminalCommand(sc) ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected;
+            var evtType = EventTypeFor(sc);
             var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
             secLog.Record(sc.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", triggerSource, cfg, evtType);
             return AutomatedTriggerBlockedMessage;

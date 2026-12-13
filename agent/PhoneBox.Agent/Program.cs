@@ -266,12 +266,26 @@ Shortcuts.OnLocked = cfgNow =>
 ControlDeck.MapState(app);
 ControlDeck.MapLevels(app);
 app.Services.GetRequiredService<ControlDeck>().RestoreEqualizer();
-app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, int? value, bool? muted,
+app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, bool? arm, int? value, bool? muted,
     string? lease, HttpContext ctx, ControlDeck deck, CancellationToken ct) =>
 {
     var (_, device) = SecurityRejectionLog.CallerOf(ctx);
-    var res = await deck.Act(kind, id, op, value, muted, lease, ct, device);
-    if (!res.Ok && res.Error == Shortcuts.ConfirmationRequiredMessage)
+    var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+    var effectiveOp = arm == true ? "arm" : op;
+    var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, device);
+    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnknownAction
+        || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
+        return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+    return Results.Json(res);
+});
+app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, string? lease, HttpContext ctx, ControlDeck deck, CancellationToken ct) =>
+{
+    var (_, device) = SecurityRejectionLog.CallerOf(ctx);
+    var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+    var effectiveOp = arm == true ? "arm" : op;
+    var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, device);
+    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnknownAction
+        || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
         return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
     return Results.Json(res);
 });
@@ -2449,10 +2463,10 @@ public partial class Program
             var issued = conf.Arm(leaseKey, callerDevice);
             return Results.Ok(new { armed = true, lease = issued, targetId, ttlMs = ActionConfirmations.DefaultTtlMs });
         }
-        if (!conf.Consume(lease, leaseKey, callerDevice))
+        if (!conf.TryConsume(lease, leaseKey, callerDevice, out var killReason))
         {
-            secLog.Record(targetId, SecurityRejectionLog.MissingConfirmation, clientIp, callerDevice, cfg, SecurityRejectionLog.ProcessKillRejected);
-            return Results.Json(new KillResult(0, 0, "Confirmation on the phone is required before terminating a process"), statusCode: StatusCodes.Status403Forbidden);
+            secLog.Record(targetId, killReason, clientIp, callerDevice, cfg, SecurityRejectionLog.ProcessKillRejected);
+            return Results.Json(new { killed = 0, failed = 0, error = "Confirmation on the phone is required before terminating a process", reason = killReason, confirmRequired = true }, statusCode: StatusCodes.Status403Forbidden);
         }
         var r = pid is { } id ? procs.KillPid(id) : procs.Kill(name ?? "");
         if (r.Error?.Contains("protected", StringComparison.OrdinalIgnoreCase) == true)
@@ -2536,13 +2550,11 @@ public partial class Program
         }
         if (Shortcuts.RequiresConfirmation(cfg, target))
         {
-            if (!conf.Consume(lease, leaseKey, callerDevice))
+            if (!conf.TryConsume(lease, leaseKey, callerDevice, out var runReason))
             {
-                var evtType = Shortcuts.IsTerminalCommand(target)
-                    ? SecurityRejectionLog.CustomCommandRejected
-                    : SecurityRejectionLog.QuickActionRejected;
-                secLog.Record(target.Id, SecurityRejectionLog.MissingConfirmation, clientIp, callerDevice, cfg, evtType);
-                return Results.Json(new { error = Shortcuts.ConfirmationRequiredMessage, reason = SecurityRejectionLog.MissingConfirmation, confirmRequired = true }, statusCode: StatusCodes.Status403Forbidden);
+                var evtType = Shortcuts.EventTypeFor(target);
+                secLog.Record(target.Id, runReason, clientIp, callerDevice, cfg, evtType);
+                return Results.Json(new { error = Shortcuts.ConfirmationRequiredMessage, reason = runReason, confirmRequired = true }, statusCode: StatusCodes.Status403Forbidden);
             }
         }
         if (value is not null && !(gate ?? ValueRateGate.Shared).TryTake(id))

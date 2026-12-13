@@ -197,7 +197,11 @@
       // iconRev / iconUpload: the agent sets them when a shortcut has a picture (and when the user uploaded it). The demo
       // has no uploads and serves no /agent/api/shortcuts/icon, so a config that sets them also needs that image mocked
       // (see button-cover.spec.js); without one the key keeps its emoji.
-      shortcuts: (c.shortcuts || []).map(({ id, label, icon, color, toggle, cmd, longPress, cycle, iconRev, iconUpload, iconSize }) => ({ id, label, icon, color, iconSize: typeof iconSize === 'string' && ['m', 'l', 'max'].includes(iconSize.trim().toLowerCase()) ? iconSize.trim().toLowerCase() : undefined, toggle: !!toggle || cmd === 'builtin:mute', cycle: cmd === 'builtin:cycle' && (cycle || []).length > 0, hold: !!longPress && longPress !== id && (c.shortcuts || []).some((x) => x.id === longPress), iconRev: iconRev ?? null, iconUpload: iconUpload === true })),
+      shortcuts: (c.shortcuts || []).map(({ id, label, icon, color, toggle, cmd, longPress, cycle, confirm, terminal, iconRev, iconUpload, iconSize }) => {
+        const needsConfirm = (x) => !!(x && (x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')));
+        const hp = longPress && longPress !== id ? (c.shortcuts || []).find((x) => x.id === longPress) : null;
+        return { id, label, icon, color, iconSize: typeof iconSize === 'string' && ['m', 'l', 'max'].includes(iconSize.trim().toLowerCase()) ? iconSize.trim().toLowerCase() : undefined, toggle: !!toggle || cmd === 'builtin:mute', cycle: cmd === 'builtin:cycle' && (cycle || []).length > 0, hold: !!hp, holdConfirm: needsConfirm(hp), confirm: needsConfirm({ confirm, terminal, cmd }), terminal: !!(terminal || /^builtin:terminal$/i.test(cmd || '')), iconRev: iconRev ?? null, iconUpload: iconUpload === true };
+      }),
       rules: (c.rules || []).map(({ id, name, enabled, when }) => ({ id, name, enabled: enabled !== false, when })),
       // like AgentConfig.ToPublic: each camera's rate, and whether it is this computer's screen; never its name or address
       cameras: (c.cameras?.sources || []).map((s) => ({ id: s.id, fps: s.fps || 5, screen: s.kind === 'desktop' || s.kind === 'tab' })),
@@ -637,8 +641,10 @@
     return { ...deck, platform: window.__demoOs || deck.platform, audio: deckAudio, allowListening: !!controls.allowListening, allowPower: !!controls.allowPower,
       // ControlDeck.Describe / DescribeShortcut: ids, labels and kinds only
       actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.label, kind: a.kind, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(a.kind) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
-        available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target) })),
-      shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true })),
+        available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target),
+        confirm: a.kind === 'task' || a.kind === 'server' || !!a.confirm })),
+      shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true,
+        confirm: !!(x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')) })),
       profiles: (controls.profiles || []).map((x) => ({ id: x.id, name: x.label, kind: 'profile', state: null, available: true })),
       micsToUnmute: portable ? 0 : deck.audio.devices.filter((d) => d.direction === 'input' && deckReopen.has(d.id)).length,
       equalizer: equalizerState() };
@@ -785,10 +791,44 @@
     } else if (kind === 'profile') {
       if (!(c.controls?.profiles || []).some(x => x.id === id)) return { ok: false, error: 'Profile unavailable' };
     } else if (kind === 'action') {
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
       // "shortcut:<id>" runs one of the settings' shortcuts; anything else is a configured control
-      if (id?.startsWith('shortcut:')) return c.shortcuts.some(x => x.id === id.slice(9)) ? { ok: true } : { ok: false, error: 'Configured shortcut is missing' };
-      const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured' };
+      if (id?.startsWith('shortcut:')) {
+        const sc = c.shortcuts.find(x => x.id === id.slice(9));
+        if (!sc) return { ok: false, error: 'Configured shortcut is missing', reason: 'unknown_action', status: 403 };
+        const needsConfirm = !!(sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || ''));
+        if (needsConfirm) {
+          const leaseTarget = 'shortcut:' + sc.id;
+          if (op === 'arm') {
+            const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+            demoLeases.set(token, { target: leaseTarget, at: Date.now() });
+            return { ok: true, lease: token };
+          }
+          const given = q.get('lease') || '';
+          const entry = demoLeases.get(given);
+          demoLeases.delete(given);
+          if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
+            return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', status: 403 };
+          }
+        }
+        return { ok: true };
+      }
+      const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured', reason: 'unknown_action', status: 403 };
       if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(a.kind))) return { ok: false, error: 'Control is disabled' };
+      if ((a.kind === 'task' || a.kind === 'server') && op !== 'stop') {
+        const leaseTarget = 'task:' + a.id;
+        if (op === 'arm') {
+          const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+          demoLeases.set(token, { target: leaseTarget, at: Date.now() });
+          return { ok: true, lease: token };
+        }
+        const given = q.get('lease') || '';
+        const entry = demoLeases.get(given);
+        demoLeases.delete(given);
+        if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
+          return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', status: 403 };
+        }
+      }
       if (a.kind === 'server') actionState[id] = op === 'stop' ? 'Stopped' : 'Running';
       else if (a.kind === 'task') { if (op === 'stop') actionState[id] = 'Stopped'; else { actionState[id] = 'Running'; setTimeout(() => { actionState[id] = 'Finished'; }, 4000); } }
       else if (a.kind === 'radio') {
@@ -889,7 +929,10 @@
       return json({ devices: (audio.devices || []).map((d) => ({ id: d.id, peak: wobble(d.peak) })),
         sessions: (audio.sessions || []).map((x) => ({ id: x.id, peak: wobble(x.peak) })) });
     }
-    if (path.startsWith('/api/controls/command/') && method === 'POST') return json(await controlCommand(path.split('/').pop(), q));
+    if (path.startsWith('/api/controls/command/') && method === 'POST') {
+      const res = await controlCommand(path.split('/').pop(), q);
+      return json(res, res.status || 200);
+    }
     if (path === '/api/state') return json(state(q.has('ev') ? +q.get('ev') : null));
     if (path === '/api/config') return json({ version: cfgVersion(), config: publicConfig(await config()) });
     if (path.startsWith('/api/widget/') && path.endsWith('/note') && method === 'POST') {
