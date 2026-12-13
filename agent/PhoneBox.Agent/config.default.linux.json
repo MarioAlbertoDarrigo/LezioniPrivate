@@ -184,13 +184,13 @@
   // its widgets on the first save.
   "pages": [
     { "template": "home" },
-    { "template": "ai" },
-    { "template": "work" },
+    { "template": "ai", "enabled": false },
+    { "template": "work", "enabled": false },
     { "template": "system" },
     { "template": "procs" },
     { "template": "deck" },
     { "template": "music" },
-    { "template": "focus", "enabled": false },
+    { "template": "focus" },
     { "template": "world", "enabled": false }
   ],
 

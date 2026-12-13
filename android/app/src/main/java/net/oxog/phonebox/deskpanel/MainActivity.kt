@@ -546,7 +546,7 @@ class MainActivity : Activity(), SensorEventListener {
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_NO_CACHE
-            textZoom = 100
+            textZoom = resolveTextZoom()
             // the panel is http, so a plain http page in a frame is not mixed content; this only matters for an
             // https page that loads http parts
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -966,10 +966,26 @@ class MainActivity : Activity(), SensorEventListener {
         } catch (_: Throwable) {}
     }
 
+    /** Resolves WebView textZoom: follows Android's system fontScale by default, or stays fixed at 100 when disabled. */
+    private fun resolveTextZoom(config: Configuration = resources.configuration): Int {
+        if (!panelPreferences.getBoolean(SYSTEM_FONT_SCALE_KEY, true)) return 100
+        val scale = config.fontScale
+        if (!scale.isFinite() || scale <= 0f) return 100
+        return Math.round(scale * 100f).coerceIn(50, 200)
+    }
+
+    private fun applyTextZoom(view: WebView = web, config: Configuration = resources.configuration) {
+        val zoom = resolveTextZoom(config)
+        if (view.settings.textZoom != zoom) view.settings.textZoom = zoom
+    }
+
     // The manifest keeps the activity alive across uiMode changes, so the panel has to be told to ask again.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!destroyed && hasWeb) notifySystemTheme(web)
+        if (!destroyed && hasWeb) {
+            applyTextZoom(web, newConfig)
+            notifySystemTheme(web)
+        }
     }
 
     private fun notifySystemTheme(view: WebView) = view.evaluateJavascript("window.onAndroidTheme && window.onAndroidTheme()", null)
@@ -988,6 +1004,7 @@ class MainActivity : Activity(), SensorEventListener {
         // wake the agent started (standbyDismissKeyguard checks), never on a plain resume.
         standbyDismissKeyguard()
         web.onResume()
+        applyTextZoom(web)
         web.evaluateJavascript("window.onAppPause && window.onAppPause(false)", null) // the panel catches up at once
         notifySystemTheme(web) // the phone's light/dark setting may have changed meanwhile
         link.searchesAutomatically = true // the automatic Wi-Fi search runs from here only, while the panel is on screen
@@ -1265,6 +1282,17 @@ class MainActivity : Activity(), SensorEventListener {
             }
             if (panelPreferences.getString("language", null) != language)
                 panelPreferences.edit().putString("language", language).apply()
+        }
+
+        /** Whether WebView textZoom follows Android's system fontScale (true, default) or stays fixed at 100 (false). */
+        @JavascriptInterface
+        fun setSystemFontScale(key: String, enabled: Boolean) {
+            if (!ok(key)) return
+            if (panelPreferences.getBoolean(SYSTEM_FONT_SCALE_KEY, true) != enabled)
+                panelPreferences.edit().putBoolean(SYSTEM_FONT_SCALE_KEY, enabled).apply()
+            runOnUiThread {
+                if (!destroyed && hasWeb) applyTextZoom(web)
+            }
         }
 
         /** Screen brightness 0..1; a negative value returns control to the system setting. */
@@ -1692,6 +1720,7 @@ class MainActivity : Activity(), SensorEventListener {
         /** The panel stream's longest wait between failed attempts (#1035); [AgentStream] starts at 2 s and doubles. */
         const val PANEL_STREAM_RETRY_MAX_MS = 30_000L
         private const val FD_CENSUS_KEY = "fd-census"
+        private const val SYSTEM_FONT_SCALE_KEY = "system-font-scale"
         private val READ_ONLY_IMAGES = setOf("/agent/api/art", "/agent/api/controls/radio-logo", "/agent/api/apps/icon", "/agent/api/discord/img", "/agent/api/shortcuts/icon",
             "/agent/api/steam/cover", "/agent/api/wallpaper")
         private val PASSED_HEADERS = setOf("content-security-policy", "x-content-type-options")

@@ -1,0 +1,247 @@
+/* fork.css — caricato per ultimo in index.html. Solo override per contrasto WCAG AA,
+   soglia minima testo 12px, focus-visible su tutti i controlli, bersagli touch >= 48px
+   e preset "telefono vecchio" (flat + noShadows + widgetFill 100 + amoled/graphite). */
+
+:root, body[data-theme] {
+  --dim: var(--muted);               /* testo "dim" era ~3:1; con --muted e' >= 4,5:1 su card/card-hi */
+  --fork-focus: var(--accent, #fff); /* anello di focus visibile */
+}
+body[data-theme="graphite"] {
+  --muted: #98a2b3;                  /* >= 4,5:1 anche su card-hi del tema graphite */
+}
+html[data-theme="instrument"],
+html[data-theme="terminal"],
+html[data-theme="neumorphism"],
+html[data-theme="depth"] {
+  --dim: var(--muted);
+}
+
+/* Soglia minima del testo: 12 px, mantenendo la scala per-widget di Appearance (--widget-font-scale) */
+.w-title,
+.w-sub,
+.mini-btn,
+#dots.pagebar.pb-vertical .dot-nm,
+.ov-head small,
+.ov-map span,
+.tchg-a,
+.times,
+.vol-val,
+.water-remaining,
+.meters-gpu-picker,
+.s-label,
+.s-name,
+.chip,
+.chart-missing,
+.m-row,
+.q-ov-lbl,
+.w-sum,
+.sess-meta,
+.sess-step,
+.sess-step-mark,
+.sess .ds,
+.stale-badge,
+.session-note,
+.cpu-core-row,
+.session-cell span,
+.conv-h,
+.conv-step .cs-a,
+.conv-who,
+.gh-bell,
+.gh-sec,
+.gh-pr .ci,
+.gh-pr .rv,
+.gh-pr .gh-ago,
+.gh-err,
+.p-title .p-count,
+.p-title .p-lock,
+.p-nums small,
+.pi .pid,
+.pi .lbl small,
+.pi .num,
+.fh-days,
+.cmd-f,
+.cmd-o,
+.mq-as,
+.mq-age,
+.push-empty code,
+.ib-h span,
+.ib-t,
+.sw-lap,
+.session-section,
+.dc-kind,
+.dc-hint,
+.dc-pick small,
+.dc-msg .dc-ico,
+.dc-msgav,
+.dc-who small,
+.dc-extra,
+.dc-member .dc-ico,
+.dc-server small,
+.dc-favhint,
+.dc-person,
+.dc-person .dc-ico,
+.dcf-badge,
+.dcb-av,
+.dcb-badge,
+.dcq-pill,
+.dcq-time,
+.dcp-badge,
+.dcp-where,
+.dcp-idx,
+.st-sub,
+.st-time,
+.st-error,
+.kp-tool-n,
+.bb-cam-note,
+.sl-text,
+.sl-time,
+.ap-name,
+.dk-name small,
+.ag-day,
+.tp-i .p-ico,
+.gs-changes,
+.gs-err,
+.tb-where,
+.tb-due,
+.ml-err > .ml-count,
+.ws-detail,
+.jf-name,
+.jf-sub,
+.jf-now .jf-sub,
+.jf-time,
+.cpt-period,
+.cpt-time,
+.cpt-day,
+.hn-r,
+.hn-m,
+.fd-m,
+#apCwd,
+.ly-credit,
+.ls-more,
+.ls-mini .ls-k,
+.pt-est,
+.w-clipboard .cb-clear,
+.cb-row small,
+.hm-row-status,
+.hm-row-meta,
+.hm-row .hm-age,
+.hm-agent.hm-cards .hm-status,
+.hm-agent.hm-cards .hm-meta,
+.hm-agent.hm-cards .hm-extra,
+.hm-agent.hm-cards .hm-age,
+.hm-agent.hm-office .hm-name,
+.hm-agent.hm-office .hm-status,
+.hm-agent.hm-office .hm-meta,
+.hm-agent.hm-office .hm-extra,
+.hm-agent.hm-office .hm-age,
+.hm-board-progress,
+.hm-chip,
+.hm-column-head,
+.hm-task,
+.hm-task-mark,
+.hm-task-who,
+.hm-more,
+.ru-pause,
+.deck-actions small,
+.deck-offline::after,
+.radio-name,
+.radio-carousel .radio-name,
+.sq-label,
+.sq-artist,
+.sq-head,
+.deck-trackpad-hint,
+.deck-eq-band .deck-value,
+.deck-eq-hz {
+  font-size: calc(12px * var(--widget-font-scale, 1));
+}
+
+.status { font-size: calc(clamp(12px, 5cqh, 12.5px) * var(--widget-font-scale, 1)); }
+.date { font-size: calc(clamp(12px, 7.5cqh, 19px) * var(--widget-font-scale, 1)); }
+.wx-meta { font-size: calc(clamp(12px, 5.4cqh, 13px) * var(--widget-font-scale, 1)); }
+.w-weather .wx-meta { font-size: calc(clamp(12px, 13cqh, 15px) * var(--widget-font-scale, 1)); }
+.fc-i { font-size: calc(clamp(12px, 8cqh, 14px) * var(--widget-font-scale, 1)); }
+.fc-t, .fc-r, .fc-v small { font-size: 1em; }
+.m-app { font-size: calc(clamp(12px, 4.5cqh, 13px) * var(--widget-font-scale, 1)); }
+.m-artist { font-size: calc(clamp(12px, 6cqh, 19px) * var(--widget-font-scale, 1)); }
+.t-label { font-size: calc(12px * var(--widget-font-scale, 1)); }
+.t-val small { font-size: calc(clamp(12px, 14cqh, 15px) * var(--widget-font-scale, 1)); }
+.t-sub { font-size: calc(clamp(12px, 13cqh, 13px) * var(--widget-font-scale, 1)); }
+.g-label { font-size: calc(clamp(12px, 6cqh, 13px) * var(--widget-font-scale, 1)); }
+.g-sub { font-size: calc(12px * var(--widget-font-scale, 1)); }
+.g-val small { font-size: max(12px, .5em); }
+.q-pct small { font-size: max(12px, .45em); }
+.q-plan, .q-upd { font-size: max(12px, .73em); }
+.q-rings { font-size: calc(clamp(12px, calc(5px + 1.8cqmin), 16px) * var(--widget-font-scale, 1)); }
+.q-rings-grid .q-reset { font-size: max(12px, .92em); }
+.q-foot { font-size: calc(clamp(12px, calc(5px + 1.7cqmin), 15px) * var(--widget-font-scale, 1)); }
+.q-details { font-size: calc(clamp(12px, calc(5px + 1.5cqmin), 14px) * var(--widget-font-scale, 1)); }
+.key .k-label { font-size: calc(clamp(12px, 3.6cqmin, 14px) * var(--widget-font-scale, 1)); }
+.w-button .key .k-label { font-size: calc(clamp(12px, 15cqh, 18px) * var(--widget-font-scale, 1)); }
+.deck-grid { --k-lbl: clamp(12px, 3.6cqmin, 14px); }
+.wc-n { font-size: calc(clamp(12px, 10cqh, 13px) * var(--widget-font-scale, 1)); }
+.wc-s { font-size: calc(12px * var(--widget-font-scale, 1)); }
+.wc-ap { font-size: max(12px, .42em); }
+.cal { font-size: calc(clamp(12px, 6cqh, 15px) * var(--widget-font-scale, 1)); }
+.cal-h { font-size: 1em; }
+.cd-l { font-size: calc(clamp(12px, 11cqh, 14px) * var(--widget-font-scale, 1)); }
+.cd-s { font-size: calc(clamp(12px, 10cqh, 13px) * var(--widget-font-scale, 1)); }
+.note-t { font-size: calc(clamp(12px, calc(var(--nf) * 1cqmin), 44px) * var(--widget-font-scale, 1)); }
+.ps { font-size: calc(clamp(12px, 10cqh, 14px) * var(--widget-font-scale, 1)); }
+.pv small { font-size: max(12px, .45em); }
+.an-l { font-size: calc(clamp(12px, 6cqh, 14px) * var(--widget-font-scale, 1)); }
+.qt-a { font-size: calc(clamp(12px, 7cqh, 14px) * var(--widget-font-scale, 1)); }
+.ag-big-s { font-size: calc(clamp(12px, 16cqh, 15px) * var(--widget-font-scale, 1)); }
+.oa-sub { font-size: calc(clamp(12px, 9cqh, 14px) * var(--widget-font-scale, 1)); }
+.sun-row, .moon { font-size: calc(clamp(12px, 7cqh, 13px) * var(--widget-font-scale, 1)); }
+.aq-c { font-size: calc(clamp(12px, 8cqh, 15px) * var(--widget-font-scale, 1)); }
+.fx-i { font-size: calc(clamp(12px, 7cqh, 15px) * var(--widget-font-scale, 1)); }
+.chg { font-size: max(12px, .8em); }
+.cc-pct { font-size: calc(clamp(12px, 11cqmin, 38px) * var(--widget-font-scale, 1)); }
+.wc-date { font-size: calc(clamp(12px, 5cqmin, 18px) * var(--widget-font-scale, 1)); }
+.pt-row { font-size: calc(clamp(12px, 8cqh, 16px) * var(--widget-font-scale, 1)); }
+.pt-row.pt-sub { font-size: calc(clamp(12px, 7cqh, 14px) * var(--widget-font-scale, 1)); }
+.deck-mic-mute-only .deck-mic-mute-toggle { font-size: calc(clamp(12px, 12cqmin, 17px) * var(--widget-font-scale, 1)); }
+html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13px); }
+@container (max-width: 260px) { .w-focushistory .fh-days { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-height: 44px) { .w-batteries > .w-title { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-height: 120px) or (max-width: 180px) {
+  .w-klipper .st-error, .w-octoprint .st-error { font-size: calc(12px * var(--widget-font-scale, 1)); }
+}
+@container (max-height: 90px) { .w-websites .ws-down .ws-detail { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-width: 140px) and (max-height: 120px) { .gd-temp { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-height: 120px) {
+  .w.ha-voice .dc-text, .w.ha-voice .dc-note { font-size: calc(12px * var(--widget-font-scale, 1)); }
+}
+@container (max-height: 175px) { .sl-tile.armed .sl-status { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (min-height: 1px) { .radio-carousel .radio-name { font-size: calc(clamp(12px, 7.5cqh, 12px) * var(--widget-font-scale, 1)); } }
+@container (max-width: 150px) { .w-media-remote > .deck-caption { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+
+/* Focus visibile su qualunque controllo interattivo, non solo sui puntini */
+:where(button, [role="button"], [role="slider"], input, select, textarea, a[href], [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--fork-focus);
+  outline-offset: 2px;
+}
+
+/* Area di tocco >= 48x48 px per i controlli primari e i bottoncini */
+.mini-btn { position: relative; }
+.mini-btn::after { content: ""; position: absolute; inset: -14px -8px; }
+
+.ic { min-width: 48px; min-height: 48px; width: 48px; height: 48px; }
+.ic.play { min-width: 50px; min-height: 50px; width: 50px; height: 50px; }
+.ic.sm { min-width: 48px; min-height: 48px; width: 48px; height: 48px; }
+@container (max-width: 280px) {
+  .w-media .ic { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  .w-media .ic.play { min-width: 50px; min-height: 50px; width: 50px; height: 50px; }
+  .w-media .ic.sm { min-width: 34px; min-height: 34px; width: 34px; height: 34px; }
+}
+.pb { min-width: 48px; min-height: 48px; width: clamp(48px, 14cqh, 52px); height: clamp(48px, 14cqh, 52px); }
+.ps-btn { min-width: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; }
+.pi .ps-btn { min-width: 48px; min-height: 48px; }
+#wake button,
+.nv-btn,
+.ap-btn,
+.deck-button,
+.deck-hold {
+  min-width: 48px;
+  min-height: 48px;
+}

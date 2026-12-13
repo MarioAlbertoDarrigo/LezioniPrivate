@@ -10,7 +10,32 @@
     // border and shadow stay unset: the glass surface draws its own rim and depth (appearance.css), and resolve()
     // drops a border or shadow inherited from an earlier layer
     glass: { radius: 20, gap: 10, padding: 12 },
+    // Old phone preset (UX/UI v1.2 §8): Flat surfaces without borders or shadows for smooth rendering on Android 5.0+
+    'old-phone': { radius: 12, gap: 12, padding: 12, border: false, shadow: false },
   });
+  const oldPhoneDisplay = Object.freeze({
+    theme: 'amoled',
+    noShadows: true,
+    widgetFill: 100,
+    wallpaper: { dim: 45, blur: 0 },
+    appearance: { style: 'flat', radius: 12, gap: 12, padding: 12, border: false, shadow: false },
+  });
+  function applyOldPhonePreset(display = {}, theme = 'amoled') {
+    const pickedTheme = theme === 'graphite' ? 'graphite' : 'amoled';
+    const wp = display.wallpaper && typeof display.wallpaper === 'object' ? { ...display.wallpaper, blur: 0 } : { dim: 45, blur: 0 };
+    const pages = Array.isArray(display.pages)
+      ? display.pages.map(p => p && p.photoBg ? { ...p, photoBg: { ...p.photoBg, enabled: false, blur: 0 } } : p)
+      : undefined;
+    return {
+      ...display,
+      theme: pickedTheme,
+      noShadows: true,
+      widgetFill: 100,
+      wallpaper: wp,
+      appearance: { ...(display.appearance || {}), style: 'flat', border: false, shadow: false },
+      ...(pages ? { pages } : {}),
+    };
+  }
   const fonts = Object.freeze({
     default: '',
     sans: 'Roboto, "Segoe UI", system-ui, sans-serif',
@@ -121,7 +146,7 @@
       if (appearance[key] != null) element.dataset['widget' + key[0].toUpperCase() + key.slice(1)] = String(appearance[key]);
       else delete element.dataset['widget' + key[0].toUpperCase() + key.slice(1)];
     }
-    if (appearance.style && appearance.style !== 'default') element.dataset.widgetSurface = appearance.style;
+    if (appearance.style && appearance.style !== 'default') element.dataset.widgetSurface = appearance.style === 'old-phone' ? 'flat' : appearance.style;
     else delete element.dataset.widgetSurface;
     const vars = {
       '--tile-fill': own.useGlobalFill === false ? String((percent(own.widgetFill) ?? 100) / 100) : 'var(--global-tile-fill, 1)',
@@ -182,5 +207,5 @@
       faces.push({ weight: (weight === 100 ? 1 : weight - 50) + ' ' + (weight === 1000 ? 1000 : weight + 49), wght: map(weight) });
     return faces;
   }
-  globalThis.PhoneBoxAppearance = Object.freeze({ presets, fonts, resolve, widget, page, customFontWeights, customFontFaces });
+  globalThis.PhoneBoxAppearance = Object.freeze({ presets, fonts, resolve, widget, page, customFontWeights, customFontFaces, oldPhoneDisplay, applyOldPhonePreset });
 })();
