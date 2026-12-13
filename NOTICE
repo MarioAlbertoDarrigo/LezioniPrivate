@@ -1,0 +1,43 @@
+PhoneBox
+========
+
+Copyright (c) Ersin KOÇ (https://github.com/ersinkoc/phonebox)
+Copyright (c) 2026 Ersin KOÇ
+Copyright (c) 2026 Mario Alberto D'Arrigo
+
+Questo progetto è un fork e lavoro derivato di PhoneBox (https://github.com/ersinkoc/phonebox, v0.11.2),
+originariamente sviluppato da Ersin KOÇ e rilasciato sotto licenza MIT.
+
+Il testo integrale della licenza MIT originale ("Copyright (c) 2026 Ersin KOÇ") è conservato
+senza modifiche nel file `LICENSE` nella radice di questo repository.
+
+--------------------------------------------------------------------------------
+Modalità di inclusione nelle build distribuite (APK Android e Installer Desktop)
+--------------------------------------------------------------------------------
+
+In conformità ai termini della licenza MIT ("The above copyright notice and this permission
+notice shall be included in all copies or substantial portions of the Software"):
+
+1. Build e Installer dell'Agent Desktop (macOS, Windows, Linux):
+   - I file `LICENSE`, `NOTICE` e `agent/PhoneBox.Agent/THIRD-PARTY-NOTICES.txt` accompagnano
+     le distribuzioni dell'agent desktop:
+     * Su macOS (`PhoneBox.app` e immagine disco `.dmg` generata da `tools/make-macos-dmg.sh`):
+       inclusi nella cartella `PhoneBox.app/Contents/Resources/` accanto alle informative sul
+       software di terze parti.
+     * Su Linux e Windows (archivi `.tar.gz` / `.zip` e installer Windows generato tramite
+       `tools/make-windows-installer.ps1` / `packaging/windows/PhoneBox.iss`): copiati nella
+       directory di installazione dell'applicazione accanto a `PhoneBoxAgent` / `PhoneBoxAgent.exe`.
+   - Nella pagina web locale delle Impostazioni dell'agent desktop (`http://127.0.0.1:8765`)
+     è prevista una sezione "Informazioni e Licenze" che espone direttamente il contenuto di
+     `LICENSE`, `NOTICE` e `THIRD-PARTY-NOTICES.txt`.
+
+2. Applicazione Android (APK sideload per Android 5.0+ API 21 ed Emulatore Android):
+   - I file `LICENSE` e `NOTICE` vengono inclusi negli asset del pacchetto APK
+     (`android/app/src/main/assets/`) durante il processo di build Gradle.
+   - All'interno dell'app Android (sia nella schermata nativa di connessione/impostazioni sia
+     nel pannello WebView) è prevista nell'MVP una schermata dedicata **"Licenze open source"**
+     che mostra:
+     * L'avviso di copyright originale (`Copyright (c) Ersin KOÇ` / `Copyright (c) 2026 Ersin KOÇ`).
+     * L'avviso di copyright per i contributi e le personalizzazioni del fork
+       (`Copyright (c) 2026 Mario Alberto D'Arrigo`).
+     * Il testo integrale della licenza MIT e le licenze dei componenti open source utilizzati.

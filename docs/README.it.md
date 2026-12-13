@@ -30,78 +30,38 @@
   <a href="README.zh-Hant.md">中文（繁體）</a>
 </p>
 
-<p align="center"><b>Trasforma un vecchio smartphone Android in un pannello da scrivania per il tuo computer.</b><br>
-Statistiche del PC, sessioni di coding IA, musica e controlli touch via USB o Wi-Fi.<br>
-Windows, Linux e macOS. Nessun root, nessun account PhoneBox e nessun servizio cloud.</p>
+<p align="center"><b>Trasforma un vecchio smartphone Android 5.0+ (o un Emulatore Android) in un pannello da scrivania per il tuo Mac.</b><br>
+Statistiche di sistema in tempo reale, azioni rapide, musica, Pomodoro e gestione processi via USB (<code>adb reverse</code>) o Wi-Fi locale.<br>
+Funzionamento offline-first; accesso a internet ammesso solo per funzioni opzionali disattivabili con interruttore.</p>
 
 <p align="center">
-  <a href="https://ersinkoc.github.io/phonebox/"><b>Prova la demo live</b></a> ·
-  <a href="https://github.com/ersinkoc/phonebox/releases/latest"><b>Scarica</b></a> ·
-  <a href="#avvio-rapido"><b>Avvio rapido</b></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/ersinkoc/phonebox/actions/workflows/build.yml"><img src="https://github.com/ersinkoc/phonebox/actions/workflows/build.yml/badge.svg" alt="Stato build"></a>
-  <a href="https://github.com/ersinkoc/phonebox/releases/latest"><img src="https://img.shields.io/github/v/release/ersinkoc/phonebox?label=release" alt="Ultima versione"></a>
-  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-.NET%2010-512bd4" alt="Windows, Linux, macOS; .NET 10">
-  <img src="https://img.shields.io/badge/Android-5%2B-3ddc84" alt="Android 5+">
-  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Licenza MIT"></a>
+  <a href="../ROADMAP.md"><b>Roadmap</b></a> ·
+  <a href="ANALISI_FORK.md"><b>Analisi del Fork</b></a> ·
+  <a href="UPSTREAM_SYNC.md"><b>Sincronizzazione Upstream</b></a> ·
+  <a href="../NOTICE"><b>Notice</b></a> ·
+  <a href="../LICENSE"><b>Licenza MIT</b></a>
 </p>
 
 <p align="center"><img src="hero-0.6.png" width="900" alt="PhoneBox su tre telefoni"><br>
 <sub>Layout di esempio con dati dimostrativi.</sub></p>
 
-PhoneBox abbina un'**app Android** a schermo intero a un piccolo **agente desktop**. Progetta il tuo pannello nell'editor visivo browser: **140+ widget**, **31 modelli**, più pagine e anteprima live.
-
-## Cosa puoi fare
-
-| Utilizzo | Cosa appare sul telefono |
-|---|---|
-| **Monitoraggio PC** | CPU, GPU, RAM, dischi, rete e ping; grafici, dettagli GPU e gestione processi |
-| **Coding IA** | Quote Claude, Codex e Antigravity; sessioni locali Claude Code e Codex; review GitHub e stato CI |
-| **Controlli touch** | Scorciatoie app e URL, macro; audio, microfono, media, OBS e sistema tramite [Control Deck](CONTROL-DECK.md) |
-| **Uso quotidiano** | In riproduzione, radio internet, orologi, meteo, calendari, note, liste, pomodoro e timer |
-| **Automazione** | Webhook, notifiche, Home Assistant e regole reattive |
-
-## Avvio rapido
-
-### 1. Installa l'agente desktop
-
-**Windows 10/11 x64** (PowerShell):
-
-```powershell
-irm https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.ps1 | iex
-```
-
-**Linux o macOS**:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.sh | bash
-```
-
-Le impostazioni si aprono su <http://127.0.0.1:8765>. Vedi la [guida all'installazione](SETUP.md).
-
-### 2. Collega il telefono
-
-| USB | Solo Wi-Fi |
-|---|---|
-| Abilita **Opzioni sviluppatore → Debug USB** e collega il cavo. | Installa l'APK dall'[ultima versione](https://github.com/ersinkoc/phonebox/releases/latest), attiva **Wi-Fi & Tailscale** e scansiona il codice QR. |
-
-### 3. Personalizza
-
-Apri <http://127.0.0.1:8765>, scegli un modello in **Pagine**, disponi i widget sulla griglia 12×6 e clicca su **Salva**.
+Consulta il [`README.md`](../README.md) principale (in italiano) per le istruzioni complete su:
+- Configurazione del remote `upstream` e sincronizzazione con `ersinkoc/phonebox` (`v0.11.2`).
+- Compilazione ed esecuzione dell'agent desktop (`.NET 10`) su **macOS** (`osx-arm64` e `osx-x64`).
+- Compilazione dell'APK Android (`Kotlin + WebView`, `minSdk = 21`) e avvio dell'**Emulatore Android** su macOS.
+- Collegamento tramite **USB (`adb reverse`)** e **Wi-Fi locale** (incluso `10.0.2.2` / IP LAN per l'emulatore).
 
 ## Documentazione
 
 | Guida | Contenuto |
 |---|---|
-| [Installazione e connessioni](SETUP.md) | Opzioni, USB, Wi-Fi, Tailscale, aggiornamenti e risoluzione problemi |
-| [Guida utente](GUIDE.md) | Modelli, widget, integrazioni IA, editor, webhook e regole |
-| [Aspetto](APPEARANCE.md) | Font, superfici, preimpostazioni e anteprima |
-| [Control Deck](CONTROL-DECK.md) | Audio, media, OBS, scorciatoie e attività |
+| [Roadmap del Fork](../ROADMAP.md) | Obiettivi MVP e Backlog (Cursor Cloud Agents API, Grok Bot, macro, call, notifiche) |
+| [Analisi Tecnica del Fork](ANALISI_FORK.md) | Confronto MVP vs upstream `v0.11.2` e audit riga per riga delle letture di credenziali/file locali |
+| [Sincronizzazione Upstream](UPSTREAM_SYNC.md) | Configurazione remote `upstream` e flusso di aggiornamento Git |
+| [Installazione e connessioni](SETUP.md) | Opzioni, USB, Wi-Fi, aggiornamenti e risoluzione problemi |
 | [Sviluppo](DEVELOPMENT.md) | Architettura, demo locale, build e test |
 | [Privacy](../PRIVACY.md) | Connessioni in uscita e sicurezza |
 
 ## Licenza
 
-[MIT](../LICENSE)
+[MIT](../LICENSE) · [NOTICE](../NOTICE)
