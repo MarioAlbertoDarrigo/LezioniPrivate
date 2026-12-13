@@ -446,7 +446,7 @@ test('two displays select their own layout and rotating preserves the selected p
       const response = await fetch('/agent/api/run/rotation-probe', { method: 'POST' });
       return response.status;
     });
-    expect(status).toBe(500); // the demo rejects an unknown shortcut
+    expect(status).toBe(403); // the demo rejects an unknown shortcut
     expect(await panel.evaluate(() => window.shortcutRequests)).toBe(1);
   }
 });
