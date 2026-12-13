@@ -24,12 +24,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         '.json': 'application/json',
     }
 
+    def end_headers(self):
+        # Allow the browser to reuse static module/stylesheet assets within a page load without re-fetching.
+        self.send_header('Cache-Control', 'public, max-age=60')
+        super().end_headers()
+
+    def log_message(self, format, *args):
+        # Suppress per-request stderr logging (~140,000 lines across 2,011 tests) so CI pipes never stall.
+        pass
+
 
 class Server(http.server.ThreadingHTTPServer):
     # socketserver's default listen backlog is 5. The panel loads dozens of modules at once and the suite runs several
     # workers; Windows refuses connections once the backlog is full (Linux queues them), which shows up as
     # net::ERR_CONNECTION_REFUSED and page loads that half-fail.
     request_queue_size = 128
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        _, exc, _ = sys.exc_info()
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
 
 
 directory, port = sys.argv[1], int(sys.argv[2])

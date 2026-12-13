@@ -30,6 +30,8 @@
   <b>中文（繁體）</b>
 </p>
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non ancora aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso e gli interventi di personalizzazione saranno applicati nelle PR dedicate; consulta [`README.md`](../README.md), [`ROADMAP.md`](../ROADMAP.md), [`docs/ANALISI_FORK.md`](ANALISI_FORK.md) e [`docs/SICUREZZA.md`](SICUREZZA.md)).
+
 <p align="center"><b>把用不到的 Android 手機變成電腦的桌上控制面板。</b><br>
 透過 USB 或 Wi-Fi 檢視電腦資訊、AI 程式開發工作階段和音樂，並使用觸控操作。</p>
 

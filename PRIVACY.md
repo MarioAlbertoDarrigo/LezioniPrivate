@@ -1,6 +1,6 @@
 # Privacy policy
 
-> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non ancora aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso e tutte le chiamate esterne non richieste vengono disattivate; consulta [`ROADMAP.md`](ROADMAP.md) e [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md)).
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non ancora aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso e tutte le chiamate esterne non richieste saranno disattivate nelle PR dedicate; consulta [`ROADMAP.md`](ROADMAP.md), [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md) e [`docs/SICUREZZA.md`](docs/SICUREZZA.md)).
 
 PhoneBox has no accounts, no servers of its own, no telemetry, no analytics and no crash reporting. The project never
 receives any data from you. This page lists every place the agent (on your computer) and the Android app (on your

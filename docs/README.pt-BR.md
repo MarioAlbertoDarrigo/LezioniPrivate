@@ -30,6 +30,8 @@
   <a href="README.zh-Hant.md">中文（繁體）</a>
 </p>
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non ancora aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso e gli interventi di personalizzazione saranno applicati nelle PR dedicate; consulta [`README.md`](../README.md), [`ROADMAP.md`](../ROADMAP.md), [`docs/ANALISI_FORK.md`](ANALISI_FORK.md) e [`docs/SICUREZZA.md`](SICUREZZA.md)).
+
 <p align="center"><b>Transforme um celular Android antigo em um painel de mesa para o seu computador.</b><br>
 Estatísticas do PC, sessões de programação com IA, música e controles por toque via USB ou Wi-Fi.</p>
 

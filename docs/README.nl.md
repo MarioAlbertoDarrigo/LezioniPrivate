@@ -30,6 +30,8 @@
   <a href="README.zh-Hant.md">中文（繁體）</a>
 </p>
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non ancora aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso e gli interventi di personalizzazione saranno applicati nelle PR dedicate; consulta [`README.md`](../README.md), [`ROADMAP.md`](../ROADMAP.md), [`docs/ANALISI_FORK.md`](ANALISI_FORK.md) e [`docs/SICUREZZA.md`](SICUREZZA.md)).
+
 <p align="center"><b>Verander een oude Android-telefoon in een bureaupaneel voor je computer.</b><br>
 Pc-statistieken, AI-codeersessies, muziek en aanraakbediening via USB of Wi-Fi.<br>
 Windows, Linux en macOS. Geen root, geen PhoneBox-account en geen clouddienst nodig.</p>

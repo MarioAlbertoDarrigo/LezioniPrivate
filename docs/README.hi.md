@@ -30,6 +30,8 @@
   <a href="README.zh-Hant.md">中文（繁體）</a>
 </p>
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non ancora aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso e gli interventi di personalizzazione saranno applicati nelle PR dedicate; consulta [`README.md`](../README.md), [`ROADMAP.md`](../ROADMAP.md), [`docs/ANALISI_FORK.md`](ANALISI_FORK.md) e [`docs/SICUREZZA.md`](SICUREZZA.md)).
+
 <p align="center"><b>पुराने Android फ़ोन को अपने कंप्यूटर के लिए डेस्क पैनल बनाएँ।</b><br>
 USB या Wi-Fi से जुड़कर PC की स्थिति, AI कोडिंग सेशन और संगीत देखें, और टच से नियंत्रण करें।</p>
 

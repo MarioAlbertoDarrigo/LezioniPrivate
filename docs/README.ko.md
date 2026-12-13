@@ -30,6 +30,8 @@
   <a href="README.zh-Hant.md">中文（繁體）</a>
 </p>
 
+> **Avviso del Fork**: questo è un documento storico originale del repository upstream [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) non ancora aggiornato alle decisioni del nostro fork (nel quale Claude Code è escluso e gli interventi di personalizzazione saranno applicati nelle PR dedicate; consulta [`README.md`](../README.md), [`ROADMAP.md`](../ROADMAP.md), [`docs/ANALISI_FORK.md`](ANALISI_FORK.md) e [`docs/SICUREZZA.md`](SICUREZZA.md)).
+
 <p align="center"><b>쓰지 않는 Android 휴대전화를 컴퓨터용 데스크 패널로 바꿔 보세요.</b><br>
 USB 또는 Wi-Fi로 연결해 PC 상태, AI 코딩 세션, 음악을 확인하고 터치로 제어할 수 있습니다.</p>
 

@@ -26,7 +26,7 @@ notice shall be included in all copies or substantial portions of the Software")
      includono nelle build desktop il solo file `agent/PhoneBox.Agent/THIRD-PARTY-NOTICES.txt`, mentre
      l'APK Android non include ancora `LICENSE` o `NOTICE` né una schermata Licenze.
 
-2. Impegno per le build distribuite del fork (implementato nella PR dedicata a licenze/assistenti):
+2. Impegno per le build distribuite del fork (sarà implementato nella PR dedicata a licenze/assistenti):
    - **Build e Installer dell'Agent Desktop (macOS `.app`/`.dmg`, archivi `.tar.gz`/`.zip`, installer Windows `.exe`)**:
      verrà configurata l'inclusione automatica di `LICENSE` e `NOTICE` accanto a `THIRD-PARTY-NOTICES.txt`
      nella cartella `PhoneBox.app/Contents/Resources/` su macOS e nella directory di installazione

@@ -55,12 +55,12 @@ Le seguenti funzionalità costituiscono il perimetro dell'MVP e verranno rifinit
   6. **Chat** (**app Grok Bot**)
   7. **Screenshot** (acquisizione screenshot su macOS)
   8. **Blocco schermo** (blocco immediato della sessione macOS)
-  9. **Sospendi il Mac** (*Sleep* — **protetto da conferma sul telefono**)
-  10. **Riavvia il Mac** (*Restart* — **protetto da conferma sul telefono**)
-  11. **Spegni il Mac** (*Shut Down* — **protetto da conferma sul telefono**)
+  9. **Sospendi il Mac** (*Sleep* — **protetto da conferma sul telefono verificata lato server tramite challenge monouso**)
+  10. **Riavvia il Mac** (*Restart* — **protetto da conferma sul telefono verificata lato server tramite challenge monouso**)
+  11. **Spegni il Mac** (*Shut Down* — **protetto da conferma sul telefono verificata lato server tramite challenge monouso**)
 - **Comandi da terminale personalizzati**:
   - Possibilità di aggiungere azioni rapide che eseguono comandi da terminale personalizzati.
-  - **Vincolo di sicurezza**: i comandi sono **definiti e salvati esclusivamente sul Mac** nelle impostazioni dell'agent desktop (il telefono invia solo l'ID dell'azione, mai stringhe di comando) e sono **sempre protetti da un dialogo di conferma esplicita sul telefono** prima dell'esecuzione.
+  - **Vincolo di sicurezza**: i comandi sono **definiti e salvati esclusivamente sul Mac** nelle impostazioni dell'agent desktop (il telefono invia solo l'ID dell'azione, mai stringhe di comando) e sono **sempre protetti da un dialogo di conferma esplicita sul telefono verificata lato server tramite challenge monouso** (legata a ID azione e dispositivo, con TTL breve e consumata al primo uso) prima dell'esecuzione.
 
 ### 4. Controlli Media (Now Playing e Volume)
 - **Card Now Playing**: titolo del brano, artista, album, avanzamento e **copertina (cover art)** letti localmente da macOS (`MediaRemote` / `nowplaying`), senza inviare richieste a server esterni non autorizzati.
@@ -71,7 +71,7 @@ Le seguenti funzionalità costituiscono il perimetro dell'MVP e verranno rifinit
 
 ### 6. Process Manager con Conferma di Terminazione
 - **Monitoraggio processi su macOS**: indicatore della **CPU totale**, elenco dei processi più impattanti ordinati per uso CPU o memoria RAM.
-- **Terminazione sicura**: pulsante **Termina** per chiudere un processo selezionato, **obbligatoriamente protetto da conferma sul telefono** prima dell'invio del comando all'agent desktop.
+- **Terminazione sicura**: pulsante **Termina** per chiudere un processo selezionato, **obbligatoriamente protetto da conferma sul telefono verificata lato server tramite challenge monouso** (legata a ID azione/PID e dispositivo, con TTL breve e consumata al primo uso) prima dell'esecuzione della terminazione sull'agent desktop.
 
 ### 7. Meteo Opzionale con Interruttore Esplicito e Proxy via Agent Desktop
 - **Funzionalità opzionale con accesso a internet controllato**: il widget Meteo (e la riga meteo sull'orologio / AOD) deve essere governato da un **interruttore esplicito nelle impostazioni dell'agent desktop** (possibilità di spegnerlo completamente in qualsiasi momento).
