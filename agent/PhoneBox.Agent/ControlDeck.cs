@@ -314,7 +314,7 @@ public sealed partial class ControlDeck : BackgroundService
 
     public string TaskOutput(string id) => _tasks.Output(id);
 
-    public async Task<DeckResult> Act(string kind, string? id, string? op, int? value, bool? muted, string? lease, CancellationToken ct)
+    public async Task<DeckResult> Act(string kind, string? id, string? op, int? value, bool? muted, string? lease, CancellationToken ct, string? device = null)
     {
         id ??= ""; op ??= "";
         if (id.Length > 2048 || op.Length > 64 || lease?.Length > 64) return new(false, "Invalid control request");
@@ -421,7 +421,7 @@ public sealed partial class ControlDeck : BackgroundService
                     if (string.IsNullOrEmpty(id)) { StopAllRadios(clearLast: true); _native.StopSound(null); }
                     else { StopRadio(id, clearLast: true); }
                     ok = true; break;
-                case "action": return await Action(id, op, value, ct);
+                case "action": return await Action(id, op, value, ct, lease, device);
                 case "brightness":
                     // one set at a time, so the level shown is the one the monitor got last when a drag sends sets at once
                     lock (_brightnessGate)
@@ -671,11 +671,11 @@ public sealed partial class ControlDeck : BackgroundService
         Invalidate();
     }
 
-    private async Task<DeckResult> Action(string id, string op, int? value, CancellationToken ct)
+    private async Task<DeckResult> Action(string id, string op, int? value, CancellationToken ct, string? lease = null, string? device = null)
     {
         var c = _config.Get();
         if (id.StartsWith("shortcut:", StringComparison.Ordinal))
-            return await ShortcutAction(c, id[9..], op, ct);
+            return await ShortcutAction(c, id[9..], op, ct, lease, device);
         var action = c.Controls.Actions.FirstOrDefault(a => a.Id == id);
         if (action is null) return new(false, "Choose a configured control in desktop settings");
         if (!action.Enabled && !(op == "stop" && action.Kind is "task" or "server" or "sound" or "radio"))
@@ -684,7 +684,7 @@ public sealed partial class ControlDeck : BackgroundService
         {
             case "task": case "server": return _tasks.Start(action, op == "stop");
             case "shortcut": case "macro": case "snippet": case "meeting": case "discord": case "project": case "app": case "focus":
-                return await ShortcutAction(c, action.Target, op, ct);
+                return await ShortcutAction(c, action.Target, op, ct, lease, device);
             case "keys": KeySender.SendKeys(action.Target); return new(true);
             case "text": KeySender.TypeText(action.Target); return new(true);
             case "sound":
@@ -750,17 +750,35 @@ public sealed partial class ControlDeck : BackgroundService
         catch { return false; }
     }
     private static DeckItem DescribeShortcut(Shortcut s) => new(s.Id, s.Label, s.Cmd switch
-    { "builtin:keys" => "keys", "builtin:text" => "text", "builtin:macro" => "macro", _ when s.Cmd.StartsWith("builtin:", StringComparison.Ordinal) => "shortcut", _ => "app" }, ShortcutRunning(s) ? "Running" : null);
-    private async Task<DeckResult> ShortcutAction(AgentConfig config, string id, string op, CancellationToken ct)
+    { "builtin:keys" => "keys", "builtin:text" => "text", "builtin:macro" => "macro", _ when s.Cmd.StartsWith("builtin:", StringComparison.Ordinal) => "shortcut", _ => "app" }, ShortcutRunning(s) ? "Running" : null, Confirm: Shortcuts.RequiresConfirmation(s));
+    private async Task<DeckResult> ShortcutAction(AgentConfig config, string id, string op, CancellationToken ct, string? lease = null, string? device = null)
     {
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(config.SecurityLogPath));
         var shortcut = config.Shortcuts.FirstOrDefault(s => s.Id == id);
-        if (shortcut is null) return new(false, "Configured shortcut is missing");
+        if (shortcut is null)
+        {
+            secLog.Record(id, SecurityRejectionLog.UnknownAction, device: device, cfg: config, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Configured shortcut is missing");
+        }
+        if (Shortcuts.RequiresConfirmation(config, shortcut))
+        {
+            var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+            var leaseTarget = $"shortcut:{shortcut.Id}";
+            if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
+                return new(true, Lease: confirmations.Arm(leaseTarget, device));
+            if (!confirmations.Consume(lease, leaseTarget, device))
+            {
+                var evtType = Shortcuts.IsTerminalCommand(shortcut) ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected;
+                secLog.Record(shortcut.Id, SecurityRejectionLog.MissingConfirmation, device: device, cfg: config, eventType: evtType);
+                return new(false, Shortcuts.ConfirmationRequiredMessage);
+            }
+        }
         if (op == "focus" && ShortcutRunning(shortcut))
         {
             var focused = await _native.PlatformAction("focus", shortcut.Cmd, null, 0, ct);
             return new(focused, focused ? null : "Windows could not focus the running application");
         }
-        var error = Shortcuts.Run(config, id, _log, _push, _master);
+        var error = Shortcuts.Run(config, id, _log, _push, _master, confirmed: true);
         return new(error is null, error is null ? null : "Configured shortcut failed");
     }
 

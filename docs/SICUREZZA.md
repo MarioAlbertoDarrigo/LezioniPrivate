@@ -1,15 +1,15 @@
 # Specifica di Sicurezza, Audit Log e Politica di Rete del Fork (`docs/SICUREZZA.md`)
 
-> **Avvertenza importante sullo stato di questo documento (PR #1 — Importazione Upstream)**:
-> In questo commit di importazione del codice upstream (`ersinkoc/phonebox` al commit `46f72ad2`), il presente documento costituisce la **specifica tecnica di sicurezza di riferimento del nostro fork** e **non è ancora implementata nel codice sorgente di questo commit**. L'implementazione effettiva del registro `security-rejections.jsonl`, delle challenge di conferma monouso lato server, del proxy/toggle meteo e della disattivazione delle connessioni e letture upstream avverrà nelle Pull Request dedicate successive.
+> **Stato di implementazione di questo documento (`PR #3 — PHO-3`)**:
+> In questa Pull Request sono **pienamente implementati nel codice sorgente** il registro `security-rejections.jsonl` (Sezione 1), il meccanismo di conferma server-side tramite challenge/lease monouso e il blocco dei trigger automatici (Sezione 2), oltre alle 11 azioni rapide predefinite per macOS. La politica di rete sul meteo e la disattivazione delle connessioni e letture upstream (Sezioni 3 e 4) sono documentate come riferimento architetturale del fork in continuità con [`docs/ANALISI_FORK.md`](ANALISI_FORK.md).
 
-Questo documento definisce i requisiti tassativi di sicurezza, il formato del registro degli eventi di rifiuto (`security-rejections.jsonl`) e la lista dichiarata dei domini, degli endpoint, dei dati inviati e dei relativi interruttori (toggle) che saranno applicati nel fork di **PhoneBox** (con riferimento primario a **macOS Apple Silicon `osx-arm64`**).
+Questo documento definisce i requisiti tassativi di sicurezza, il meccanismo di conferma tramite challenge monouso emessa dal server, il formato del registro degli eventi di rifiuto (`security-rejections.jsonl`) e la lista dichiarata dei domini, degli endpoint, dei dati inviati e dei relativi interruttori (toggle) per il fork di **PhoneBox** (con riferimento primario a **macOS Apple Silicon `osx-arm64`**).
 
 ---
 
-## 1. Registro di Sicurezza (`security-rejections.jsonl` — Specifica Target)
+## 1. Registro di Sicurezza (`security-rejections.jsonl` — Implementato in `PHO-3`)
 
-Ogni tentativo non autorizzato o privo di conferma esplicita (es. esecuzione di azioni rapide sensibili come *Sospendi*, *Riavvia*, *Spegni il Mac*, esecuzione di comandi da terminale personalizzati senza conferma/challenge valida, invocazione di azioni inesistenti o richiesta di terminazione processo senza conferma/challenge valida) sarà rifiutato dall'agent desktop e registrato in un file strutturato in formato **JSON Lines (`.jsonl`)**.
+Ogni tentativo non autorizzato o privo di conferma esplicita (es. esecuzione di azioni rapide sensibili come *Sospendi*, *Riavvia*, *Spegni il Mac*, esecuzione di comandi da terminale/script senza challenge valida, avvio di task del Control Deck senza challenge valida, invocazione di azioni inesistenti, tentativi di terminazione processo senza challenge o su processi protetti, valori malformati, trigger automatici non autorizzati o richieste prive di token valido) viene rifiutato dall'agent desktop e registrato in un file strutturato in formato **JSON Lines (`.jsonl`)**.
 
 ### 1.1 Percorso del File di Log
 - **macOS (Piattaforma di riferimento)**:
@@ -19,24 +19,26 @@ Ogni tentativo non autorizzato o privo di conferma esplicita (es. esecuzione di 
 - **Fallback multipiattaforma**:
   - **Linux**: `~/.local/share/PhoneBox/logs/security-rejections.jsonl` (o `$XDG_DATA_HOME/PhoneBox/logs/security-rejections.jsonl`)
   - **Windows**: `%LOCALAPPDATA%\PhoneBox\logs\security-rejections.jsonl`
-- **Permessi del file**: su macOS e Linux la cartella `logs/` e il file `security-rejections.jsonl` saranno creati con permessi ristretti al solo utente proprietario (`0600` per i file, `0700` per la directory).
+- **Override per test o configurazione**: configurabile tramite `"securityLogPath"` in `config.json` o la variabile d'ambiente `PHONEBOX_SECURITY_LOG_PATH`.
+- **Permessi del file**: su macOS e Linux la cartella `logs/` e il file `security-rejections.jsonl` (inclusi i file ruotati `.1`, `.2`, `.3`) vengono creati con permessi ristretti al solo utente proprietario (`0600` per i file, `0700` per la directory `logs/`).
 
 ### 1.2 Schema Obbligatorio di Ogni Riga JSON (`.jsonl`)
-Ogni evento registrato occuperà esattamente **una singola riga** valida JSON terminata da `\n` e conterrà obbligatoriamente i seguenti 5 campi:
+Ogni evento registrato occupa esattamente **una singola riga** valida JSON terminata da `\n` e contiene obbligatoriamente i seguenti 5 campi (oltre agli alias di compatibilità `targetId` e `clientIp`):
 
 | Campo | Tipo | Obbligatorio | Descrizione ed Esempi |
 |---|---|---|---|
 | `timestamp` | `string` | Sì | Data e ora dell'evento in formato **ISO-8601 UTC** (es. `"2026-12-13T20:31:00.000Z"`). |
-| `eventType` | `string` | Sì | Categoria dell'evento di sicurezza rifiutato (es. `"quick_action_rejected"`, `"custom_command_rejected"`, `"process_kill_rejected"`, `"unauthorized_request"`). |
-| `actionId` | `string` | Sì | Identificativo dell'azione rapida, del comando personalizzato o del `PID` del processo bersaglio (es. `"mac_shutdown"`, `"custom_deploy"`, `"pid:9310"`). |
-| `reason` | `string` | Sì | Codice normalizzato che motiva il rifiuto (es. `"missing_confirmation"`, `"invalid_or_expired_challenge"`, `"unknown_action"`, `"unauthorized_custom_command"`, `"protected_process"`). |
-| `device` | `string` | Sì | Identificativo del dispositivo chiamante e/o indirizzo IP di provenienza (es. `"usb:emulator-5554@127.0.0.1"`, `"lan:phone-01@192.168.1.25"`). |
+| `eventType` | `string` | Sì | Categoria dell'evento di sicurezza rifiutato (`"quick_action_rejected"`, `"custom_command_rejected"`, `"process_kill_rejected"`, `"unauthorized_request"`). |
+| `actionId` | `string` | Sì | Identificativo dell'azione rapida, del comando/task, della rotta o del `PID` del processo bersaglio (es. `"shutdown"`, `"clean-cache"`, `"pid:9310"`, `"/api/state"`). |
+| `reason` | `string` | Sì | Codice normalizzato che motiva il rifiuto (`"missing_confirmation"`, `"invalid_or_expired_confirmation"`, `"unknown_action"`, `"unauthorized_custom_command"`, `"protected_process"`, `"kill_disabled"`, `"invalid_value"`, `"invalid_action_id"`, `"automated_trigger_blocked"`, `"missing_or_invalid_token"`). |
+| `device` | `string` | Sì | Identificativo del dispositivo chiamante e/o indirizzo IP di provenienza (es. `"emulator-5554"`, `"10.0.2.2"`, `"192.168.1.25"`). |
 
 #### Esempio di righe in `security-rejections.jsonl`:
 ```json
-{"timestamp":"2026-12-13T20:31:00.120Z","eventType":"quick_action_rejected","actionId":"mac_shutdown","reason":"missing_confirmation","device":"usb:emulator-5554@127.0.0.1"}
-{"timestamp":"2026-12-13T20:31:05.450Z","eventType":"custom_command_rejected","actionId":"cmd_cleanup","reason":"missing_confirmation","device":"lan:pixel-5@192.168.1.42"}
-{"timestamp":"2026-12-13T20:31:12.890Z","eventType":"process_kill_rejected","actionId":"pid:14820","reason":"missing_confirmation","device":"usb:emulator-5554@127.0.0.1"}
+{"timestamp":"2026-12-13T20:31:00.120Z","eventType":"quick_action_rejected","actionId":"shutdown","reason":"missing_confirmation","device":"emulator-5554","targetId":"shutdown","clientIp":"10.0.2.2"}
+{"timestamp":"2026-12-13T20:31:05.450Z","eventType":"custom_command_rejected","actionId":"cmd_cleanup","reason":"invalid_or_expired_confirmation","device":"pixel-5","targetId":"cmd_cleanup","clientIp":"192.168.1.42"}
+{"timestamp":"2026-12-13T20:31:12.890Z","eventType":"process_kill_rejected","actionId":"pid:1","reason":"protected_process","device":"emulator-5554","targetId":"pid:1","clientIp":"10.0.2.2"}
+{"timestamp":"2026-12-13T20:31:18.005Z","eventType":"unauthorized_request","actionId":"/api/run/terminal","reason":"missing_or_invalid_token","device":"192.168.1.99","targetId":"/api/run/terminal","clientIp":"192.168.1.99"}
 ```
 
 ### 1.3 Rotazione Automatica per Dimensione
@@ -48,19 +50,51 @@ Per evitare la crescita indefinita del file su disco:
   - `security-rejections.jsonl.3` (più vecchio, sovrascritto alla rotazione successiva)
 
 ### 1.4 Divieto Tassativo di Segreti nel Log
-- Nel file `security-rejections.jsonl` (così come in `agent.log`) sarà **tassativamente vietato** scrivere:
+- Nel file `security-rejections.jsonl` (così come in `agent.log`) è **tassativamente vietato** scrivere:
   - Token di sessione o chiavi di pairing (`lan.token`, chiavi USB, codici di pairing).
   - Contenuto dell'header HTTP `Authorization`, cookie (`__Host-phonebox-browser`) o token webhook.
   - Chiavi API dal Keychain macOS (es. chiave Cloud Agents API di Cursor) o qualsiasi altra credenziale.
 
-### 1.5 Protezione da Log/JSON Injection ed Escaping dei Payload Malevoli
-- **Serializzazione strutturata**: ogni riga sarà generata esclusivamente tramite `System.Text.Json.JsonSerializer` su un record tipizzato, mai tramite concatenazione manuale di stringhe.
-- **Escaping rigoroso**: qualsiasi carattere di ritorno a capo (`\n`, `\r`), tabulazione (`\t`), virgoletta (`"`), backslash (`\`), carattere di controllo Unicode (`U+0000`–`U+001F`, `U+007F`–`U+009F`) o separatore di riga (`U+2028`, `U+2029`) presente in `actionId` o `device` sarà neutralizzato/sottoposto a escaping JSON standard (`\uXXXX` / `\n`), garantendo che **un payload malevolo non possa mai iniettare una seconda riga JSON falsa** né corrompere il formato `.jsonl`.
-- **Troncamento della lunghezza**: i campi di input non fidati (`actionId`, `device`) saranno troncati a una lunghezza massima sicura (es. **128 caratteri**) prima della serializzazione.
+### 1.5 Protezione da Log/JSON Injection, Escaping e Troncamento UTF-16 Safe
+- **Serializzazione strutturata**: ogni riga viene generata esclusivamente tramite `System.Text.Json.JsonSerializer` su un record tipizzato, mai tramite concatenazione manuale di stringhe.
+- **Escaping rigoroso**: qualsiasi carattere di ritorno a capo (`\n`, `\r`), tabulazione (`\t`), virgoletta (`"`), backslash (`\`), carattere di controllo Unicode (`U+0000`–`U+001F`, `U+007F`–`U+009F`) o separatore di riga (`U+2028`, `U+2029`) presente in `actionId` o `device` viene neutralizzato/sottoposto a escaping JSON standard, garantendo che **un payload malevolo non possa mai iniettare una seconda riga JSON falsa** né corrompere il formato `.jsonl`.
+- **Troncamento UTF-16 safe a 128 caratteri**: i campi di input non fidati (`actionId`, `device`) vengono troncati a una lunghezza massima di **128 `char`** avendo cura di non spezzare mai a metà una coppia surrogata UTF-16 (se il carattere in posizione 127 è un high surrogate `char.IsHighSurrogate`, il taglio avviene a 127 caratteri).
 
 ---
 
-## 2. Politica di Rete Target: Lista Dichiarata di Domini, Endpoint, Dati Inviati e Toggle
+## 2. Conferma Server-Side tramite Challenge Monouso e Blocco Trigger Automatici
+
+### 2.1 Azioni soggette a conferma obbligatoria (`RequiresConfirmation`)
+Richiedono **sempre conferma esplicita con challenge monouso emessa dal server**:
+1. **Azioni distruttive di sistema**: `sleep` (*Sospendi*, `builtin:sleep`), `restart` (*Riavvia*, `builtin:restart`), `shutdown` (*Spegni il Mac*, `builtin:shutdown`) — classificate nel log con `eventType: "quick_action_rejected"`.
+2. **Qualsiasi comando da terminale/shell o script/eseguibile esterno (anche senza argomenti)**: qualsiasi scorciatoia o task del Control Deck che non sia un'azione builtin non distruttiva sicura (o un launcher applicativo standard senza argomenti shell) — classificata nel log con `eventType: "custom_command_rejected"`.
+3. **Terminazione dei processi (`Termina` / `POST /api/procs/kill` e `POST /api/kill/{pid}`)**: sia per singolo PID (`?pid=<N>`) sia per nome (`?name=<nome>`) — classificata nel log con `eventType: "process_kill_rejected"`.
+
+### 2.2 Flusso Challenge/Lease Monouso (Non Aggirabile dal Client)
+- **Nessun flag statico lato client è accettato**: inviare `?confirmed=true`, `?confirm=true`, `X-PhoneBox-Confirmed: true` o `op=confirm` senza una challenge/lease monouso valida viene **sempre rifiutato con HTTP 403 Forbidden** (`reason: "missing_confirmation"` quando non viene presentato alcun `lease`, oppure `reason: "invalid_or_expired_confirmation"` quando viene presentato un `lease` scaduto, già consumato, emesso per un altro `actionId`/`pid` o per un altro `device`).
+- **Fase 1 — Armamento (`arm=true` / `op=arm`)**:
+  - Al primo tocco dell'utente sulla plancia del telefono, il client richiede al server una challenge/lease monouso (`POST /api/run/{id}?arm=true`, `POST /api/procs/kill?pid={pid}&arm=true`, oppure `POST /api/controls/command/action?id={id}&op=arm`).
+  - Se il bersaglio è un processo protetto (`pid <= 4`, processo dell'agent o processo di sistema protetto), il server **non emette alcun lease** e rifiuta subito con **HTTP 403 Forbidden** (`eventType: "process_kill_rejected"`, `reason: "protected_process"`).
+  - Altrimenti il server **non esegue l'azione** ed emette un token `lease` crittograficamente casuale (`ActionConfirmations`) con **TTL di 30 secondi**, vincolato all'identificativo esatto del bersaglio (`shortcut:<id>` incluso stato `hold`, `task:<id>`, `kill:pid:<pid>`, `kill:proc:<name>`) e al dispositivo chiamante (`X-PhoneBox-Device` / IP).
+- **Fase 2 — Conferma e Consumo Monouso (`lease=<token>`)**:
+  - Al secondo tocco dell'utente entro la finestra di armamento, il client invia `POST /api/run/{id}?lease=<token>` (o `POST /api/procs/kill?...&lease=<token>`, o `POST /api/controls/command/action?id={id}&op=confirm&lease=<token>`).
+  - Il server verifica e **consuma atomicamente** il `lease`: se manca (`missing_confirmation`) o se è invalido/scaduto/riutilizzato/di altro target o device (`invalid_or_expired_confirmation`), il server **rifiuta con HTTP 403 Forbidden** e registra il rifiuto in `security-rejections.jsonl`.
+
+### 2.3 Blocco delle Azioni Distruttive da Trigger Automatici e Comportamento dei Profili
+- I trigger automatici senza presenza umana (**Regole `RuleEngine`**, **`ChargeGuard`** e avvii automatici di task privi di lease) **non possono mai eseguire** azioni con `RequiresConfirmation` e vengono bloccati lato server registrando `reason: "automated_trigger_blocked"` in `security-rejections.jsonl`.
+- Quando l'utente attiva un **Profilo del Control Deck (`ControlDeck.Profile`)** che contiene tra le sue voci un'azione o scorciatoia con `RequiresConfirmation`, il profilo applica regolarmente tutte le impostazioni audio e le voci non distruttive senza fallire, saltando l'auto-esecuzione delle voci soggette a conferma (che richiederanno conferma `arm`/`lease` solo quando premute direttamente dall'utente).
+
+### 2.4 Azioni Rapide Predefinite su macOS: Blocco Schermo, Screenshot e Browser
+- **Blocco schermo (`builtin:lock` su macOS)**:
+  - Blocca immediatamente la sessione utente macOS invocando `SACLockScreenImmediate()` (`/System/Library/PrivateFrameworks/login.framework`), `/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession -suspend` o l'evento di sistema `Ctrl+Cmd+Q` (`osascript -e 'tell application "System Events" to keystroke "q" using {control down, command down}'`) seguito da `pmset displaysleepnow`, così che la sessione risulti realmente bloccata subito indipendentemente dal ritardo configurato nelle impostazioni del salvaschermo.
+- **Screenshot (`builtin:screenshot` su macOS)**:
+  - Cattura l'**intera schermata in modo non interattivo**, salvando il file `.png` con nome timestampato (`Screenshot YYYY-MM-DD at HH.mm.ss.png`) nella cartella screenshot predefinita di macOS (`defaults read com.apple.screencapture location`, con fallback a `~/Desktop` se non configurata o inesistente) e copiando contestualmente l'immagine negli appunti di sistema.
+- **Browser (`builtin:browser` su macOS)**:
+  - Apre il **browser predefinito di macOS** rilevando il bundle handler predefinito per `https` tramite LaunchServices (`open -b <bundleId>`) senza cablare Safari e senza contattare URL esterni.
+
+---
+
+## 3. Politica di Rete Target: Lista Dichiarata di Domini, Endpoint, Dati Inviati e Toggle
 
 Il principio cardine del fork è **Offline-First**:
 - **Tutto l'MVP dovrà funzionare offline sulla connessione locale (USB `adb reverse` o Wi-Fi LAN)**.
@@ -76,7 +110,7 @@ Il principio cardine del fork è **Offline-First**:
 
 ---
 
-## 3. Requisiti di Disattivazione del Traffico Esterno e delle Letture Locali Upstream (per le Prossime PR)
+## 4. Requisiti di Disattivazione del Traffico Esterno e delle Letture Locali Upstream (per le Prossime PR)
 
 Nel codice upstream importato in questa PR #1 sono presenti diverse chiamate di rete esterne e letture di file/credenziali locali (tutte mappate riga per riga nella **Parte 2** e nella **Parte 3** di [`docs/ANALISI_FORK.md`](ANALISI_FORK.md)).
 

@@ -964,9 +964,23 @@
     if (path === '/api/media' && method === 'GET') return json({ media: state(null).media });
     if (path.startsWith('/api/media/') && method === 'POST') return json({}, mediaAction(path.slice(11), q.has('ms') ? +q.get('ms') : null) ? 200 : 400);
     if (path === '/api/procs/kill' && method === 'POST') {
+      const arm = ['true', '1'].includes((q.get('arm') || '').toLowerCase()) || (q.get('op') || '').toLowerCase() === 'arm';
+      const targetId = q.has('pid') ? 'pid:' + q.get('pid') : 'proc:' + (q.get('name') || 'unknown');
       // KillResult; refused unless an enabled page has a processes widget that allows it (AgentConfig.AllowKill)
       const c = await config(), allowed = (c.pages || []).filter((p) => p.enabled !== false).some((p) => widgets({ pages: [p] }).some((w) => w.type === 'processes' && w.options?.allowKill !== false));
       if (!allowed) return json({ killed: 0, failed: 0, error: 'Terminating processes is disabled in the settings' }, 403);
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      if (arm) {
+        const lease = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(lease, { target: 'kill:' + targetId, at: Date.now() });
+        return json({ armed: true, lease, targetId, ttlMs: 30000 });
+      }
+      const lease = q.get('lease') || '';
+      const entry = demoLeases.get(lease);
+      demoLeases.delete(lease);
+      if (!entry || entry.target !== 'kill:' + targetId || Date.now() - entry.at > 30000) {
+        return json({ killed: 0, failed: 0, error: 'Confirmation on the phone is required before terminating a process' }, 403);
+      }
       const i = PROCS.findIndex((x) => x[0] === q.get('name'));
       if (q.has('pid')) { const g = PROCS.find((x) => procDetail(x[0]).instances.some((n) => n.pid === +q.get('pid'))); if (g && g[0] !== 'explorer' && g[2] > 1) { g[2]--; return json({ killed: 1, failed: 0, error: null }); } if (g && g[0] !== 'explorer') { PROCS.splice(PROCS.indexOf(g), 1); return json({ killed: 1, failed: 0, error: null }); } }
       else if (i >= 0 && PROCS[i][0] !== 'explorer') { const [g] = PROCS.splice(i, 1); return json({ killed: g[2], failed: 0, error: null }); }
@@ -978,6 +992,8 @@
       let sc = shortcuts.find((s) => s.id === id);
       // ?hold=: read once, like the agent's bool binding ("True" is true), for the value check and the long press
       const hold = (q.get('hold') || '').toLowerCase() === 'true';
+      const arm = ['true', '1'].includes((q.get('arm') || '').toLowerCase()) || (q.get('op') || '').toLowerCase() === 'arm';
+      const lease = q.get('lease') || '';
       // ?value=: only a key that starts a program or opens an address and has a range takes a number, inside it and on
       // a step from its lowest; never with a long press (the agent's own check, ShortcutValues; no rate limit here)
       if (sc && q.has('value')) {
@@ -985,8 +1001,25 @@
         if (refused) return json({ error: refused }, 400);
       }
       // ?hold=true runs the key's long-press shortcut instead (the agent resolves it; the phone sends only the held key's id)
-      if (sc && hold) sc = sc.longPress && sc.longPress !== sc.id ? shortcuts.find((s) => s.id === sc.longPress) : null;
-      if (!sc) return json({ title: 'An error occurred while processing your request.', status: 500, detail: 'unknown shortcut' }, 500);
+      if (sc && hold) {
+        sc = sc.longPress && sc.longPress !== sc.id ? shortcuts.find((s) => s.id === sc.longPress) : null;
+        if (!sc) return json({ error: `Shortcut '${id}' has no long press.`, reason: 'unknown_action' }, 400);
+      }
+      if (!sc) return json({ error: 'The requested shortcut is not defined on this computer.', reason: 'unknown_action' }, 403);
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      const leaseTarget = hold ? `shortcut:${id}:hold:${sc.id}` : `shortcut:${sc.id}`;
+      if (arm) {
+        const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(token, { target: leaseTarget, at: Date.now() });
+        return json({ armed: true, lease: token, targetId: sc.id, ttlMs: 30000 });
+      }
+      if (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')) {
+        const entry = demoLeases.get(lease);
+        demoLeases.delete(lease);
+        if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
+          return json({ error: 'Confirmation on the phone is required before running this shortcut.', reason: 'missing_confirmation', confirmRequired: true }, 403);
+        }
+      }
       if (sc.cmd === 'builtin:cycle') {
         const list = JSON.stringify(sc.cycle || []), n = (sc.cycle || []).length;
         if (cyclePos[sc.id]?.list !== list) cyclePos[sc.id] = { list, at: -1 }; // an edited list starts over

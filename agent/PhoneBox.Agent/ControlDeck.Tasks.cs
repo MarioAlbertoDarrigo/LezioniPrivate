@@ -27,7 +27,15 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
                 current.Stop.Cancel(); return new(true);
             }
             if (_jobs.TryGetValue(action.Id, out var previous) && previous.Work?.IsCompleted == false) return new(false, "This task is already running");
-            var shortcut = config.Get().Shortcuts.FirstOrDefault(s => s.Id == action.Target);
+            var cfgNow = config.Get();
+            var shortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
+            if (shortcut is not null && Shortcuts.RequiresConfirmation(cfgNow, shortcut))
+            {
+                var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+                var evtType = Shortcuts.IsTerminalCommand(shortcut) ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected;
+                secLog.Record(shortcut.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", "deck-task:" + action.Id, cfgNow, evtType);
+                return new(false, Shortcuts.AutomatedTriggerBlockedMessage);
+            }
             if (shortcut is null || shortcut.Cmd.StartsWith("builtin:", StringComparison.Ordinal)) return new(false, "Choose an executable shortcut for this task");
             previous?.Stop.Dispose();
             var job = new Job(); _jobs[action.Id] = job;

@@ -478,7 +478,30 @@ function actionsView(box, options, type) {
     if (!items.length) { empty(grid, 'Assign controls in the computer’s Control Deck settings'); return; }
     grid.replaceChildren(...items.map(item => {
       const label = h('span', '', item.name), state = h('small', '', tp(item.state || 'Ready'));
-      const b = button('', async () => { await deckCommand(item.kind === 'profile' ? 'profile' : 'action', { id: item.id, op: item.kind === 'radio' ? 'toggle' : (type === 'app-dock' ? 'focus' : '') }); signature = ''; });
+      let armedLease = null, armTimer = 0;
+      const b = button('', async () => {
+        if (item.confirm) {
+          if (!armedLease) {
+            const res = await deckCommand('action', { id: item.id, op: 'arm' });
+            armedLease = res?.lease || null;
+            if (!armedLease) return;
+            b.classList.add('armed');
+            state.textContent = tp('Confirm');
+            clearTimeout(armTimer);
+            armTimer = setTimeout(() => { armedLease = null; b.classList.remove('armed'); state.textContent = tp(item.state || 'Ready'); }, 3500);
+            return;
+          }
+          const lease = armedLease;
+          clearTimeout(armTimer);
+          armedLease = null;
+          b.classList.remove('armed');
+          await deckCommand('action', { id: item.id, op: 'confirm', lease });
+          signature = '';
+          return;
+        }
+        await deckCommand(item.kind === 'profile' ? 'profile' : 'action', { id: item.id, op: item.kind === 'radio' ? 'toggle' : (type === 'app-dock' ? 'focus' : '') });
+        signature = '';
+      });
       b.disabled = item.available === false;
       b.append(label, state);
       if (type === 'dev-servers') return h('div', 'deck-task', b, button(tp('Stop'), () => deckCommand('action', { id: item.id, op: 'stop' }), tp('Stop') + ' ' + item.name));

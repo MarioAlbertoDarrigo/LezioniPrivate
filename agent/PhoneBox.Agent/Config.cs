@@ -32,6 +32,9 @@ public sealed class AgentConfig
     internal static bool IsNetworkSerial(string serial) =>
         serial.Contains(':') || serial.EndsWith("._tcp", StringComparison.OrdinalIgnoreCase);
     public string? AdbPath { get; set; }
+    /// <summary>Optional override path for the JSON Lines security rejection log (defaults to AppPaths.SecurityRejectionsPath).</summary>
+    [JsonConverter(typeof(LenientStringJsonConverter))]
+    public string? SecurityLogPath { get; set; }
     /// <summary>
     /// The local port of the settings page and the local API (#682), read once at start (AgentEndpoint.SavedPort), so a
     /// change applies after a restart. Not for the phone: USB maps the phone's 8765 to the agent, Wi-Fi has its own port.
@@ -251,7 +254,12 @@ public sealed class AgentConfig
         shortcuts = Shortcuts.Select(s =>
         {
             var pic = shortcutIcon?.Invoke(s);
-            return new { s.Id, s.Label, s.Icon, s.Color, iconSize = s.IconSize, toggle = s.Toggle || s.Cmd is "builtin:mute" or PhoneDevices.MicCmd, hold = s.LongPress is not null, cycle = s.Cmd == "builtin:cycle" && s.Cycle is { Count: > 0 }, iconRev = pic?.Rev, iconUpload = pic?.Upload == true };
+            var confirm = PhoneBox.Agent.Shortcuts.RequiresConfirmation(this, s);
+            var terminal = PhoneBox.Agent.Shortcuts.IsTerminalCommand(s);
+            var holdConfirm = s.LongPress is not null
+                && Shortcuts.FirstOrDefault(o => o.Id == s.LongPress) is { } hp
+                && PhoneBox.Agent.Shortcuts.RequiresConfirmation(this, hp);
+            return new { s.Id, s.Label, s.Icon, s.Color, iconSize = s.IconSize, toggle = s.Toggle || s.Cmd is "builtin:mute" or PhoneDevices.MicCmd, hold = s.LongPress is not null, holdConfirm, cycle = s.Cmd == "builtin:cycle" && s.Cycle is { Count: > 0 }, confirm, terminal, iconRev = pic?.Rev, iconUpload = pic?.Upload == true };
         }),
         // names, what a rule reacts to and its action (the phone keeps a rule's page and, for the "night" action,
         // shows the night screen while the rule is active); what a rule matches on stays here. A rule with a group of
@@ -1490,6 +1498,16 @@ public sealed class Shortcut
     /// send with a run, and its range. Only for keys that start a program or open an address; null = no value accepted.
     /// </summary>
     public ShortcutValue? Value { get; set; }
+    /// <summary>
+    /// Whether this shortcut requires explicit confirmation on the phone before the agent runs it.
+    /// Forced to true for destructive power actions (sleep, restart, shutdown) and custom terminal commands.
+    /// </summary>
+    public bool Confirm { get; set; }
+    /// <summary>
+    /// True when this shortcut executes a custom terminal command defined on the computer.
+    /// Custom terminal commands always require confirmation on the phone.
+    /// </summary>
+    public bool Terminal { get; set; }
 }
 
 /// <summary>The range a shortcut's value must be in: from <see cref="Min"/> to <see cref="Max"/>, in steps of <see cref="Step"/> from Min.</summary>
@@ -1743,6 +1761,7 @@ public sealed partial class ConfigStore(string path)
         foreach (var s in cfg.Shortcuts)
         {
             if (string.IsNullOrWhiteSpace(s.Cmd)) return $"Shortcut '{s.Label}' has no command";
+            if (s.Cmd == "builtin:terminal" && string.IsNullOrWhiteSpace(s.Args)) return $"Shortcut '{s.Label}' has no terminal command";
             if (s.Cmd == "builtin:wake" && WakeOnLan.ParseArgs(s.Args, out _, out _) is { } wakeError) return $"Shortcut '{s.Label}': {wakeError}";
             // A toggle with separate off arguments can reuse its main command.
             var offCmd = s.OffCmd ?? (s.Toggle && s.OffArgs is not null ? s.Cmd : null);
@@ -2002,7 +2021,17 @@ public sealed partial class ConfigStore(string path)
             if (s.Cmd == "builtin:cycle") { s.Toggle = false; s.StateKey = null; s.OffCmd = null; s.OffArgs = null; }
         }
         // a value goes only to a key that starts a program or opens an address, and never to an on / off key
-        foreach (var s in c.Shortcuts) s.Value = ShortcutValues.Normalize(s);
+        foreach (var s in c.Shortcuts)
+        {
+            if (string.Equals(s.Cmd?.Trim(), "builtin:terminal", StringComparison.OrdinalIgnoreCase))
+            {
+                s.Cmd = "builtin:terminal";
+                s.Terminal = true;
+            }
+            if (PhoneBox.Agent.Shortcuts.IsTerminalCommand(s)) s.Terminal = true;
+            if (PhoneBox.Agent.Shortcuts.RequiresConfirmation(s)) s.Confirm = true;
+            s.Value = ShortcutValues.Normalize(s);
+        }
         c.Phones = (c.Phones ?? []).Where(p => p is not null && !string.IsNullOrWhiteSpace(p.Id)).GroupBy(p => p.Id).Select(g => g.First()).Take(20).ToList();
         foreach (var ph in c.Phones)
         {

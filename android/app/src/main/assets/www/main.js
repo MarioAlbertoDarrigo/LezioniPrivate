@@ -1129,13 +1129,24 @@ export function renderStatus(el, o = {}) {
 }
 
 // ---------------------------------------------------------------- shortcuts
-export async function runShortcut(btn, id, hold = false) {
+export async function armShortcut(id, hold = false) {
+  const q = new URLSearchParams({ arm: 'true' });
+  if (hold) q.set('hold', 'true');
+  const r = await api('/run/' + encodeURIComponent(id) + '?' + q.toString(), 'POST', 5000);
+  return r?.lease || null;
+}
+
+export async function runShortcut(btn, id, hold = false, lease = null) {
   haptic();
   btn.classList.remove('ok', 'err');
   btn.classList.add('busy');
   let ok = false;
+  const q = new URLSearchParams();
+  if (hold) q.set('hold', 'true');
+  if (lease) q.set('lease', String(lease));
+  const qs = q.toString() ? '?' + q.toString() : '';
   // hold: the agent runs the key's own long-press shortcut; the phone still sends only this key's id
-  try { await api('/run/' + encodeURIComponent(id) + (hold ? '?hold=true' : ''), 'POST', 5000); ok = true; } catch (_) {}
+  try { await api('/run/' + encodeURIComponent(id) + qs, 'POST', 5000); ok = true; } catch (_) {}
   btn.classList.remove('busy');
   btn.classList.add(ok ? 'ok' : 'err');
   setTimeout(() => btn.classList.remove('ok', 'err'), 900);
@@ -1144,11 +1155,52 @@ export async function runShortcut(btn, id, hold = false) {
 const ICON_SIZES = new Set(['m', 'l', 'max']); // the agent only sends these; anything else is ignored, never a bad class token
 const ICON_SIZE_CLASSES = [...ICON_SIZES].map((z) => 'k-isz-' + z);
 
+function armKeyConfirmation(b, s) {
+  const lbl = b.querySelector('.k-label');
+  const disarm = () => {
+    clearTimeout(b._confirmTimer);
+    b._confirmTimer = 0;
+    b._confirmLease = null;
+    b._confirmLeasePromise = null;
+    b._confirmHold = false;
+    if (!b.classList.contains('armed')) return;
+    b.classList.remove('armed');
+    if (lbl && b.dataset.origLabel !== undefined) lbl.textContent = b.dataset.origLabel;
+  };
+  b._disarmConfirm = disarm;
+  return async (isHold = false) => {
+    if (b.disabled || b.classList.contains('busy')) return;
+    if (!b.classList.contains('armed')) {
+      haptic();
+      b.dataset.origLabel = lbl ? lbl.textContent : (s.label || '');
+      const confirmLabel = t('panel.confirm') + (s.label ? ': ' + s.label : '');
+      if (lbl) lbl.textContent = confirmLabel;
+      b.classList.add('armed');
+      b.setAttribute('aria-live', 'polite');
+      b._confirmHold = isHold === true;
+      b._confirmLeasePromise = armShortcut(s.id, b._confirmHold).catch(() => null);
+      clearTimeout(b._confirmTimer);
+      b._confirmTimer = setTimeout(disarm, 3500);
+      return;
+    }
+    const useHold = b._confirmHold === true;
+    const leasePromise = b._confirmLeasePromise;
+    disarm();
+    const lease = leasePromise ? await leasePromise : null;
+    if (!lease) {
+      b.classList.add('err');
+      setTimeout(() => b.classList.remove('err'), 900);
+      return;
+    }
+    await runShortcut(b, s.id, useHold, lease);
+  };
+}
+
 /** A shortcut key. The Big button's options: with `cover`, a picture the user uploaded becomes the key's background
  *  instead of the centred icon; without `label`, the key shows no name (screen readers still get it). */
 export function keyButton(s, { cover = false, label = true } = {}) {
   const icon = h('span', 'k-icon', s.icon ? rich(s.icon) : '•');
-  const b = h('button', 'key' + (s.toggle ? ' toggle' : '') + (s.cycle ? ' cycle' : '') + (label ? '' : ' k-nolabel'), icon, h('span', 'k-label', s.label));
+  const b = h('button', 'key' + (s.toggle ? ' toggle' : '') + (s.cycle ? ' cycle' : '') + (s.confirm ? ' confirm-req' : '') + (s.terminal ? ' terminal' : '') + (label ? '' : ' k-nolabel'), icon, h('span', 'k-label', s.label));
   // The agent accepts a blank label, and a filled key hides its icon, so the id keeps the button named when no text
   // is shown; visible text names it otherwise.
   const name = String(s.label || '').trim();
@@ -1157,8 +1209,19 @@ export function keyButton(s, { cover = false, label = true } = {}) {
   if (ICON_SIZES.has(s.iconSize)) b.classList.add('k-isz-' + s.iconSize);
   b.dataset.id = s.id;
   b._cover = cover;
-  if (s.hold) holdToRun(b, s.id);
-  else b.addEventListener('click', () => runShortcut(b, s.id));
+  const confirmTrigger = (s.confirm || s.holdConfirm) ? armKeyConfirmation(b, s) : null;
+  if (s.hold) {
+    holdToRun(
+      b,
+      s.id,
+      s.confirm ? () => confirmTrigger(false) : null,
+      (s.holdConfirm || s.confirm) ? () => confirmTrigger(true) : null,
+    );
+  } else if (s.confirm) {
+    b.addEventListener('click', () => confirmTrigger(false));
+  } else {
+    b.addEventListener('click', () => runShortcut(b, s.id));
+  }
   // Only an upload fills the key: a program's own icon is 32 px on Windows, 64 px on macOS, and on Linux whatever logo
   // the icon theme has, none of them a picture the user chose for the button. The agent says which is which, since the
   // picture's size cannot tell (an SVG reports a default size, often 24 px from an icon set). The same goes for the
@@ -1171,19 +1234,19 @@ const HOLD_MS = 500, HOLD_SLOP = 12;
 /** A key with a long press: a tap runs the key, holding it for half a second runs its long-press shortcut instead (and
  *  the tap that ends the hold does nothing). Moving the finger more than a few pixels turns it into a scroll, not a hold.
  *  Only the pointer that started the press counts (a second finger, or a mouse's right button, never starts or ends one). */
-function holdToRun(b, id) {
+function holdToRun(b, id, onTap = null, onHold = null) {
   let timer = 0, held = false, owner = null, x0 = 0, y0 = 0;
   const cancel = () => { clearTimeout(timer); timer = 0; };
   b.addEventListener('pointerdown', (e) => {
     if (owner !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
     owner = e.pointerId; held = false; x0 = e.clientX; y0 = e.clientY; cancel();
-    timer = setTimeout(() => { timer = 0; held = true; runShortcut(b, id, true); }, HOLD_MS);
+    timer = setTimeout(() => { timer = 0; held = true; if (onHold) onHold(); else runShortcut(b, id, true); }, HOLD_MS);
   });
   b.addEventListener('pointermove', (e) => { if (timer && e.pointerId === owner && Math.hypot(e.clientX - x0, e.clientY - y0) > HOLD_SLOP) cancel(); });
   // the press is over when its own pointer lifts or is taken over (a scroll); `held` stays set until the click that follows
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, (e) => { if (e.pointerId === owner) { cancel(); owner = null; } });
   b.addEventListener('contextmenu', (e) => e.preventDefault()); // Android's WebView opens a menu on a long press
-  b.addEventListener('click', () => { if (held) held = false; else runShortcut(b, id); });
+  b.addEventListener('click', () => { if (held) held = false; else if (onTap) onTap(); else runShortcut(b, id); });
 }
 
 /** Shows another shortcut's face on a key: a cycle key shows the key that ran last, with its icon (emoji, program icon or
@@ -1813,9 +1876,9 @@ export function fillIcon(box, g) {
 
 export let sheet = null;   // { group, detail, canKill }
 
-/** Two-tap confirmation: the first tap arms the button, the second one runs the action. */
-export function armButton(btn, armedText, action) {
-  btn.addEventListener('click', (ev) => {
+/** Two-tap confirmation: the first tap requests a server-issued single-use lease and arms the button; the second tap consumes it. */
+export function armButton(btn, armedText, action, armAction = null) {
+  btn.addEventListener('click', async (ev) => {
     ev.stopPropagation();
     if (btn.disabled) return;
     if (!btn.classList.contains('armed')) {
@@ -1823,13 +1886,18 @@ export function armButton(btn, armedText, action) {
       btn.dataset.text = btn.textContent;
       btn.textContent = armedText;
       btn.classList.add('armed');
+      btn.setAttribute('aria-live', 'polite');
+      btn._leasePromise = armAction ? Promise.resolve(armAction()).catch(() => null) : null;
       clearTimeout(btn._t);
-      btn._t = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = btn.dataset.text; }, 3500);
+      btn._t = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = btn.dataset.text; btn._leasePromise = null; }, 3500);
       return;
     }
     clearTimeout(btn._t);
     btn.classList.remove('armed');
-    action();
+    const leasePromise = btn._leasePromise;
+    btn._leasePromise = null;
+    const lease = leasePromise ? await leasePromise : null;
+    action(lease);
   });
 }
 
@@ -1892,31 +1960,44 @@ export function renderSheet() {
       .filter(Boolean).join(' · ');
     const btn = h('button', 'ps-btn danger', t('panel.end'));
     btn.disabled = i.locked || !canKill;
-    armButton(btn, t('panel.confirm'), () => killInstance(i, primary));
+    armButton(btn, t('panel.confirm'), (lease) => killInstance(i, primary, lease), () => armKill('pid=' + i.pid));
     list.appendChild(h('div', 'pi', h('span', 'pid', 'PID ' + i.pid),
       h('div', 'lbl', h('b', i.session ? 'sess' : '', primary), h('small', null, secondary)),
       h('div', 'num', h('b', null, i.cpu.toFixed(1) + '%'), h('br'), fmtMem(i.memMb)), btn));
   }
 }
 
-export async function postKill(query) {
-  const r = await fetch(`${API}/procs/kill?${query}`, { method: 'POST', cache: 'no-store', headers: PANEL_HEADERS });
+export async function armKill(query) {
+  const sep = query ? '&' : '';
+  const r = await fetch(`${API}/procs/kill?${query}${sep}arm=true`, { method: 'POST', cache: 'no-store', headers: PANEL_HEADERS });
+  if (!r.ok) return null;
+  const j = await r.json().catch(() => ({}));
+  return j?.lease || null;
+}
+
+export async function postKill(query, lease = null) {
+  const sep = query ? '&' : '';
+  const r = await fetch(`${API}/procs/kill?${query}${lease ? sep + 'lease=' + encodeURIComponent(lease) : ''}`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: lease ? { ...PANEL_HEADERS, 'X-PhoneBox-Lease': String(lease) } : PANEL_HEADERS,
+  });
   return { ok: r.ok, body: await r.json().catch(() => ({})) };
 }
 
-export async function killInstance(i, label) {
+export async function killInstance(i, label, lease = null) {
   try {
-    const { ok, body } = await postKill('pid=' + i.pid);
+    const { ok, body } = await postKill('pid=' + i.pid, lease);
     ok ? toast(t('panel.endedPid', { label, pid: i.pid }), 'ok') : toast(body.error || t('panel.couldNotEnd'), 'err');
   } catch (_) { toast(t('panel.pcUnreachable'), 'err'); }
   setTimeout(() => { loadSheet(); loadProcs(); }, 500);
 }
 
-armButton($('psAll'), t('panel.tapToConfirm'), async () => {
+armButton($('psAll'), t('panel.tapToConfirm'), async (lease) => {
   const g = sheet?.group;
   if (!g) return;
   try {
-    const { ok, body } = await postKill('name=' + encodeURIComponent(g.name));
+    const { ok, body } = await postKill('name=' + encodeURIComponent(g.name), lease);
     if (ok) { toast(t('panel.endedGroup', { killed: body.killed, title: g.title }) + (body.failed ? t('panel.failedCount', { n: body.failed }) : ''), 'ok'); closeSheet(); }
     else toast(body.error || t('panel.couldNotEndThem'), 'err');
   } catch (_) { toast(t('panel.pcUnreachable'), 'err'); }

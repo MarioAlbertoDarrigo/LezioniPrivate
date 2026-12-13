@@ -440,9 +440,9 @@ public sealed class ShortcutValueTests : IDisposable
     }
 
     [Fact]
-    public void AnUnknownKeyWithAValueGetsTheUsualGenericError()
+    public void AnUnknownKeyWithAValueIsRefusedWithClientError()
     {
-        Assert.Equal(500, Status(Program.RunShortcutForPhone(new AgentConfig(), "nope", NullLogger.Instance, _push, _audio, value: "5")));
+        Assert.Equal(StatusCodes.Status403Forbidden, Status(Program.RunShortcutForPhone(new AgentConfig(), "nope", NullLogger.Instance, _push, _audio, value: "5")));
     }
 
     // ---------------------------------------------------------------- at most 4 a second
