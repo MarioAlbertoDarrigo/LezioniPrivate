@@ -858,16 +858,16 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
     gap: 2px !important;
   }
   .w-counter .pb:not(.al-add), .w-stopwatch .pb:not(.al-add), .w-timer .pb:not(.al-add) {
-    min-width: 41px !important; min-height: 44px !important; width: 41px !important; height: 44px !important;
+    min-width: 47px !important; min-height: 44px !important; width: 47px !important; height: 44px !important;
   }
   .w-counter .pb:not(.al-add)::after, .w-stopwatch .pb:not(.al-add)::after, .w-timer .pb:not(.al-add)::after {
-    inset: -2px -3px;
+    inset: -2px -1px;
   }
   .w-counter .pb:not(.al-add):first-child::after, .w-stopwatch .pb:not(.al-add):first-child::after, .w-timer .pb:not(.al-add):first-child::after {
-    inset: -2px -1px -2px -6px;
+    inset: -2px -1px -2px -1px;
   }
   .w-counter .pb:not(.al-add):last-child::after, .w-stopwatch .pb:not(.al-add):last-child::after, .w-timer .pb:not(.al-add):last-child::after {
-    inset: -2px -6px -2px -1px;
+    inset: -2px -2px -2px -1px;
   }
   .w-timer > .timer-layout {
     margin: 0 !important;
