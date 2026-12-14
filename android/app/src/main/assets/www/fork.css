@@ -505,7 +505,7 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   .w-timer .chip-btn { min-width: 35px; min-height: 22px; padding: 2px 5px; line-height: 1.15; }
 
   .w-pomodoro { padding: 2px 4px; gap: 0; justify-content: space-between; }
-  .w-pomodoro .g-dial { position: relative; inset: auto; transform: none; display: block; width: 38px; height: 34px; pointer-events: none; }
+  .w-pomodoro .g-dial { position: relative; inset: auto; transform: none; display: block; width: 46px; height: 34px; pointer-events: none; }
   .w-pomodoro .g-val { font-size: 12px; }
   .w-pomodoro .g-label { position: static; inset: auto; font-size: 12px; line-height: 1; pointer-events: none; }
   .w-pomodoro .pomo-btns {
@@ -563,7 +563,7 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
     column-gap: 4px;
   }
   .w-pomodoro .g-sub { display: none; }
-  .w-pomodoro .g-dial { position: relative; inset: auto; transform: none; grid-area: 1 / 1; display: block; width: 38px; height: 34px; align-self: center; pointer-events: none; }
+  .w-pomodoro .g-dial { position: relative; inset: auto; transform: none; grid-area: 1 / 1; display: block; width: 46px; height: 34px; align-self: center; pointer-events: none; }
   .w-pomodoro .g-val { font-size: 12px; }
   .w-pomodoro .g-label { display: none; }
   .w-pomodoro .pomo-btns { grid-area: 1 / 2; justify-self: end; align-self: center; margin: 0; gap: 4px; flex-shrink: 0; flex-wrap: nowrap; width: auto; }
@@ -651,7 +651,7 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   }
   .w-timer > .timer-layout > .g-dial {
     grid-area: 1 / 1;
-    width: 38px;
+    width: 46px;
     height: 36px;
   }
   .w-timer:not(.run) > .timer-layout > .g-dial { display: none; }
