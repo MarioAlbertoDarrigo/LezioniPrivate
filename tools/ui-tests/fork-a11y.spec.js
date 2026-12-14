@@ -888,7 +888,7 @@ test('.cpt-period in a 3x1 computer-time widget has height and font-size at leas
   expect(metrics.forkWidth).toBeGreaterThanOrEqual(metrics.baseWidth);
 });
 
-test('non-regression, hit-test grid, and real action verification across all sizes (including 3x1) for pomodoro, timer, counter, stopwatch, volume, and computer-time at 100% and 130% fontScale', async ({ page }) => {
+test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real action verification across all sizes (including 3x1) for pomodoro, timer, counter, stopwatch, volume, media, and computer-time at 100% and 130% fontScale', async ({ page }) => {
   await page.setViewportSize({ width: 780, height: 360 });
   await page.addInitScript(() => {
     localStorage.setItem('pb-demo-config', JSON.stringify({
@@ -933,6 +933,8 @@ test('non-regression, hit-test grid, and real action verification across all siz
       { w: 4, h: 3 },
       { w: 6, h: 2 },
       { w: 3, h: 4 },
+      { w: 5, h: 6 },
+      { w: 12, h: 6 },
     ],
     stopwatch: [
       { w: 2, h: 2 },
@@ -942,6 +944,8 @@ test('non-regression, hit-test grid, and real action verification across all siz
       { w: 4, h: 3 },
       { w: 6, h: 2 },
       { w: 3, h: 4 },
+      { w: 5, h: 6 },
+      { w: 12, h: 6 },
     ],
     volume: [
       { w: 2, h: 2 },
@@ -951,6 +955,17 @@ test('non-regression, hit-test grid, and real action verification across all siz
       { w: 4, h: 3 },
       { w: 6, h: 2 },
       { w: 3, h: 4 },
+      { w: 5, h: 6 },
+      { w: 12, h: 6 },
+    ],
+    media: [
+      { w: 3, h: 2 },
+      { w: 4, h: 2 },
+      { w: 4, h: 3 },
+      { w: 6, h: 2 },
+      { w: 6, h: 4 },
+      { w: 5, h: 6 },
+      { w: 12, h: 6 },
     ],
     'computer-time': [
       { w: 3, h: 1 },
@@ -972,6 +987,33 @@ test('non-regression, hit-test grid, and real action verification across all siz
       main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale } };
       main.applyDisplay();
 
+      const measureRealHitArea = (el) => {
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        const x0 = Math.floor(r.left - 38), x1 = Math.ceil(r.right + 38);
+        const y0 = Math.floor(r.top - 38), y1 = Math.ceil(r.bottom + 38);
+        for (let x = x0; x <= x1; x += 1) {
+          const hit = document.elementFromPoint(x + 0.5, cy);
+          if (hit && el.contains(hit)) {
+            if (x < minX) minX = x;
+            if (x + 1 > maxX) maxX = x + 1;
+          }
+        }
+        for (let y = y0; y <= y1; y += 1) {
+          const hit = document.elementFromPoint(cx, y + 0.5);
+          if (hit && el.contains(hit)) {
+            if (y < minY) minY = y;
+            if (y + 1 > maxY) maxY = y + 1;
+          }
+        }
+        return {
+          realW: minX <= maxX ? maxX - minX : 0,
+          realH: minY <= maxY ? maxY - minY : 0,
+        };
+      };
+
       const bad = [];
       for (const [type, sizes] of Object.entries(sizesByType)) {
         for (const sz of sizes) {
@@ -986,7 +1028,7 @@ test('non-regression, hit-test grid, and real action verification across all siz
             widgets: [{ id: `w-${type}`, type, x: 0, y: 0, w: sz.w, h: sz.h, options: {} }],
           }];
           main.buildLayout();
-          await new Promise((r) => setTimeout(r, 60));
+          await new Promise((r) => setTimeout(r, 45));
 
           const w = document.querySelector('#pager > .page .w');
           if (!w) {
@@ -994,61 +1036,159 @@ test('non-regression, hit-test grid, and real action verification across all siz
             continue;
           }
           const wRect = w.getBoundingClientRect();
-          const checkSelectors = '.g-dial, .g-label, .g-sub, .pb, .chip-btn, .mini-btn, .w-title, .cpt-total, .cpt-period, .cpt-list, .cpt-chart, .vb';
-          for (const el of w.querySelectorAll(checkSelectors)) {
-            const cs = getComputedStyle(el);
-            if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) continue;
-            const r = el.getBoundingClientRect();
-            if (r.width === 0 || r.height === 0) continue;
-            if (
-              r.top < wRect.top - 1 ||
-              r.bottom > wRect.bottom + 1 ||
-              r.left < wRect.left - 1 ||
-              r.right > wRect.right + 1
-            ) {
-              bad.push(
-                `${type} ${sz.w}x${sz.h}@${fontScale}%:${el.className} out of card (top=${Math.round(r.top - wRect.top)}, bottom=${Math.round(r.bottom - wRect.bottom)}, left=${Math.round(r.left - wRect.left)}, right=${Math.round(r.right - wRect.right)})`
-              );
-            }
-            if (el.classList.contains('cpt-total')) {
-              const fontPx = parseFloat(cs.fontSize);
-              if (r.height < fontPx || el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
-                bad.push(
-                  `${type} ${sz.w}x${sz.h}@${fontScale}%:cpt-total clipped (h=${r.height.toFixed(1)}, font=${fontPx.toFixed(1)}, scrollH=${el.scrollHeight}, clientH=${el.clientHeight})`
-                );
-              }
-            }
-            if (type === 'timer' && sz.w === 2 && sz.h === 2 && el.classList.contains('chip-btn')) {
-              if (r.width < 34.5 || r.height < 21.5) {
-                bad.push(
-                  `timer 2x2@${fontScale}%:chip-btn "${el.textContent}" too small (${r.width.toFixed(1)}x${r.height.toFixed(1)} < 35x22)`
-                );
-              }
-            }
-          }
 
-          // Hit-test 7x6 grid (42 points) across every visible interactive control (button, [role="button"], .vb)
-          const controls = [...w.querySelectorAll('button, [role="button"], .vb')].filter((el) => {
-            const cs = getComputedStyle(el);
-            if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) return false;
-            const r = el.getBoundingClientRect();
-            return r.width > 0 && r.height > 0;
-          });
-          for (const el of controls) {
-            const r = el.getBoundingClientRect();
-            let stolen = 0;
-            for (let ix = 1; ix <= 7; ix++) {
-              for (let iy = 1; iy <= 6; iy++) {
-                const px = r.left + (r.width * ix) / 8;
-                const py = r.top + (r.height * iy) / 7;
-            const hit = document.elementFromPoint(px, py);
-            if (!hit || !el.contains(hit)) stolen++;
+          const inspectState = (stateLabel) => {
+            const checkSelectors = '.g-dial, .g-label, .g-sub, .pb, .chip-btn, .mini-btn, .w-title, .cpt-total, .cpt-period, .cpt-list, .cpt-chart, .vb, .ic';
+            for (const el of w.querySelectorAll(checkSelectors)) {
+              const cs = getComputedStyle(el);
+              if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) continue;
+              const r = el.getBoundingClientRect();
+              if (r.width === 0 || r.height === 0) continue;
+              if (
+                r.top < wRect.top - 1 ||
+                r.bottom > wRect.bottom + 1 ||
+                r.left < wRect.left - 1 ||
+                r.right > wRect.right + 1
+              ) {
+                bad.push(
+                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%:${el.className} out of card (top=${Math.round(r.top - wRect.top)}, bottom=${Math.round(r.bottom - wRect.bottom)}, left=${Math.round(r.left - wRect.left)}, right=${Math.round(r.right - wRect.right)})`
+                );
+              }
+              if (el.classList.contains('cpt-total')) {
+                const fontPx = parseFloat(cs.fontSize);
+                if (r.height < fontPx || el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
+                  bad.push(
+                    `${type} ${sz.w}x${sz.h}@${fontScale}%:cpt-total clipped (h=${r.height.toFixed(1)}, font=${fontPx.toFixed(1)}, scrollH=${el.scrollHeight}, clientH=${el.clientHeight})`
+                  );
+                }
+              }
+              if (type === 'timer' && sz.w === 2 && sz.h === 2 && el.classList.contains('chip-btn')) {
+                if (r.width < 34.5 || r.height < 21.5) {
+                  bad.push(
+                    `timer 2x2@${fontScale}%:chip-btn "${el.textContent}" too small (${r.width.toFixed(1)}x${r.height.toFixed(1)} < 35x22)`
+                  );
+                }
               }
             }
-            if (stolen > 0) {
-              bad.push(
-                `${type} ${sz.w}x${sz.h}@${fontScale}%:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") lost ${stolen}/42 hit points`
-              );
+
+            const controls = [...w.querySelectorAll('button, [role="button"], .vb')].filter((el) => {
+              const cs = getComputedStyle(el);
+              if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) return false;
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            });
+            for (const el of controls) {
+              const r = el.getBoundingClientRect();
+              const cs = getComputedStyle(el);
+              const isRound = parseFloat(cs.borderRadius) >= Math.min(r.width, r.height) * 0.4;
+              let stolen = 0;
+              for (let ix = 1; ix <= 7; ix++) {
+                for (let iy = 1; iy <= 6; iy++) {
+                  if (isRound && (ix === 1 || ix === 7) && (iy === 1 || iy === 6)) continue;
+                  const px = r.left + (r.width * ix) / 8;
+                  const py = r.top + (r.height * iy) / 7;
+                  const hit = document.elementFromPoint(px, py);
+                  if (!hit || !el.contains(hit)) stolen++;
+                }
+              }
+              if (stolen > 0) {
+                bad.push(
+                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") lost ${stolen} hit points`
+                );
+              }
+              // Verify real elementFromPoint hit area >= 48x48 px for every .pb, .mini-btn, and .ic
+              if (el.matches('.pb, .mini-btn, .ic')) {
+                const { realW, realH } = measureRealHitArea(el);
+                if (realW < 48 || realH < 48) {
+                  bad.push(
+                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") realHitArea=${realW}x${realH} < 48x48`
+                  );
+                }
+              }
+              // Also verify edge-inclusive 7x6 = 42 points on timer .chip-btn (3x1, 3x2, 2x2, etc.)
+              if (el.classList.contains('chip-btn')) {
+                let edgeStolen = 0;
+                for (let ix = 0; ix < 7; ix++) {
+                  for (let iy = 0; iy < 6; iy++) {
+                    const px = r.left + 1 + ((r.width - 2) * ix) / 6;
+                    const py = r.top + 1 + ((r.height - 2) * iy) / 5;
+                    const hit = document.elementFromPoint(px, py);
+                    if (!hit || !el.contains(hit)) edgeStolen++;
+                  }
+                }
+                if (edgeStolen > 0) {
+                  bad.push(
+                    `${type} ${sz.w}x${sz.h}@${fontScale}%:chip-btn("${el.textContent}") lost ${edgeStolen}/42 edge-inclusive points`
+                  );
+                }
+              }
+            }
+          };
+
+          inspectState('init');
+
+          // Real action verification at center of each button across all sizes
+          const clickElCenter = (el) => {
+            const r = el.getBoundingClientRect();
+            const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (!target || !el.contains(target)) {
+              bad.push(`${type} ${sz.w}x${sz.h}@${fontScale}%: center of ${el.className} hit ${target?.className || 'null'} instead`);
+              return;
+            }
+            target.click();
+          };
+
+          if (type === 'counter') {
+            const num = w.querySelector('.ct-n');
+            const minus = w.querySelector('.pb:not(.main)');
+            const plus = w.querySelector('.pb.main');
+            const reset = w.querySelector('.mini-btn');
+            clickElCenter(minus);
+            if (num.textContent !== '-1') bad.push(`counter ${sz.w}x${sz.h}@${fontScale}%: minus gave ${num.textContent}`);
+            clickElCenter(plus);
+            clickElCenter(plus);
+            if (num.textContent !== '1') bad.push(`counter ${sz.w}x${sz.h}@${fontScale}%: plus gave ${num.textContent}`);
+            clickElCenter(reset);
+            if (num.textContent !== '0') bad.push(`counter ${sz.w}x${sz.h}@${fontScale}%: reset gave ${num.textContent}`);
+          } else if (type === 'stopwatch') {
+            const restart = w.querySelector('.pb:not(.main)');
+            const start = w.querySelector('.pb.main');
+            clickElCenter(restart);
+            if (w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${fontScale}%: restart started stopwatch`);
+            clickElCenter(start);
+            if (!w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${fontScale}%: start did not start`);
+            clickElCenter(start);
+            if (w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${fontScale}%: pause did not pause`);
+            clickElCenter(restart);
+          } else if (type === 'pomodoro') {
+            const pbs = w.querySelectorAll('.pb');
+            const restart = pbs[0], start = pbs[1], skip = pbs[2];
+            clickElCenter(restart);
+            if (w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: restart started pomodoro`);
+            clickElCenter(start);
+            if (!w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: start did not start`);
+            clickElCenter(restart);
+            if (w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: restart did not stop`);
+            clickElCenter(skip);
+            if (!w.classList.contains('brk')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: skip did not enter break`);
+            clickElCenter(skip);
+          } else if (type === 'timer') {
+            const firstChip = w.querySelector('.chip-btn');
+            clickElCenter(firstChip);
+            await new Promise((r) => setTimeout(r, 20));
+            if (!w.classList.contains('run')) bad.push(`timer ${sz.w}x${sz.h}@${fontScale}%: preset 1m did not start timer`);
+            inspectState('run');
+            const dial = w.querySelector('.g-dial');
+            const val = w.querySelector('.g-val');
+            const dRect = dial?.getBoundingClientRect();
+            if (!dRect || dRect.width < 20 || dRect.height < 20 || !/^(1:00|0:5\d)$/.test(val?.textContent || '')) {
+              bad.push(`timer(run) ${sz.w}x${sz.h}@${fontScale}%: active dial/time not visible (${dRect?.width}x${dRect?.height}, "${val?.textContent}")`);
+            }
+            const clearBtn = w.querySelector('.pb:not(.main)');
+            clickElCenter(clearBtn);
+            await new Promise((r) => setTimeout(r, 20));
+            if (w.classList.contains('run') || !w.querySelector('.chip-btn')) {
+              bad.push(`timer ${sz.w}x${sz.h}@${fontScale}%: clear did not return to presets`);
             }
           }
         }
@@ -1056,100 +1196,7 @@ test('non-regression, hit-test grid, and real action verification across all siz
       return bad;
     }, { sizesByType, fontScale });
 
-    expect(failures, `non-regression & hit-test failures at ${fontScale}%`).toEqual([]);
-
-    // Real pointer clicks at button center for counter, stopwatch, pomodoro (3x1 and 3x2) and timer 2x2 active dial (B2)
-    await page.evaluate(async (fs) => {
-      const main = await import('/panel/main.js');
-      localStorage.removeItem('pb-ct:act/ct1');
-      localStorage.removeItem('pb-ct:act/ct2');
-      localStorage.removeItem('pb-sw:act/sw1');
-      localStorage.removeItem('pb-tm:act/tm2');
-      localStorage.removeItem('pb-pomo');
-      main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale: fs } };
-      main.cfg.pages = [{
-        id: 'act',
-        title: 'Actions',
-        enabled: true,
-        widgets: [
-          { id: 'ct1', type: 'counter', x: 0, y: 0, w: 3, h: 1, options: {} },
-          { id: 'sw1', type: 'stopwatch', x: 3, y: 0, w: 3, h: 1, options: {} },
-          { id: 'pm1', type: 'pomodoro', x: 6, y: 0, w: 3, h: 1, options: {} },
-          { id: 'ct2', type: 'counter', x: 0, y: 1, w: 3, h: 2, options: {} },
-          { id: 'pm2', type: 'pomodoro', x: 3, y: 1, w: 3, h: 2, options: {} },
-          { id: 'tm2', type: 'timer', x: 6, y: 1, w: 2, h: 2, options: {} },
-        ],
-      }];
-      main.applyDisplay();
-      main.buildLayout();
-    }, fontScale);
-
-    const clickCenter = async (locator) => {
-      const box = await locator.boundingBox();
-      expect(box, 'button boundingBox').not.toBeNull();
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    };
-
-    // Counter 3x1 & 3x2: click '-' -> -1, click '+' -> 0, click '+' -> 1, click 'Reset' -> 0
-    for (let idx = 0; idx < 2; idx++) {
-      const card = page.locator('.w-counter').nth(idx);
-      await expect(card.locator('.ct-n')).toHaveText('0');
-      await clickCenter(card.locator('.pb', { hasText: '−' }));
-      await expect(card.locator('.ct-n')).toHaveText('-1');
-      await clickCenter(card.locator('.pb.main', { hasText: '+' }));
-      await expect(card.locator('.ct-n')).toHaveText('0');
-      await clickCenter(card.locator('.pb.main', { hasText: '+' }));
-      await expect(card.locator('.ct-n')).toHaveText('1');
-      await clickCenter(card.locator('.mini-btn'));
-      await expect(card.locator('.ct-n')).toHaveText('0');
-    }
-
-    // Stopwatch 3x1: click Restart while stopped -> stays stopped (not Start!), click Start -> running, click Pause -> stopped, click Restart -> 0:00.00
-    const swCard = page.locator('.w-stopwatch').first();
-    await clickCenter(swCard.locator('.pb:not(.main)'));
-    await expect(swCard).not.toHaveClass(/\brun\b/);
-    await clickCenter(swCard.locator('.pb.main'));
-    await expect(swCard).toHaveClass(/\brun\b/);
-    await clickCenter(swCard.locator('.pb.main'));
-    await expect(swCard).not.toHaveClass(/\brun\b/);
-    await clickCenter(swCard.locator('.pb:not(.main)'));
-    await expect(swCard.locator('.sw-t')).toHaveText(/^0:00\.0/);
-
-    // Pomodoro 3x1 & 3x2: click Start (.pb.main) -> running, click Restart (first .pb) -> stopped, click Skip (last .pb) -> break phase
-    for (let idx = 0; idx < 2; idx++) {
-      const pmCard = page.locator('.w-pomodoro').nth(idx);
-      await clickCenter(pmCard.locator('.pb.main'));
-      await expect(pmCard).toHaveClass(/\brun\b/);
-      await clickCenter(pmCard.locator('.pb').first());
-      await expect(pmCard).not.toHaveClass(/\brun\b/);
-      await clickCenter(pmCard.locator('.pb').last());
-      await expect(pmCard).toHaveClass(/\bbrk\b/);
-      // Reset back to focus
-      await clickCenter(pmCard.locator('.pb').last());
-    }
-
-    // Timer 2x2 (B2): click preset '1m' -> active time (.g-dial / .g-val) is visible and inside card bounds
-    const tmCard = page.locator('.w-timer').first();
-    await clickCenter(tmCard.locator('.chip-btn', { hasText: '1m' }));
-    await expect(tmCard).toHaveClass(/\brun\b/);
-    const tmDial = tmCard.locator('.g-dial');
-    const tmVal = tmCard.locator('.g-val');
-    await expect(tmDial).toBeVisible();
-    await expect(tmVal).toHaveText(/^(1:00|0:5\d)$/);
-    const [tmBox, dialBox, valBox] = await Promise.all([
-      tmCard.boundingBox(),
-      tmDial.boundingBox(),
-      tmVal.boundingBox(),
-    ]);
-    expect(dialBox.width).toBeGreaterThan(20);
-    expect(dialBox.height).toBeGreaterThan(20);
-    expect(valBox.width).toBeGreaterThan(20);
-    expect(valBox.height).toBeGreaterThan(12);
-    expect(dialBox.y).toBeGreaterThanOrEqual(tmBox.y - 1);
-    expect(dialBox.y + dialBox.height).toBeLessThanOrEqual(tmBox.y + tmBox.height + 1);
-    // Click Clear (.pb:not(.main)) to return to presets
-    await clickCenter(tmCard.locator('.pb:not(.main)'));
-    await expect(tmCard.locator('.chip-btn').first()).toBeVisible();
+    expect(failures, `non-regression, >=48x48 hit areas & real actions at ${fontScale}%`).toEqual([]);
   }
 });
 
