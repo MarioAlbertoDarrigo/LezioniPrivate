@@ -1,6 +1,6 @@
 import { $, I18n, LOCALE, PREVIEW, alarmWake, api, bridge, buildLayout, buzz, cfg, cfgVersion, chime, clockPeriod, configMark, configReadSince, eInk, fmtClock, fmtDur, fmtTime, h, en, haptic, icon, idle, labelled, loadConfig, localWriteStored, pad, r1, rich, store, t, tick, toast, tp } from '../main.js';
 import { W } from '../registry.js';
-import { dialEl, lines } from './helpers.js';
+import { bindHiddenActionsMenu, dialEl, lines } from './helpers.js';
 const tr = (...args) => t(...args); // some widgets below name a local `t` (a timer element), which hides the translator
 
 // ---------------------------------------------------------------- clocks & time
@@ -93,6 +93,20 @@ W.stopwatch = {
     const draw = () => { t.textContent = fmtSw(elapsed()); };
     a.addEventListener('click', () => { haptic(); if (st.start) { st.acc = elapsed(); st.start = null; } else st.start = Date.now(); save(); paint(); draw(); });
     b.addEventListener('click', () => { haptic(); if (st.start) st.laps.push(elapsed()); else st = { start: null, acc: 0, laps: [] }; save(); paint(); renderLaps(); draw(); });
+    bindHiddenActionsMenu(box, t, () => [
+      {
+        control: b,
+        label: () => tr('w.a.lap'),
+        iconEl: () => icon('flag'),
+        run: () => { haptic(); st.laps.push(elapsed()); save(); paint(); renderLaps(); draw(); },
+      },
+      {
+        control: b,
+        label: () => tr('w.a.restart'),
+        iconEl: () => icon('rotate-ccw'),
+        run: () => { haptic(); st = { start: null, acc: 0, laps: [] }; save(); paint(); renderLaps(); draw(); },
+      },
+    ]);
     paint(); renderLaps();
     // the panel's fast tick comes every 250 ms, which shows the hundredths jumping; while running, each animation frame
     // redraws them too. The frames stop shortly after the ticks do (night screen, idle panel, another page shown) and
@@ -235,6 +249,14 @@ W.counter = {
     plus.addEventListener('click', () => { haptic(); fresh(); set(st.n + step); });
     minus.addEventListener('click', () => { haptic(); fresh(); set(st.n - step); });
     reset.addEventListener('click', () => { haptic(); set(0); });
+    bindHiddenActionsMenu(box, num, () => [
+      {
+        control: reset,
+        label: () => tp('Reset'),
+        iconEl: () => icon('rotate-ccw'),
+        run: () => { haptic(); set(0); },
+      },
+    ]);
     fresh();
     num.textContent = st.n;
     return { update: fresh };

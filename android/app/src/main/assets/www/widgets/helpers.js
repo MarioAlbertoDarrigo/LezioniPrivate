@@ -1,4 +1,4 @@
-import { $, LOCALE, cfg, h, ringSvg, safeFetch, sizeCanvas, store } from '../main.js';
+import { $, LOCALE, cfg, h, haptic, ringSvg, safeFetch, sizeCanvas, store, tp } from '../main.js';
 
 // ---------------------------------------------------------------- more widgets: helpers
 export const inflight = {};
@@ -138,4 +138,159 @@ export function dialEl() {
 
 export function canKillAnywhere() {
   return (cfg.pages || []).some((p) => p.enabled !== false && (p.widgets || []).some((w) => w.type === 'processes' && w.options?.allowKill !== false));
+}
+
+/**
+ * Attaches a long-press (~500ms) / contextmenu / keyboard action menu to a widget when one or more of its secondary
+ * controls are hidden by CSS in a compact card size. Long press only opens the menu (never executes an action directly).
+ */
+export function bindHiddenActionsMenu(box, focusEl, getActions) {
+  const visibleActions = () => {
+    const list = (typeof getActions === 'function' ? getActions() : getActions) || [];
+    return list.filter((a) => {
+      if (!a) return false;
+      if (typeof a.whenHidden === 'function') return a.whenHidden();
+      if (a.control) {
+        const cs = getComputedStyle(a.control);
+        return cs.display === 'none' || cs.visibility === 'hidden' || a.control.closest('[hidden]');
+      }
+      return false;
+    });
+  };
+
+  if (focusEl) {
+    if (!focusEl.hasAttribute('tabindex')) focusEl.setAttribute('tabindex', '0');
+    focusEl.setAttribute('aria-haspopup', 'menu');
+    focusEl.setAttribute('aria-expanded', 'false');
+  }
+
+  let activeOverlay = null;
+  const closeMenu = () => {
+    if (!activeOverlay) return;
+    const ov = activeOverlay;
+    activeOverlay = null;
+    if (focusEl) focusEl.setAttribute('aria-expanded', 'false');
+    ov.cleanup?.();
+    ov.remove();
+  };
+
+  const openMenu = (fromKeyboard = false) => {
+    const actions = visibleActions();
+    if (!actions.length) return false;
+    document.querySelectorAll('.w-action-overlay').forEach((el) => (el.close || el.remove).call(el));
+    haptic();
+
+    const overlay = h('div', 'note-edit w-action-overlay');
+    const menu = h('div', 'w-action-menu');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', tp('More actions'));
+
+    const items = actions.map((act) => {
+      const label = typeof act.label === 'function' ? act.label() : act.label;
+      const btn = h('button', 'w-action-item', act.iconEl ? act.iconEl() : null, h('span', 'w-action-label', label));
+      btn.type = 'button';
+      btn.setAttribute('role', 'menuitem');
+      btn.setAttribute('aria-label', label);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeMenu();
+        act.run();
+      });
+      return btn;
+    });
+
+    menu.append(...items);
+    overlay.append(menu);
+
+    const r = box.getBoundingClientRect();
+    const cx = Math.min(window.innerWidth - 90, Math.max(90, r.left + r.width / 2));
+    const cy = Math.min(window.innerHeight - 60, Math.max(60, r.top + r.height / 2));
+    menu.style.left = `${cx}px`;
+    menu.style.top = `${cy}px`;
+
+    const onDownAway = (ev) => {
+      if (!menu.contains(ev.target)) {
+        ev.stopPropagation();
+        closeMenu();
+      }
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeMenu();
+        focusEl?.focus?.();
+        return;
+      }
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') {
+        ev.preventDefault();
+        const idx = items.indexOf(document.activeElement);
+        items[(idx + 1) % items.length]?.focus();
+      } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        const idx = items.indexOf(document.activeElement);
+        items[(idx - 1 + items.length) % items.length]?.focus();
+      }
+    };
+
+    overlay.cleanup = () => {
+      document.removeEventListener('pointerdown', onDownAway, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+    overlay.close = closeMenu;
+    activeOverlay = overlay;
+    if (focusEl) focusEl.setAttribute('aria-expanded', 'true');
+    document.body.append(overlay);
+    setTimeout(() => {
+      if (activeOverlay !== overlay) return;
+      document.addEventListener('pointerdown', onDownAway, true);
+      document.addEventListener('keydown', onKey, true);
+      if (fromKeyboard) items[0]?.focus();
+    }, 0);
+    return true;
+  };
+
+  let lpTimer = 0;
+  let lpStart = null;
+  const clearLp = () => {
+    if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
+    lpStart = null;
+  };
+
+  box.addEventListener('pointerdown', (e) => {
+    if (e.button && e.button !== 0) return;
+    if (e.target.closest('button, [role="button"], .vb, input, select, textarea, a[href]')) return;
+    if (!visibleActions().length) return;
+    lpStart = [e.clientX, e.clientY];
+    lpTimer = setTimeout(() => {
+      lpTimer = 0;
+      lpStart = null;
+      openMenu(false);
+    }, 500);
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (lpStart && Math.hypot(e.clientX - lpStart[0], e.clientY - lpStart[1]) > 10) clearLp();
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => box.addEventListener(ev, clearLp));
+
+  box.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('button, [role="button"], .vb, input, select, textarea, a[href]')) return;
+    if (openMenu(false)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
+
+  if (focusEl) {
+    focusEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        if (openMenu(true)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }
+    });
+  }
+
+  return { openMenu, closeMenu };
 }

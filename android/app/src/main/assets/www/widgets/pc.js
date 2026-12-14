@@ -1,6 +1,6 @@
 import { $, API, BROWSER, D, curPage, pages, PANEL_HEADERS, PREVIEW, LOCALE, Q_STYLE, agentClock, ago, api, bridge, cfg, cfgVersion, configMark, configReadSince, localWriteStored, loadConfig, noteFrameTouch, frameSwipe, color, cssVar, rulesPaused, toggleRulesPause, fillIcon, fmtDur, fmtHM, fmtMem, fmtReset, gotoPageRef, gpuMem, gpusOf, h, en, haptic, icon, openSheet, paceInfo, pad, pairedPcs, quotaProviders, r1, shortDur, shortGpu, store, switchPc, t, tick, toast, transport, emo, labelled, rich, tp, tpv, quotaText } from '../main.js';
 import { W } from '../registry.js';
-import { canKillAnywhere, dialEl, every } from './helpers.js';
+import { bindHiddenActionsMenu, canKillAnywhere, dialEl, every } from './helpers.js';
 import { sameOriginFrame } from '../browser.js';
 
 // ---------------------------------------------------------------- phone & PC
@@ -2551,6 +2551,18 @@ W.volume = {
     mute.addEventListener('click', op('op=mute'));
     down.addEventListener('click', op('op=down'));
     up.addEventListener('click', op('op=up'));
+    bindHiddenActionsMenu(box, pct, () => [
+      {
+        control: down,
+        label: () => down.getAttribute('aria-label') || '−',
+        run: op('op=down'),
+      },
+      {
+        control: up,
+        label: () => up.getAttribute('aria-label') || '+',
+        run: op('op=up'),
+      },
+    ]);
     return { update() {
       const a = D.state?.audio;
       box.classList.toggle('unavailable', (!a || a.canControl === false));

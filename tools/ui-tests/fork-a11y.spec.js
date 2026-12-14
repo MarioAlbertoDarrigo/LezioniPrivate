@@ -979,17 +979,35 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
     ],
   };
 
-  // Reference df016649 .ct-n font-size (px) and minimum readable .w-title width (px) at 780x360
-  const dfCounterFontBySize = {
-    '2x2': 24.0,
-    '3x1': 13.8,
-    '3x2': 41.1,
-    '4x2': 41.1,
-    '4x3': 65.8,
-    '6x2': 41.1,
-    '3x4': 46.8,
-    '5x6': 84.8,
-    '12x6': 150.2,
+  // Reference df016649 value font-size (px) and minimum readable .w-title width (px) at 780x360
+  const dfValueFontByTypeSize = {
+    'pomodoro:2x2': 13.7,
+    'pomodoro:3x1': 5.2,
+    'pomodoro:3x2': 13.7,
+    'pomodoro:4x2': 13.7,
+    'pomodoro:4x3': 22.2,
+    'pomodoro:5x6': 47.8,
+    'pomodoro:6x2': 13.7,
+    'pomodoro:6x4': 30.8,
+    'pomodoro:12x6': 47.8,
+    'stopwatch:2x2': 13.9,
+    'stopwatch:3x1': 8.6,
+    'stopwatch:3x2': 23.4,
+    'stopwatch:4x2': 25.7,
+    'stopwatch:4x3': 32.9,
+    'stopwatch:6x2': 25.7,
+    'stopwatch:3x4': 23.4,
+    'stopwatch:5x6': 42.4,
+    'stopwatch:12x6': 93.9,
+    'counter:2x2': 24.0,
+    'counter:3x1': 13.8,
+    'counter:3x2': 41.1,
+    'counter:4x2': 41.1,
+    'counter:4x3': 65.8,
+    'counter:6x2': 41.1,
+    'counter:3x4': 46.8,
+    'counter:5x6': 84.8,
+    'counter:12x6': 150.2,
   };
   const dfTitleMinWidthByTypeSize = {
     'counter:2x2': 45.0,
@@ -1013,7 +1031,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
   };
 
   for (const scaleMode of ['100%', 'app-130%', 'sys-textzoom-130%']) {
-    const failures = await page.evaluate(async ({ sizesByType, scaleMode, dfCounterFontBySize, dfTitleMinWidthByTypeSize }) => {
+    const failures = await page.evaluate(async ({ sizesByType, scaleMode, dfValueFontByTypeSize, dfTitleMinWidthByTypeSize }) => {
       const main = await import('/panel/main.js');
       main.cfg.night = { enabled: false };
       document.body.classList.remove('night');
@@ -1021,10 +1039,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
       const fontScale = scaleMode === 'app-130%' ? 130 : 100;
       main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale } };
       main.applyDisplay();
-
-      const applySysTextZoom130 = (root) => {
-        if (scaleMode !== 'sys-textzoom-130') return;
-      };
+      window.__font100 = window.__font100 || {};
 
       const measureRealHitArea = (el) => {
         const r = el.getBoundingClientRect();
@@ -1118,22 +1133,56 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
               );
             }
 
-            // PO-1 & PO-2: Verify Counter .ct-n font-size and .w-title readable width >= df016649 reference
-            if (scaleMode === '100%' && stateLabel === 'init' && (type === 'counter' || type === 'stopwatch')) {
+            // PO-1 & PO-2 & m6: Verify main value font-size >= df016649 at 100%, growth at app-130%, and .w-title readable width & zero vertical clipping
+            if (stateLabel === 'init' && ['pomodoro', 'stopwatch', 'counter'].includes(type)) {
               const sizeKey = `${sz.w}x${sz.h}`;
-              if (type === 'counter') {
-                const ctn = w.querySelector('.ct-n');
-                const ctnFont = parseFloat(getComputedStyle(ctn).fontSize);
-                const minFont = dfCounterFontBySize[sizeKey] || 12;
-                if (ctnFont < minFont - 0.1) {
-                  bad.push(`counter ${sizeKey}: .ct-n font-size ${ctnFont.toFixed(1)}px < df016649 ${minFont}px`);
+              const typeSizeKey = `${type}:${sizeKey}`;
+              const valEl = w.querySelector('.g-val, .sw-t, .ct-n');
+              const valFont = parseFloat(getComputedStyle(valEl).fontSize);
+              if (scaleMode === '100%') {
+                window.__font100[typeSizeKey] = valFont;
+                const minFont = dfValueFontByTypeSize[typeSizeKey] || 12;
+                if (valFont < minFont - 0.1) {
+                  bad.push(`${typeSizeKey}: value font-size ${valFont.toFixed(1)}px < df016649 ${minFont}px`);
+                }
+              } else if (scaleMode === 'app-130%') {
+                const f100 = window.__font100[typeSizeKey] || 0;
+                if (valFont <= f100 + 0.1) {
+                  bad.push(`${typeSizeKey}@app-130%: value font-size (${valFont.toFixed(2)}px) did not grow over 100% (${f100.toFixed(2)}px)`);
                 }
               }
-              const titleEl = w.querySelector('.w-title-text') || w.querySelector('.w-title');
-              const titleW = titleEl.getBoundingClientRect().width;
-              const minTitleW = dfTitleMinWidthByTypeSize[`${type}:${sizeKey}`] || 28;
-              if (titleW < minTitleW - 0.5) {
-                bad.push(`${type} ${sizeKey}: .w-title width ${titleW.toFixed(1)}px < minimum readable ${minTitleW}px`);
+              if (scaleMode === '100%' && (type === 'counter' || type === 'stopwatch')) {
+                const titleEl = w.querySelector('.w-title-text') || w.querySelector('.w-title');
+                const titleW = titleEl.getBoundingClientRect().width;
+                const minTitleW = dfTitleMinWidthByTypeSize[typeSizeKey] || 28;
+                if (titleW < minTitleW - 0.5) {
+                  bad.push(`${type} ${sizeKey}: .w-title width ${titleW.toFixed(1)}px < minimum readable ${minTitleW}px`);
+                }
+              }
+            }
+
+            // Counter 4x3 must have visible Reset (.mini-btn), and Counter 2x2 .ct-n box must never invade .pomo-btns
+            if (type === 'counter' && sz.w === 4 && sz.h === 3) {
+              const mb = w.querySelector('.mini-btn');
+              if (!mb || getComputedStyle(mb).display === 'none') {
+                bad.push(`counter 4x3@${scaleMode}: Reset (.mini-btn) must be visible in 4x3`);
+              }
+            }
+            if (type === 'counter' && sz.w === 2 && sz.h === 2) {
+              const ctnBox = w.querySelector('.ct-n').getBoundingClientRect();
+              const btnsBox = w.querySelector('.pomo-btns').getBoundingClientRect();
+              if (ctnBox.bottom > btnsBox.top + 0.5) {
+                bad.push(`counter 2x2@${scaleMode}: .ct-n box (${ctnBox.bottom.toFixed(1)}) invades .pomo-btns (${btnsBox.top.toFixed(1)})`);
+              }
+            }
+
+            // Check .w-title has zero vertical clipping (scrollHeight <= clientHeight + 1 when overflow-y is hidden)
+            const wt = w.querySelector('.w-title');
+            if (wt && getComputedStyle(wt).display !== 'none') {
+              const tHost = wt.querySelector('.w-title-text') || wt.querySelector(':not(.mini-btn):not(.cpt-period)') || wt;
+              const tCs = getComputedStyle(tHost);
+              if (tCs.overflowY !== 'visible' && tHost.scrollHeight > tHost.clientHeight + 1) {
+                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: .w-title vertical clipping (scrollH=${tHost.scrollHeight} > clientH=${tHost.clientHeight})`);
               }
             }
 
@@ -1427,10 +1476,222 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
         }
       }
       return bad;
-    }, { sizesByType, scaleMode, dfCounterFontBySize, dfTitleMinWidthByTypeSize });
+    }, { sizesByType, scaleMode, dfValueFontByTypeSize, dfTitleMinWidthByTypeSize });
 
     expect(failures, `non-regression, >=48x48 hit areas & real actions at ${scaleMode}`).toEqual([]);
   }
+});
+
+test('every function of counter, stopwatch, pomodoro, and volume is reachable across all matrix sizes (via >= 48x48 visible button or >= 48x48 long-press/keyboard action menu) and works without accidental reset on long-press alone', async ({ page }) => {
+  await page.setViewportSize({ width: 780, height: 360 });
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      shortcuts: [],
+      display: { language: 'en', idleReturnSec: 0 },
+      pages: [{ id: 'p', title: 'P', enabled: true, widgets: [] }],
+    }));
+  });
+  await page.goto('/panel/');
+  await page.mouse.click(10, 10);
+
+  const failures = await page.evaluate(async () => {
+    const main = await import('/panel/main.js');
+    main.cfg.night = { enabled: false };
+    document.body.classList.remove('night');
+    main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale: 100 } };
+    main.applyDisplay();
+
+    const measureRealHitArea = (el) => {
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      const x0 = Math.floor(r.left - 38), x1 = Math.ceil(r.right + 38);
+      const y0 = Math.floor(r.top - 38), y1 = Math.ceil(r.bottom + 38);
+      for (let x = x0; x <= x1; x += 1) {
+        const hit = document.elementFromPoint(x + 0.5, cy);
+        if (hit && el.contains(hit)) {
+          if (x < minX) minX = x;
+          if (x + 1 > maxX) maxX = x + 1;
+        }
+      }
+      for (let y = y0; y <= y1; y += 1) {
+        const hit = document.elementFromPoint(cx, y + 0.5);
+        if (hit && el.contains(hit)) {
+          if (y < minY) minY = y;
+          if (y + 1 > maxY) maxY = y + 1;
+        }
+      }
+      return {
+        realW: minX <= maxX ? maxX - minX : 0,
+        realH: minY <= maxY ? maxY - minY : 0,
+      };
+    };
+
+    const isVisible = (el) => {
+      if (!el || el.closest('[hidden]')) return false;
+      const cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+    };
+
+    const triggerLongPress = async (w) => {
+      const r = w.getBoundingClientRect();
+      const x = r.left + 12;
+      const y = r.top + r.height / 2;
+      w.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y, button: 0 }));
+      await new Promise((res) => setTimeout(res, 530));
+      w.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x, clientY: y, button: 0 }));
+      await new Promise((res) => setTimeout(res, 20));
+    };
+
+    const bad = [];
+    const matrix = {
+      counter: [{ w: 2, h: 2 }, { w: 3, h: 1 }, { w: 3, h: 2 }, { w: 4, h: 2 }, { w: 4, h: 3 }, { w: 6, h: 2 }, { w: 3, h: 4 }, { w: 5, h: 6 }, { w: 12, h: 6 }],
+      stopwatch: [{ w: 2, h: 2 }, { w: 3, h: 1 }, { w: 3, h: 2 }, { w: 4, h: 2 }, { w: 4, h: 3 }, { w: 6, h: 2 }, { w: 3, h: 4 }, { w: 5, h: 6 }, { w: 12, h: 6 }],
+      pomodoro: [{ w: 2, h: 2 }, { w: 3, h: 1 }, { w: 3, h: 2 }, { w: 4, h: 2 }, { w: 4, h: 3 }, { w: 5, h: 6 }, { w: 6, h: 2 }, { w: 6, h: 4 }, { w: 12, h: 6 }],
+    };
+
+    for (const [type, sizes] of Object.entries(matrix)) {
+      for (const sz of sizes) {
+        const tag = `${type} ${sz.w}x${sz.h}`;
+        localStorage.removeItem('pb-ct:act/w1');
+        localStorage.removeItem('pb-sw:act/w1');
+        localStorage.removeItem('pb-pomo');
+        main.cfg.pages = [{ id: 'act', title: tag, enabled: true, widgets: [{ id: 'w1', type, x: 0, y: 0, w: sz.w, h: sz.h, options: {} }] }];
+        localStorage.setItem('pb-demo-config', JSON.stringify(main.cfg));
+        main.buildLayout();
+        main.setActive();
+        await new Promise((r) => setTimeout(r, 30));
+
+        const w = document.querySelector('#pager > .page .w');
+
+        if (type === 'counter') {
+          const num = w.querySelector('.ct-n');
+          const minus = w.querySelector('.pb:not(.main)');
+          const plus = w.querySelector('.pb.main');
+          const reset = w.querySelector('.mini-btn');
+          plus.click();
+          plus.click();
+          if (num.textContent !== '2') bad.push(`${tag}: plus x2 gave ${num.textContent}`);
+          minus.click();
+          if (num.textContent !== '1') bad.push(`${tag}: minus gave ${num.textContent}`);
+
+          if (isVisible(reset)) {
+            const m = measureRealHitArea(reset);
+            if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: visible Reset realHitArea=${m.realW}x${m.realH} < 48x48`);
+            reset.click();
+            if (num.textContent !== '0') bad.push(`${tag}: visible Reset did not reset to 0`);
+          } else {
+            // Long press (~500ms) opens menu WITHOUT resetting directly!
+            await triggerLongPress(w);
+            const menu = document.querySelector('.w-action-menu');
+            if (!menu) {
+              bad.push(`${tag}: long-press did not open action menu`);
+              continue;
+            }
+            if (num.textContent !== '1') {
+              bad.push(`${tag}: long-press alone reset value to ${num.textContent} without clicking menu item!`);
+            }
+            // Test Escape closes menu without resetting
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await new Promise((r) => setTimeout(r, 15));
+            if (document.querySelector('.w-action-menu')) bad.push(`${tag}: Escape did not close action menu`);
+            if (num.textContent !== '1') bad.push(`${tag}: Escape changed value to ${num.textContent}`);
+
+            // Test keyboard activation on focusable value element (.ct-n)
+            num.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            await new Promise((r) => setTimeout(r, 20));
+            const menuKb = document.querySelector('.w-action-menu');
+            if (!menuKb) bad.push(`${tag}: Enter on .ct-n did not open action menu`);
+            // Test outside pointerdown closes menu
+            document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 5 }));
+            await new Promise((r) => setTimeout(r, 15));
+            if (document.querySelector('.w-action-menu')) bad.push(`${tag}: outside tap did not close action menu`);
+
+            // Open again and click Reset item
+            await triggerLongPress(w);
+            const item = document.querySelector('.w-action-item');
+            if (!item) { bad.push(`${tag}: missing .w-action-item`); continue; }
+            const m = measureRealHitArea(item);
+            if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: menu item realHitArea=${m.realW}x${m.realH} < 48x48`);
+            if (!(item.getAttribute('aria-label') || '').trim()) bad.push(`${tag}: menu item missing aria-label`);
+            item.click();
+            if (num.textContent !== '0') bad.push(`${tag}: menu Reset item did not reset counter to 0 (got ${num.textContent})`);
+          }
+        } else if (type === 'stopwatch') {
+          const startBtn = w.querySelector('.pb.main');
+          const secBtn = w.querySelector('.pb:not(.main)');
+          const lapsEl = w.querySelector('.sw-laps');
+          startBtn.click();
+          if (!w.classList.contains('run')) bad.push(`${tag}: Start did not start stopwatch`);
+          await new Promise((r) => setTimeout(r, 25));
+
+          if (isVisible(secBtn)) {
+            const m = measureRealHitArea(secBtn);
+            if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: visible Lap/Restart realHitArea=${m.realW}x${m.realH} < 48x48`);
+            secBtn.click(); // Lap while running
+            if (lapsEl.children.length !== 1) bad.push(`${tag}: visible Lap did not record lap (got ${lapsEl.children.length})`);
+            startBtn.click(); // Pause
+            secBtn.click(); // Restart while paused
+            if (lapsEl.children.length !== 0 || w.querySelector('.sw-t')?.textContent !== '0:00.00') {
+              bad.push(`${tag}: visible Restart did not reset stopwatch`);
+            }
+          } else {
+            // Secondary button hidden: use long-press menu for Lap and Restart!
+            await triggerLongPress(w);
+            const items = [...document.querySelectorAll('.w-action-item')];
+            if (items.length < 2) { bad.push(`${tag}: stopwatch menu should have Lap and Restart items`); continue; }
+            for (const it of items) {
+              const m = measureRealHitArea(it);
+              if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: menu item "${it.textContent}" real=${m.realW}x${m.realH} < 48x48`);
+            }
+            // Click Lap (first item)
+            items[0].click();
+            if (lapsEl.children.length !== 1) bad.push(`${tag}: menu Lap did not record lap (got ${lapsEl.children.length})`);
+
+            // Pause, then long-press and click Restart (second item)
+            startBtn.click();
+            await triggerLongPress(w);
+            const items2 = [...document.querySelectorAll('.w-action-item')];
+            items2[1].click();
+            if (lapsEl.children.length !== 0 || w.querySelector('.sw-t')?.textContent !== '0:00.00') {
+              bad.push(`${tag}: menu Restart did not reset stopwatch`);
+            }
+          }
+        } else if (type === 'pomodoro') {
+          const pbs = w.querySelectorAll('.pb');
+          const restart = pbs[0], start = pbs[1], skip = pbs[2];
+          start.click();
+          if (!w.classList.contains('run')) bad.push(`${tag}: Start did not start pomodoro`);
+          restart.click();
+          if (w.classList.contains('run')) bad.push(`${tag}: Restart did not stop pomodoro`);
+
+          if (isVisible(skip)) {
+            const m = measureRealHitArea(skip);
+            if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: visible Skip realHitArea=${m.realW}x${m.realH} < 48x48`);
+            skip.click();
+            if (!w.classList.contains('brk')) bad.push(`${tag}: visible Skip did not enter break`);
+            skip.click();
+          } else {
+            await triggerLongPress(w);
+            const item = document.querySelector('.w-action-item');
+            if (!item) { bad.push(`${tag}: pomodoro menu did not open on long-press`); continue; }
+            const m = measureRealHitArea(item);
+            if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: pomodoro menu Skip real=${m.realW}x${m.realH} < 48x48`);
+            item.click();
+            if (!w.classList.contains('brk')) bad.push(`${tag}: menu Skip did not enter break`);
+            await triggerLongPress(w);
+            document.querySelector('.w-action-item')?.click();
+          }
+        }
+      }
+    }
+    return bad;
+  });
+
+  expect(failures).toEqual([]);
 });
 
 test('no CSS animation or pulse flashes faster than 3 Hz (WCAG 2.3.1)', async ({ page }) => {

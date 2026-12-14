@@ -3,7 +3,7 @@ import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
 import { invalidateDeckState, deckState, listenToggleButton } from './controls.js';
 import { parseWidgets } from './stack.js';
-import { every } from './helpers.js';
+import { bindHiddenActionsMenu, every } from './helpers.js';
 
 function bindProcessLink(box, sortTarget) {
   if (!hasProcessesPage()) return;
@@ -1975,6 +1975,24 @@ W.pomodoro = {
       st.endsAt = null; st.left = total(); save(); render();
     });
     skip.addEventListener('click', () => { haptic(); advance(true); render(); });
+    bindHiddenActionsMenu(box, time, () => [
+      {
+        control: skip,
+        label: () => t('w.a.skip'),
+        iconEl: () => icon('skip-forward'),
+        run: () => { haptic(); advance(true); render(); },
+      },
+      {
+        control: reset,
+        label: () => t('w.a.restart'),
+        iconEl: () => icon('rotate-ccw'),
+        run: () => {
+          haptic();
+          if (!st.endsAt && st.left === total()) { st.step = 0; st.round = 0; }
+          st.endsAt = null; st.left = total(); save(); render();
+        },
+      },
+    ]);
     return {
       update: render,
       destroy() {
