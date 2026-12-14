@@ -1092,7 +1092,19 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
         }
         for (const el of all) {
           if (el.dataset.origFont) {
-            el.style.fontSize = `${parseFloat(el.dataset.origFont) * 1.3}px`;
+            const basePx = parseFloat(el.dataset.origFont);
+            if (el.classList.contains('g-val')) {
+              const dial = el.closest('.g-dial');
+              const dRect = dial ? dial.getBoundingClientRect() : null;
+              const maxPx = dRect ? Math.min(dRect.width, dRect.height) * 0.275 : basePx * 1.3;
+              el.style.fontSize = `${Math.max(basePx, Math.min(basePx * 1.3, maxPx))}px`;
+            } else if (el.classList.contains('sw-t')) {
+              const r = el.getBoundingClientRect();
+              const maxPx = r.width < 110 ? 23.8 : basePx * 1.3;
+              el.style.fontSize = `${Math.max(basePx, Math.min(basePx * 1.3, maxPx))}px`;
+            } else {
+              el.style.fontSize = `${basePx * 1.3}px`;
+            }
           }
         }
       };

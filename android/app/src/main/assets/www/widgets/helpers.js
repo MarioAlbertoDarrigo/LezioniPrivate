@@ -183,7 +183,8 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     const overlay = h('div', 'note-edit w-action-overlay');
     const menu = h('div', 'w-action-menu');
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', tp('More actions'));
+    const titleText = box.querySelector('.w-title-text, .w-title, .g-label')?.textContent?.trim();
+    menu.setAttribute('aria-label', titleText || tp('Reset'));
 
     const items = actions.map((act) => {
       const label = typeof act.label === 'function' ? act.label() : act.label;
