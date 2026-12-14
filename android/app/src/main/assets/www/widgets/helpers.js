@@ -140,6 +140,10 @@ export function canKillAnywhere() {
   return (cfg.pages || []).some((p) => p.enabled !== false && (p.widgets || []).some((w) => w.type === 'processes' && w.options?.allowKill !== false));
 }
 
+/**
+ * Cleanly extracts the localized widget title for the action menu and focusable value without concatenating
+ * child buttons (such as 'Reset' in Counter or 'Today' in Computer Time).
+ */
 function getWidgetMenuTitle(box) {
   const titleEl = box.querySelector('.w-title-text') || box.querySelector('.w-title');
   if (titleEl) {
@@ -148,11 +152,21 @@ function getWidgetMenuTitle(box) {
     const txt = clone.textContent.trim();
     if (txt) return txt;
   }
-  if (box.classList.contains('w-pomodoro')) return t('w.pomodoro');
-  if (box.classList.contains('w-counter')) return t('w.counter');
-  if (box.classList.contains('w-stopwatch')) return t('w.stopwatch');
-  if (box.classList.contains('w-volume')) return t('w.volume');
-  return t('w.timer');
+  const I = window.PhoneBoxI18n;
+  const pick = (key, catName, panName) => {
+    const fromT = t(key);
+    if (fromT && fromT !== key) return fromT;
+    if (catName && I?.tc) {
+      const fromCat = I.tc(catName);
+      if (fromCat && fromCat !== catName) return fromCat;
+    }
+    return tp(panName || catName);
+  };
+  if (box.classList.contains('w-pomodoro')) return pick('w.pomodoro', 'Pomodoro', 'Pomodoro');
+  if (box.classList.contains('w-counter')) return pick('w.counter', 'Counter', 'Counter');
+  if (box.classList.contains('w-stopwatch')) return pick('w.stopwatch', 'Stopwatch', 'Stopwatch');
+  if (box.classList.contains('w-volume')) return pick('w.volume', 'Volume', 'Volume');
+  return pick('w.timer', 'Quick timer', 'Timer');
 }
 
 /**
@@ -175,15 +189,20 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
 
   let activeOverlay = null;
   let releaseArmed = true;
+  let holdPointerId = null;
+  let lastHoldReleaseAt = 0;
+  let lastTouchEventAt = 0;
 
   const syncAria = () => {
     if (!focusEl) return;
     if (visibleActions().length > 0) {
+      focusEl.setAttribute('role', 'button');
       focusEl.setAttribute('tabindex', '0');
       focusEl.setAttribute('aria-haspopup', 'menu');
       focusEl.setAttribute('aria-expanded', activeOverlay ? 'true' : 'false');
       focusEl.setAttribute('aria-label', getWidgetMenuTitle(box));
     } else {
+      focusEl.removeAttribute('role');
       focusEl.removeAttribute('tabindex');
       focusEl.removeAttribute('aria-haspopup');
       focusEl.removeAttribute('aria-expanded');
@@ -234,12 +253,13 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
         btn.setAttribute('aria-disabled', 'true');
       }
       let itemPressedAfterRelease = false;
-      const armItem = () => {
-        if (releaseArmed) itemPressedAfterRelease = true;
-      };
-      btn.addEventListener('pointerdown', armItem);
-      btn.addEventListener('touchstart', armItem, { passive: true });
-      btn.addEventListener('mousedown', armItem);
+      // Arm item ONLY on a genuine pointerdown after the opening hold has been released (never on compatibility mousedown!)
+      btn.addEventListener('pointerdown', (ev) => {
+        if (!releaseArmed) return;
+        if (openedFromHold && holdPointerId !== null && ev.pointerId === holdPointerId) return;
+        if (ev.pointerType === 'mouse' && (ev.sourceCapabilities?.firesTouchEvents || Date.now() - lastTouchEventAt < 800)) return;
+        itemPressedAfterRelease = true;
+      });
       btn.addEventListener('keydown', (ev) => {
         if ((ev.key === 'Enter' || ev.key === ' ') && !isDisabled) {
           ev.preventDefault();
@@ -254,9 +274,7 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
           e.preventDefault();
           return;
         }
-        // A synthetic click from the release of the long-press touch/pointer that opened the menu must be discarded!
-        // Only allow pointer/mouse/touch click if a fresh pointerdown/touchstart occurred on the item AFTER the menu opened
-        // and AFTER the opening long-press was released (or if triggered programmatically in tests when releaseArmed is true).
+        // Discard any click from the release of the long-press touch/pointer or synthetic compatibility mouse events!
         if (!releaseArmed || (openedFromHold && !itemPressedAfterRelease)) {
           e.preventDefault();
           return;
@@ -288,13 +306,24 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     menu.style.top = `${Math.min(maxTop, Math.max(minTop, targetTop))}px`;
     menu.style.transform = 'none';
 
-    const onReleaseInitialHold = () => {
+    const onReleaseInitialHold = (ev) => {
+      if (ev.type.startsWith('touch')) {
+        lastTouchEventAt = Date.now();
+        // Suppress Chromium's synthetic compatibility mousedown/mouseup/click after touchend of the opening long-press!
+        if (!releaseArmed && ev.cancelable) ev.preventDefault();
+      }
       if (!releaseArmed) {
-        setTimeout(() => { releaseArmed = true; }, 0);
+        lastHoldReleaseAt = Date.now();
+        setTimeout(() => {
+          releaseArmed = true;
+          holdPointerId = null;
+        }, 0);
       }
     };
     const onDownAway = (ev) => {
+      if (ev.type.startsWith('touch')) lastTouchEventAt = Date.now();
       if (!releaseArmed) return;
+      if (Date.now() - lastHoldReleaseAt < 40) return;
       if (!menu.contains(ev.target)) {
         ev.stopPropagation();
         closeMenu();
@@ -322,12 +351,16 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     };
 
     document.addEventListener('pointerup', onReleaseInitialHold, true);
-    document.addEventListener('touchend', onReleaseInitialHold, true);
+    document.addEventListener('pointercancel', onReleaseInitialHold, true);
+    document.addEventListener('touchend', onReleaseInitialHold, { capture: true, passive: false });
+    document.addEventListener('touchcancel', onReleaseInitialHold, { capture: true, passive: false });
     document.addEventListener('mouseup', onReleaseInitialHold, true);
 
     overlay.cleanup = () => {
       document.removeEventListener('pointerup', onReleaseInitialHold, true);
+      document.removeEventListener('pointercancel', onReleaseInitialHold, true);
       document.removeEventListener('touchend', onReleaseInitialHold, true);
+      document.removeEventListener('touchcancel', onReleaseInitialHold, true);
       document.removeEventListener('mouseup', onReleaseInitialHold, true);
       document.removeEventListener('pointerdown', onDownAway, true);
       document.removeEventListener('touchstart', onDownAway, true);
@@ -354,11 +387,12 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     lpStart = null;
   };
 
-  const startHold = (x, y, target) => {
-    if (target.closest?.('button, [role="button"], .vb, input, select, textarea, a[href]')) return;
+  const startHold = (x, y, target, pId = null) => {
+    if (target.closest?.('button, [role="button"]:not(.ct-n):not(.sw-t):not(.g-val):not(.vb-v), .vb, input, select, textarea, a[href]')) return;
     syncAria();
     if (!visibleActions().length) return;
     clearLp();
+    if (pId !== null) holdPointerId = pId;
     lpStart = [x, y];
     lpTimer = setTimeout(() => {
       lpTimer = 0;
@@ -369,12 +403,14 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
 
   box.addEventListener('pointerdown', (e) => {
     if (e.button && e.button !== 0) return;
-    startHold(e.clientX, e.clientY, e.target);
+    if (e.pointerType === 'touch') lastTouchEventAt = Date.now();
+    startHold(e.clientX, e.clientY, e.target, e.pointerId);
   });
   box.addEventListener('touchstart', (e) => {
+    lastTouchEventAt = Date.now();
     const t0 = e.touches?.[0];
     if (!t0) return;
-    startHold(t0.clientX, t0.clientY, e.target);
+    startHold(t0.clientX, t0.clientY, e.target, null);
   }, { passive: true });
   box.addEventListener('pointermove', (e) => {
     if (lpStart && Math.hypot(e.clientX - lpStart[0], e.clientY - lpStart[1]) > 10) clearLp();

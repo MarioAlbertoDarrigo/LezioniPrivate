@@ -249,8 +249,13 @@ W.counter = {
     box.style.setProperty('--q', o.color || 'var(--gpuclock)');
     box.append(h('div', 'timer-layout', h('div', 'w-title', h('span', 'w-title-text', o.label || en('Counter')), reset), num, h('div', 'pomo-btns', minus, plus)));
     // "Start from zero every day" also when the panel stays open over midnight (it is never rebuilt then)
-    const fresh = () => { const today = new Date().toDateString(); if (o.daily !== false && st.day !== today) { st = { n: 0, day: today }; num.textContent = st.n; } };
-    const set = (n) => { st.n = n; st.day = new Date().toDateString(); store.set(key, st); num.textContent = st.n; };
+    const setDigits = () => {
+      const len = String(st.n ?? 0).length;
+      if (len >= 2) num.dataset.digits = String(Math.min(len, 6));
+      else delete num.dataset.digits;
+    };
+    const fresh = () => { const today = new Date().toDateString(); if (o.daily !== false && st.day !== today) { st = { n: 0, day: today }; num.textContent = st.n; setDigits(); } };
+    const set = (n) => { st.n = n; st.day = new Date().toDateString(); store.set(key, st); num.textContent = st.n; setDigits(); };
     plus.addEventListener('click', () => { haptic(); fresh(); set(st.n + step); });
     minus.addEventListener('click', () => { haptic(); fresh(); set(st.n - step); });
     reset.addEventListener('click', () => { haptic(); set(0); });
@@ -264,6 +269,7 @@ W.counter = {
     ]);
     fresh();
     num.textContent = st.n;
+    setDigits();
     return { update: fresh };
   },
 };

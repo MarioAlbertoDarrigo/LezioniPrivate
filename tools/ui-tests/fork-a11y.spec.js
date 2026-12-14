@@ -416,6 +416,12 @@ test('locale-zz-fork.js has valid translations in all 25 languages without forei
   const issues = await page.evaluate(() => {
     const I18n = window.PhoneBoxI18n;
     const keys = [
+      'w.pomodoro',
+      'w.counter',
+      'w.stopwatch',
+      'w.volume',
+      'w.timer',
+      'w.a.reset',
       'w.mediaPrev',
       'w.mediaPlayPause',
       'w.mediaNext',
@@ -452,6 +458,16 @@ test('locale-zz-fork.js has valid translations in all 25 languages without forei
         if (code !== 'hi' && devanagari.test(val)) problems.push(`${code}:${k} contains Devanagari: ${val}`);
         if (code !== 'th' && thai.test(val)) problems.push(`${code}:${k} contains Thai: ${val}`);
         if (!['zh', 'zh-Hant', 'ja'].includes(code) && cjk.test(val)) problems.push(`${code}:${k} contains CJK: ${val}`);
+      }
+      const panelDict = I18n.PANEL?.[code] || {};
+      if (code === 'de' && panelDict.Reset !== 'Zurücksetzen') {
+        problems.push(`de:PANEL.Reset expected "Zurücksetzen", got "${panelDict.Reset}"`);
+      }
+      if (code === 'fr' && panelDict.Reset !== 'Réinitialiser') {
+        problems.push(`fr:PANEL.Reset expected "Réinitialiser", got "${panelDict.Reset}"`);
+      }
+      if (code !== 'en' && (!panelDict.Pomodoro || /^w\./.test(panelDict.Pomodoro))) {
+        problems.push(`${code}:PANEL.Pomodoro invalid: "${panelDict.Pomodoro}"`);
       }
     }
     return problems;
@@ -1008,6 +1024,15 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
     'counter:3x4': [46.80, 60.84],
     'counter:5x6': [84.80, 110.24],
     'counter:12x6': [150.24, 195.31],
+    'volume:2x2': [12.00, 15.60],
+    'volume:3x1': [12.00, 15.60],
+    'volume:3x2': [12.00, 15.60],
+    'volume:4x2': [12.00, 15.60],
+    'volume:4x3': [13.00, 16.90],
+    'volume:6x2': [12.00, 15.60],
+    'volume:3x4': [18.10, 23.50],
+    'volume:5x6': [22.00, 28.60],
+    'volume:12x6': [22.00, 28.60],
   };
   const dfTitleMinWidthByTypeSize = {
     'counter:2x2': 45.0,
@@ -1094,6 +1119,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
         for (const el of all) {
           if (el.dataset.origFont) {
             if (el.matches('.ct-n') && w.clientHeight < 120 && w.clientWidth < 150) continue;
+            if (el.matches('svg, svg *')) continue;
             const basePx = parseFloat(el.dataset.origFont);
             el.style.fontSize = `${basePx * 1.3}px`;
           }
@@ -1130,16 +1156,21 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
           const inspectState = (stateLabel) => {
             // m3: Verify zero internal card scroll overflow (scrollWidth <= clientWidth && scrollHeight <= clientHeight)
             if (w.scrollWidth > w.clientWidth || w.scrollHeight > w.clientHeight) {
+              const wr = w.getBoundingClientRect();
+              const childrenInfo = [...w.children].map((c) => {
+                const cr = c.getBoundingClientRect();
+                return `${c.className}[top=${(cr.top - wr.top).toFixed(1)},bot=${(cr.bottom - wr.top).toFixed(1)},h=${cr.height.toFixed(1)},sh=${c.scrollHeight}]`;
+              }).join(' | ');
               bad.push(
-                `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: card scroll overflow (${w.scrollWidth}x${w.scrollHeight} > ${w.clientWidth}x${w.clientHeight})`
+                `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: card scroll overflow (${w.scrollWidth}x${w.scrollHeight} > ${w.clientWidth}x${w.clientHeight}) [${childrenInfo}]`
               );
             }
 
-            // PO-2 & m6: Verify main value font-size >= df016649 at BOTH 100% AND 130% app!
-            if (stateLabel === 'init' && ['pomodoro', 'stopwatch', 'counter'].includes(type)) {
+            // PO-2 & Blocker-2 & m6: Verify main value font-size >= df016649 at BOTH 100% AND 130% app (and 130% sys for volume)!
+            if (stateLabel === 'init' && ['pomodoro', 'stopwatch', 'counter', 'volume'].includes(type)) {
               const sizeKey = `${sz.w}x${sz.h}`;
               const typeSizeKey = `${type}:${sizeKey}`;
-              const valEl = w.querySelector('.g-val, .sw-t, .ct-n');
+              const valEl = w.querySelector('.g-val, .sw-t, .ct-n, .vb-v');
               const valFont = parseFloat(getComputedStyle(valEl).fontSize);
               const refPair = dfValueFontByTypeSize[typeSizeKey] || [12, 15.6];
               if (scaleMode === '100%') {
@@ -1148,10 +1179,10 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
                 if (valFont < minFont - 0.1) {
                   bad.push(`${typeSizeKey}@100%: value font-size ${valFont.toFixed(2)}px < df016649 ${minFont.toFixed(2)}px`);
                 }
-              } else if (scaleMode === 'app-130%') {
+              } else if (scaleMode === 'app-130%' || (type === 'volume' && scaleMode === 'sys-textzoom-130%')) {
                 const minFont130 = refPair[1];
                 if (valFont < minFont130 - 0.1) {
-                  bad.push(`${typeSizeKey}@app-130%: value font-size ${valFont.toFixed(2)}px < df016649 ${minFont130.toFixed(2)}px`);
+                  bad.push(`${typeSizeKey}@${scaleMode}: value font-size ${valFont.toFixed(2)}px < df016649 ${minFont130.toFixed(2)}px`);
                 }
               }
               if (scaleMode === '100%' && (type === 'counter' || type === 'stopwatch')) {
@@ -1161,6 +1192,14 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
                 if (titleW < minTitleW - 0.5) {
                   bad.push(`${type} ${sizeKey}: .w-title width ${titleW.toFixed(1)}px < minimum readable ${minTitleW}px`);
                 }
+              }
+            }
+
+            // Blocker-3: Counter 4x3 MUST have visible Reset (.mini-btn), and Counter 2x2 .ct-n box must never invade .pomo-btns
+            if (type === 'counter' && sz.w === 4 && sz.h === 3) {
+              const mb = w.querySelector('.mini-btn');
+              if (!mb || getComputedStyle(mb).display === 'none') {
+                bad.push(`counter 4x3@${scaleMode}: Reset (.mini-btn) must be visible in 4x3`);
               }
             }
 
@@ -1236,7 +1275,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
               return cs.display !== 'none' && cs.visibility !== 'hidden' && !b.closest('[hidden]') && b.getBoundingClientRect().width > 0;
             });
 
-            // Verify zero overlap between effective hit areas (::after) of visible primary buttons
+            // Verify zero overlap between effective hit areas (::after) of visible primary buttons AND between timer preset chips
             const primaryBtns = visibleBtns.filter((b) => b.matches('.pb, .mini-btn, .ic'));
             for (let i = 0; i < primaryBtns.length; i++) {
               for (let j = i + 1; j < primaryBtns.length; j++) {
@@ -1247,6 +1286,20 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
                 if (ox > 0.5 && oy > 0.5) {
                   bad.push(
                     `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: button ${primaryBtns[i].className} hit area overlaps ${primaryBtns[j].className} by ${ox.toFixed(1)}x${oy.toFixed(1)}`
+                  );
+                }
+              }
+            }
+            const chipBtns = visibleBtns.filter((b) => b.matches('.chip-btn'));
+            for (let i = 0; i < chipBtns.length; i++) {
+              for (let j = i + 1; j < chipBtns.length; j++) {
+                const a = chipBtns[i].getBoundingClientRect();
+                const b = chipBtns[j].getBoundingClientRect();
+                const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+                const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+                if (ox > 0.5 && oy > 0.5) {
+                  bad.push(
+                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: chip-btn "${chipBtns[i].textContent}" overlaps "${chipBtns[j].textContent}" by ${ox.toFixed(1)}x${oy.toFixed(1)}`
                   );
                 }
               }
@@ -1375,7 +1428,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
               }
             }
 
-            const controls = [...w.querySelectorAll('button, [role="button"], .vb')].filter((el) => {
+            const controls = [...w.querySelectorAll('button, [role="button"]:not(.ct-n):not(.sw-t):not(.g-val):not(.vb-v), .vb')].filter((el) => {
               const cs = getComputedStyle(el);
               if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) return false;
               const r = el.getBoundingClientRect();
@@ -1447,6 +1500,29 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
             const minus = w.querySelector('.pb:not(.main)');
             const plus = w.querySelector('.pb.main');
             const reset = w.querySelector('.mini-btn');
+            // Blocker-3: Verify multi-digit counter values ('-12', '12', '123', '999') have 0.0 px overlap with buttons and card!
+            for (const testVal of ['-12', '12', '123', '999']) {
+              num.textContent = testVal;
+              num.dataset.digits = String(testVal.length);
+              if (scaleMode === 'sys-textzoom-130%') {
+                num.style.fontSize = '';
+                delete num.dataset.origFont;
+                const px = parseFloat(getComputedStyle(num).fontSize);
+                num.dataset.origFont = String(px);
+                num.style.fontSize = `${px * 1.3}px`;
+              }
+              inspectState(`digits:${testVal}`);
+            }
+            num.textContent = '0';
+            delete num.dataset.digits;
+            if (scaleMode === 'sys-textzoom-130%') {
+              num.style.fontSize = '';
+              delete num.dataset.origFont;
+              const px = parseFloat(getComputedStyle(num).fontSize);
+              num.dataset.origFont = String(px);
+              num.style.fontSize = `${px * 1.3}px`;
+            }
+
             clickElCenter(minus);
             if (num.textContent !== '-1') bad.push(`counter ${sz.w}x${sz.h}@${scaleMode}: minus gave ${num.textContent}`);
             clickElCenter(plus);
@@ -1592,7 +1668,7 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
     const checkMenuSpec = (menu, tag) => {
       if (!menu) return;
       const ariaLbl = (menu.getAttribute('aria-label') || '').trim();
-      if (!ariaLbl || ariaLbl === 'CounterReset' || ariaLbl === 'Focus') {
+      if (!ariaLbl || ariaLbl === 'CounterReset' || ariaLbl === 'Focus' || /^w\./.test(ariaLbl)) {
         bad.push(`${tag}: invalid menu aria-label "${ariaLbl}"`);
       }
       const bg = getComputedStyle(menu).backgroundColor;
@@ -1640,16 +1716,16 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
           if (num.textContent !== '1') bad.push(`${tag}: minus gave ${num.textContent}`);
 
           if (isVisible(reset)) {
-            if (focusEl.hasAttribute('tabindex') || focusEl.hasAttribute('aria-haspopup')) {
-              bad.push(`${tag}: focusEl should NOT have tabindex/aria-haspopup when all controls are visible`);
+            if (focusEl.hasAttribute('role') || focusEl.hasAttribute('tabindex') || focusEl.hasAttribute('aria-haspopup')) {
+              bad.push(`${tag}: focusEl should NOT have role/tabindex/aria-haspopup when all controls are visible`);
             }
             const m = measureRealHitArea(reset);
             if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: visible Reset realHitArea=${m.realW}x${m.realH} < 48x48`);
             reset.click();
             if (num.textContent !== '0') bad.push(`${tag}: visible Reset did not reset to 0`);
           } else {
-            if (focusEl.getAttribute('tabindex') !== '0' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
-              bad.push(`${tag}: focusEl must have tabindex="0" and aria-haspopup="menu" when secondary controls are hidden`);
+            if (focusEl.getAttribute('role') !== 'button' || focusEl.getAttribute('tabindex') !== '0' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
+              bad.push(`${tag}: focusEl must have role="button", tabindex="0" and aria-haspopup="menu" when secondary controls are hidden`);
             }
             // Long press (~500ms) opens menu WITHOUT resetting directly!
             await triggerLongPress(w);
@@ -1694,8 +1770,8 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
           const lapsEl = w.querySelector('.sw-laps');
 
           if (isVisible(secBtn)) {
-            if (focusEl.hasAttribute('tabindex') || focusEl.hasAttribute('aria-haspopup')) {
-              bad.push(`${tag}: focusEl should NOT have tabindex/aria-haspopup when all controls are visible`);
+            if (focusEl.hasAttribute('role') || focusEl.hasAttribute('tabindex') || focusEl.hasAttribute('aria-haspopup')) {
+              bad.push(`${tag}: focusEl should NOT have role/tabindex/aria-haspopup when all controls are visible`);
             }
             const m = measureRealHitArea(secBtn);
             if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: visible Lap/Restart realHitArea=${m.realW}x${m.realH} < 48x48`);
@@ -1710,8 +1786,8 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
               bad.push(`${tag}: visible Restart did not reset stopwatch and stay stopped`);
             }
           } else {
-            if (focusEl.getAttribute('tabindex') !== '0' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
-              bad.push(`${tag}: focusEl must have tabindex="0" and aria-haspopup="menu" when secondary controls are hidden`);
+            if (focusEl.getAttribute('role') !== 'button' || focusEl.getAttribute('tabindex') !== '0' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
+              bad.push(`${tag}: focusEl must have role="button", tabindex="0" and aria-haspopup="menu" when secondary controls are hidden`);
             }
             // PO-9: When stopped, Lap item in menu must be disabled (disabled + aria-disabled="true")
             await triggerLongPress(w);
@@ -1768,8 +1844,8 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
           if (w.classList.contains('run')) bad.push(`${tag}: Restart did not stop pomodoro`);
 
           if (isVisible(skip)) {
-            if (focusEl.hasAttribute('tabindex') || focusEl.hasAttribute('aria-haspopup')) {
-              bad.push(`${tag}: focusEl should NOT have tabindex/aria-haspopup when all controls are visible`);
+            if (focusEl.hasAttribute('role') || focusEl.hasAttribute('tabindex') || focusEl.hasAttribute('aria-haspopup')) {
+              bad.push(`${tag}: focusEl should NOT have role/tabindex/aria-haspopup when all controls are visible`);
             }
             const m = measureRealHitArea(skip);
             if (m.realW < 48 || m.realH < 48) bad.push(`${tag}: visible Skip realHitArea=${m.realW}x${m.realH} < 48x48`);
@@ -1777,8 +1853,8 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
             if (!w.classList.contains('brk')) bad.push(`${tag}: visible Skip did not enter break`);
             skip.click();
           } else {
-            if (focusEl.getAttribute('tabindex') !== '0' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
-              bad.push(`${tag}: focusEl must have tabindex="0" and aria-haspopup="menu" when secondary controls are hidden`);
+            if (focusEl.getAttribute('role') !== 'button' || focusEl.getAttribute('tabindex') !== '0' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
+              bad.push(`${tag}: focusEl must have role="button", tabindex="0" and aria-haspopup="menu" when secondary controls are hidden`);
             }
             await triggerLongPress(w);
             const menu = document.querySelector('.w-action-menu');
@@ -1796,12 +1872,12 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
         } else if (type === 'volume') {
           const pbs = w.querySelectorAll('.pb');
           if (isVisible(pbs[1]) && isVisible(pbs[2])) {
-            if (focusEl.hasAttribute('tabindex') || focusEl.hasAttribute('aria-haspopup')) {
-              bad.push(`${tag}: focusEl should NOT have tabindex/aria-haspopup when all controls are visible`);
+            if (focusEl.hasAttribute('role') || focusEl.hasAttribute('tabindex') || focusEl.hasAttribute('aria-haspopup')) {
+              bad.push(`${tag}: focusEl should NOT have role/tabindex/aria-haspopup when all controls are visible`);
             }
           } else {
-            if (focusEl.getAttribute('tabindex') !== '0' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
-              bad.push(`${tag}: focusEl must have tabindex="0" and aria-haspopup="menu" when secondary controls are hidden`);
+            if (focusEl.getAttribute('role') !== 'button' || focusEl.getAttribute('tabindex') !== '0' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
+              bad.push(`${tag}: focusEl must have role="button", tabindex="0" and aria-haspopup="menu" when secondary controls are hidden`);
             }
             await triggerLongPress(w);
             const menu = document.querySelector('.w-action-menu');
@@ -1892,6 +1968,179 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
   });
 
   expect(failures).toEqual([]);
+});
+
+test('real CDP touch long-press (Input.dispatchTouchEvent) opens action menu without activating item on release, and next tap activates item', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      display: { language: 'it', idleReturnSec: 0 },
+      pages: [{ id: 'cdp', title: 'CDP Touch', enabled: true, widgets: [] }],
+    }));
+  });
+
+  await page.goto('/panel/');
+  await expect(page.locator('#pager')).toBeVisible();
+
+  const client = await page.context().newCDPSession(page);
+  const cases = [
+    { type: 'counter', w: 2, h: 2 },
+    { type: 'counter', w: 3, h: 2 },
+    { type: 'pomodoro', w: 2, h: 2 },
+    { type: 'pomodoro', w: 3, h: 2 },
+    { type: 'volume', w: 2, h: 2 },
+    { type: 'volume', w: 3, h: 1 },
+    { type: 'stopwatch', w: 3, h: 1 },
+    { type: 'stopwatch', w: 3, h: 2 },
+  ];
+
+  let idx = 0;
+  for (const c of cases) {
+    idx++;
+    const tag = `${c.type} ${c.w}x${c.h}`;
+    // First configure widget and find the exact coordinates of the first .w-action-item
+    const targetPoint = await page.evaluate(async ({ type, w, h, tag, idx }) => {
+      const main = await import('/panel/main.js');
+      if (type === 'volume') {
+        await main.api('/volume?level=42', 'POST').catch(() => {});
+        if (main.D?.state?.audio) {
+          main.D.state.audio.volume = 42;
+          main.D.state.audio.muted = false;
+        }
+      }
+      for (const k of Object.keys(localStorage)) {
+        if (k !== 'pb-demo-config') localStorage.removeItem(k);
+      }
+      main.cfg.pages = [{ id: `cdp${idx}`, title: tag, enabled: true, widgets: [{ id: `w${idx}`, type, x: 0, y: 0, w, h, options: type === 'pomodoro' ? { focus: 25 + idx } : {} }] }];
+      localStorage.setItem('pb-demo-config', JSON.stringify(main.cfg));
+      main.buildLayout();
+      main.setActive();
+      await new Promise((r) => setTimeout(r, 40));
+
+      const card = document.querySelector('#pager > .page .w');
+      if (type === 'counter') {
+        const plus = card.querySelector('.pb.main');
+        plus.click();
+        plus.click();
+        plus.click();
+      } else if (type === 'stopwatch') {
+        card.querySelector('.pb.main').click();
+        await new Promise((r) => setTimeout(r, 30));
+      }
+
+      // Briefly open menu via keyboard to measure exact center of first .w-action-item
+      const focusEl = card.querySelector('.ct-n, .sw-t, .g-val, .vb-v');
+      focusEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 20));
+      const item = document.querySelector('.w-action-item');
+      const ir = item.getBoundingClientRect();
+      // Pick a point inside .w-action-item where document.elementFromPoint (when menu is closed) is inside card and NOT a button/.vb
+      let px = Math.round(ir.left + ir.width / 2);
+      let py = Math.round(ir.top + ir.height / 2);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 30));
+      let found = false;
+      for (const candY of [ir.top + 8, ir.top + ir.height / 2, ir.bottom - 8]) {
+        for (const candX of [ir.left + 12, ir.left + ir.width / 2, ir.right - 12]) {
+          const hit = document.elementFromPoint(candX, candY);
+          if (hit && card.contains(hit) && !hit.closest('button, .vb, input, select, textarea, a[href]')) {
+            px = Math.round(candX);
+            py = Math.round(candY);
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (!found) {
+        const cr = card.getBoundingClientRect();
+        px = Math.round(cr.left + 14);
+        py = Math.round(cr.top + 14);
+      }
+      const initialVol = card.querySelector('.vb-v')?.textContent || '42%';
+      return { x: px, y: py, initialVol };
+    }, { ...c, tag, idx });
+
+    // Dispatch real CDP touchStart -> hold 600ms -> touchEnd at the exact same point (on top of .w-action-item!)
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: targetPoint.x, y: targetPoint.y, radiusX: 2, radiusY: 2, force: 1, id: 1 }],
+    });
+    await page.waitForTimeout(600);
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await page.waitForTimeout(120);
+
+    const afterRelease = await page.evaluate(({ type }) => {
+      const card = document.querySelector('#pager > .page .w');
+      const menu = document.querySelector('.w-action-menu');
+      const focusEl = card.querySelector('.ct-n, .sw-t, .g-val, .vb-v');
+      const focusAria = focusEl?.getAttribute('aria-label') || '';
+      const menuAria = menu?.getAttribute('aria-label') || '';
+      return {
+        menuOpen: Boolean(menu),
+        menuAria,
+        focusAria,
+        focusRole: focusEl?.getAttribute('role'),
+        counterVal: card.querySelector('.ct-n')?.textContent,
+        pomoBrk: card.classList.contains('brk'),
+        volVal: card.querySelector('.vb-v')?.textContent,
+        swLaps: card.querySelector('.sw-laps')?.children.length ?? 0,
+      };
+    }, c);
+
+    expect(afterRelease.menuOpen, `${tag}: menu must remain open after CDP touchEnd`).toBe(true);
+    expect(afterRelease.menuAria, `${tag}: menu aria-label must not contain raw key`).not.toMatch(/^w\./);
+    expect(afterRelease.focusAria, `${tag}: focusEl aria-label must not contain raw key`).not.toMatch(/w\./);
+    expect(afterRelease.focusRole, `${tag}: focusEl must have role="button"`).toBe('button');
+    if (c.type === 'counter') expect(afterRelease.counterVal, `${tag}: counter must stay 3 after long-press release`).toBe('3');
+    if (c.type === 'pomodoro') expect(afterRelease.pomoBrk, `${tag}: pomodoro must stay in Focus after long-press release`).toBe(false);
+    if (c.type === 'volume') expect(afterRelease.volVal, `${tag}: volume must stay ${targetPoint.initialVol} after long-press release`).toBe(targetPoint.initialVol);
+    if (c.type === 'stopwatch') expect(afterRelease.swLaps, `${tag}: stopwatch must have 0 laps after long-press release`).toBe(0);
+
+    // Now tap the first .w-action-item with a real CDP touch tap (touchStart + touchEnd) and verify it activates on first tap!
+    const itemCenter = await page.evaluate(() => {
+      const item = document.querySelector('.w-action-item');
+      const r = item.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    });
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: itemCenter.x, y: itemCenter.y, radiusX: 2, radiusY: 2, force: 1, id: 2 }],
+    });
+    await page.waitForTimeout(30);
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await page.waitForTimeout(220);
+
+    const afterTap = await page.evaluate(({ type }) => {
+      const card = document.querySelector('#pager > .page .w');
+      return {
+        menuOpen: Boolean(document.querySelector('.w-action-menu')),
+        counterVal: card.querySelector('.ct-n')?.textContent,
+        pomoBrk: card.classList.contains('brk'),
+        volVal: card.querySelector('.vb-v')?.textContent,
+        swLaps: card.querySelector('.sw-laps')?.children.length ?? 0,
+      };
+    }, c);
+
+    expect(afterTap.menuOpen, `${tag}: menu must close after tapping item`).toBe(false);
+    if (c.type === 'counter') expect(afterTap.counterVal, `${tag}: tapping Reset must reset counter to 0`).toBe('0');
+    if (c.type === 'pomodoro') expect(afterTap.pomoBrk, `${tag}: tapping Skip must switch pomodoro to Break`).toBe(true);
+    if (c.type === 'volume') {
+      const expVol = `${parseInt(targetPoint.initialVol, 10) - 5}%`;
+      expect(afterTap.volVal, `${tag}: tapping Vol- must decrease volume to ${expVol}`).toBe(expVol);
+      await page.evaluate((v) => {
+        if (window.__demoState?.audio) window.__demoState.audio.volume = v;
+      }, parseInt(expVol, 10));
+    }
+    if (c.type === 'stopwatch') expect(afterTap.swLaps, `${tag}: tapping Lap must record 1 lap`).toBe(1);
+  }
 });
 
 test('no CSS animation or pulse flashes faster than 3 Hz (WCAG 2.3.1)', async ({ page }) => {
