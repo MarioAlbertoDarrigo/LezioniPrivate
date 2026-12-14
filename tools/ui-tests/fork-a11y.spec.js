@@ -888,14 +888,24 @@ test('.cpt-period in a 3x1 computer-time widget has height and font-size at leas
   expect(metrics.forkWidth).toBeGreaterThanOrEqual(metrics.baseWidth);
 });
 
-test('non-regression across all supported sizes for pomodoro, timer, and computer-time at 100% and 130% fontScale', async ({ page }) => {
+test('non-regression, hit-test grid, and real action verification across all sizes (including 3x1) for pomodoro, timer, counter, stopwatch, volume, and computer-time at 100% and 130% fontScale', async ({ page }) => {
   await page.setViewportSize({ width: 780, height: 360 });
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      shortcuts: [],
+      display: { language: 'en', idleReturnSec: 0 },
+      pages: [{ id: 'p', title: 'P', enabled: true, widgets: [] }],
+    }));
+  });
   await page.goto('/panel/');
-  await expect(page.locator('.w').first()).toBeVisible();
+  await page.mouse.click(10, 10);
 
   const sizesByType = {
     pomodoro: [
       { w: 2, h: 2 },
+      { w: 3, h: 1 },
       { w: 3, h: 2 },
       { w: 4, h: 2 },
       { w: 4, h: 3 },
@@ -906,6 +916,7 @@ test('non-regression across all supported sizes for pomodoro, timer, and compute
     ],
     timer: [
       { w: 2, h: 2 },
+      { w: 3, h: 1 },
       { w: 3, h: 2 },
       { w: 4, h: 2 },
       { w: 4, h: 3 },
@@ -913,6 +924,33 @@ test('non-regression across all supported sizes for pomodoro, timer, and compute
       { w: 6, h: 2 },
       { w: 6, h: 4 },
       { w: 12, h: 6 },
+    ],
+    counter: [
+      { w: 2, h: 2 },
+      { w: 3, h: 1 },
+      { w: 3, h: 2 },
+      { w: 4, h: 2 },
+      { w: 4, h: 3 },
+      { w: 6, h: 2 },
+      { w: 3, h: 4 },
+    ],
+    stopwatch: [
+      { w: 2, h: 2 },
+      { w: 3, h: 1 },
+      { w: 3, h: 2 },
+      { w: 4, h: 2 },
+      { w: 4, h: 3 },
+      { w: 6, h: 2 },
+      { w: 3, h: 4 },
+    ],
+    volume: [
+      { w: 2, h: 2 },
+      { w: 3, h: 1 },
+      { w: 3, h: 2 },
+      { w: 4, h: 2 },
+      { w: 4, h: 3 },
+      { w: 6, h: 2 },
+      { w: 3, h: 4 },
     ],
     'computer-time': [
       { w: 3, h: 1 },
@@ -928,6 +966,8 @@ test('non-regression across all supported sizes for pomodoro, timer, and compute
   for (const fontScale of [100, 130]) {
     const failures = await page.evaluate(async ({ sizesByType, fontScale }) => {
       const main = await import('/panel/main.js');
+      main.cfg.night = { enabled: false };
+      document.body.classList.remove('night');
       main.cfg.computerTime = { enabled: true, idleMin: 5, ignore: [] };
       main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale } };
       main.applyDisplay();
@@ -935,14 +975,18 @@ test('non-regression across all supported sizes for pomodoro, timer, and compute
       const bad = [];
       for (const [type, sizes] of Object.entries(sizesByType)) {
         for (const sz of sizes) {
+          localStorage.removeItem('pb-ct:nr/w-' + type);
+          localStorage.removeItem('pb-tm:nr/w-' + type);
+          localStorage.removeItem('pb-sw:nr/w-' + type);
+          localStorage.removeItem('pb-pomo');
           main.cfg.pages = [{
-            id: `nr-${type}-${sz.w}x${sz.h}`,
+            id: 'nr',
             title: `${type} ${sz.w}x${sz.h}`,
             enabled: true,
             widgets: [{ id: `w-${type}`, type, x: 0, y: 0, w: sz.w, h: sz.h, options: {} }],
           }];
           main.buildLayout();
-          await new Promise((r) => setTimeout(r, 80));
+          await new Promise((r) => setTimeout(r, 60));
 
           const w = document.querySelector('#pager > .page .w');
           if (!w) {
@@ -950,7 +994,7 @@ test('non-regression across all supported sizes for pomodoro, timer, and compute
             continue;
           }
           const wRect = w.getBoundingClientRect();
-          const checkSelectors = '.g-dial, .g-label, .g-sub, .pb, .chip-btn, .mini-btn, .w-title, .cpt-total, .cpt-period, .cpt-list, .cpt-chart';
+          const checkSelectors = '.g-dial, .g-label, .g-sub, .pb, .chip-btn, .mini-btn, .w-title, .cpt-total, .cpt-period, .cpt-list, .cpt-chart, .vb';
           for (const el of w.querySelectorAll(checkSelectors)) {
             const cs = getComputedStyle(el);
             if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) continue;
@@ -982,12 +1026,130 @@ test('non-regression across all supported sizes for pomodoro, timer, and compute
               }
             }
           }
+
+          // Hit-test 7x6 grid (42 points) across every visible interactive control (button, [role="button"], .vb)
+          const controls = [...w.querySelectorAll('button, [role="button"], .vb')].filter((el) => {
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+          for (const el of controls) {
+            const r = el.getBoundingClientRect();
+            let stolen = 0;
+            for (let ix = 1; ix <= 7; ix++) {
+              for (let iy = 1; iy <= 6; iy++) {
+                const px = r.left + (r.width * ix) / 8;
+                const py = r.top + (r.height * iy) / 7;
+            const hit = document.elementFromPoint(px, py);
+            if (!hit || !el.contains(hit)) stolen++;
+              }
+            }
+            if (stolen > 0) {
+              bad.push(
+                `${type} ${sz.w}x${sz.h}@${fontScale}%:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") lost ${stolen}/42 hit points`
+              );
+            }
+          }
         }
       }
       return bad;
     }, { sizesByType, fontScale });
 
-    expect(failures, `non-regression failures at ${fontScale}%`).toEqual([]);
+    expect(failures, `non-regression & hit-test failures at ${fontScale}%`).toEqual([]);
+
+    // Real pointer clicks at button center for counter, stopwatch, pomodoro (3x1 and 3x2) and timer 2x2 active dial (B2)
+    await page.evaluate(async (fs) => {
+      const main = await import('/panel/main.js');
+      localStorage.removeItem('pb-ct:act/ct1');
+      localStorage.removeItem('pb-ct:act/ct2');
+      localStorage.removeItem('pb-sw:act/sw1');
+      localStorage.removeItem('pb-tm:act/tm2');
+      localStorage.removeItem('pb-pomo');
+      main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale: fs } };
+      main.cfg.pages = [{
+        id: 'act',
+        title: 'Actions',
+        enabled: true,
+        widgets: [
+          { id: 'ct1', type: 'counter', x: 0, y: 0, w: 3, h: 1, options: {} },
+          { id: 'sw1', type: 'stopwatch', x: 3, y: 0, w: 3, h: 1, options: {} },
+          { id: 'pm1', type: 'pomodoro', x: 6, y: 0, w: 3, h: 1, options: {} },
+          { id: 'ct2', type: 'counter', x: 0, y: 1, w: 3, h: 2, options: {} },
+          { id: 'pm2', type: 'pomodoro', x: 3, y: 1, w: 3, h: 2, options: {} },
+          { id: 'tm2', type: 'timer', x: 6, y: 1, w: 2, h: 2, options: {} },
+        ],
+      }];
+      main.applyDisplay();
+      main.buildLayout();
+    }, fontScale);
+
+    const clickCenter = async (locator) => {
+      const box = await locator.boundingBox();
+      expect(box, 'button boundingBox').not.toBeNull();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    };
+
+    // Counter 3x1 & 3x2: click '-' -> -1, click '+' -> 0, click '+' -> 1, click 'Reset' -> 0
+    for (let idx = 0; idx < 2; idx++) {
+      const card = page.locator('.w-counter').nth(idx);
+      await expect(card.locator('.ct-n')).toHaveText('0');
+      await clickCenter(card.locator('.pb', { hasText: '−' }));
+      await expect(card.locator('.ct-n')).toHaveText('-1');
+      await clickCenter(card.locator('.pb.main', { hasText: '+' }));
+      await expect(card.locator('.ct-n')).toHaveText('0');
+      await clickCenter(card.locator('.pb.main', { hasText: '+' }));
+      await expect(card.locator('.ct-n')).toHaveText('1');
+      await clickCenter(card.locator('.mini-btn'));
+      await expect(card.locator('.ct-n')).toHaveText('0');
+    }
+
+    // Stopwatch 3x1: click Restart while stopped -> stays stopped (not Start!), click Start -> running, click Pause -> stopped, click Restart -> 0:00.00
+    const swCard = page.locator('.w-stopwatch').first();
+    await clickCenter(swCard.locator('.pb:not(.main)'));
+    await expect(swCard).not.toHaveClass(/\brun\b/);
+    await clickCenter(swCard.locator('.pb.main'));
+    await expect(swCard).toHaveClass(/\brun\b/);
+    await clickCenter(swCard.locator('.pb.main'));
+    await expect(swCard).not.toHaveClass(/\brun\b/);
+    await clickCenter(swCard.locator('.pb:not(.main)'));
+    await expect(swCard.locator('.sw-t')).toHaveText(/^0:00\.0/);
+
+    // Pomodoro 3x1 & 3x2: click Start (.pb.main) -> running, click Restart (first .pb) -> stopped, click Skip (last .pb) -> break phase
+    for (let idx = 0; idx < 2; idx++) {
+      const pmCard = page.locator('.w-pomodoro').nth(idx);
+      await clickCenter(pmCard.locator('.pb.main'));
+      await expect(pmCard).toHaveClass(/\brun\b/);
+      await clickCenter(pmCard.locator('.pb').first());
+      await expect(pmCard).not.toHaveClass(/\brun\b/);
+      await clickCenter(pmCard.locator('.pb').last());
+      await expect(pmCard).toHaveClass(/\bbrk\b/);
+      // Reset back to focus
+      await clickCenter(pmCard.locator('.pb').last());
+    }
+
+    // Timer 2x2 (B2): click preset '1m' -> active time (.g-dial / .g-val) is visible and inside card bounds
+    const tmCard = page.locator('.w-timer').first();
+    await clickCenter(tmCard.locator('.chip-btn', { hasText: '1m' }));
+    await expect(tmCard).toHaveClass(/\brun\b/);
+    const tmDial = tmCard.locator('.g-dial');
+    const tmVal = tmCard.locator('.g-val');
+    await expect(tmDial).toBeVisible();
+    await expect(tmVal).toHaveText(/^(1:00|0:5\d)$/);
+    const [tmBox, dialBox, valBox] = await Promise.all([
+      tmCard.boundingBox(),
+      tmDial.boundingBox(),
+      tmVal.boundingBox(),
+    ]);
+    expect(dialBox.width).toBeGreaterThan(20);
+    expect(dialBox.height).toBeGreaterThan(20);
+    expect(valBox.width).toBeGreaterThan(20);
+    expect(valBox.height).toBeGreaterThan(12);
+    expect(dialBox.y).toBeGreaterThanOrEqual(tmBox.y - 1);
+    expect(dialBox.y + dialBox.height).toBeLessThanOrEqual(tmBox.y + tmBox.height + 1);
+    // Click Clear (.pb:not(.main)) to return to presets
+    await clickCenter(tmCard.locator('.pb:not(.main)'));
+    await expect(tmCard.locator('.chip-btn').first()).toBeVisible();
   }
 });
 
