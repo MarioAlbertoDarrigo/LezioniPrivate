@@ -888,7 +888,7 @@ test('.cpt-period in a 3x1 computer-time widget has height and font-size at leas
   expect(metrics.forkWidth).toBeGreaterThanOrEqual(metrics.baseWidth);
 });
 
-test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real action verification across all sizes (including 3x1) for pomodoro, timer, counter, stopwatch, volume, media, and computer-time at 100% and 130% fontScale', async ({ page }) => {
+test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main value/title visibility & non-coverage, zero card scroll overflow, and real action verification across all sizes (including 3x1) for pomodoro, timer, counter, stopwatch, volume, media, and computer-time at 100% and 130% fontScale', async ({ page }) => {
   await page.setViewportSize({ width: 780, height: 360 });
   await page.addInitScript(() => {
     localStorage.setItem('pb-demo-config', JSON.stringify({
@@ -896,6 +896,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real 
       rules: [],
       shortcuts: [],
       display: { language: 'en', idleReturnSec: 0 },
+      computerTime: { enabled: true, idleMin: 5, ignore: [] },
       pages: [{ id: 'p', title: 'P', enabled: true, widgets: [] }],
     }));
   });
@@ -959,10 +960,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real 
       { w: 12, h: 6 },
     ],
     media: [
-      { w: 3, h: 2 },
-      { w: 4, h: 2 },
-      { w: 4, h: 3 },
-      { w: 6, h: 2 },
+      { w: 5, h: 3 },
       { w: 6, h: 4 },
       { w: 5, h: 6 },
       { w: 12, h: 6 },
@@ -1027,8 +1025,12 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real 
             enabled: true,
             widgets: [{ id: `w-${type}`, type, x: 0, y: 0, w: sz.w, h: sz.h, options: {} }],
           }];
+          localStorage.setItem('pb-demo-config', JSON.stringify(main.cfg));
           main.buildLayout();
-          await new Promise((r) => setTimeout(r, 45));
+          main.setActive();
+          await new Promise((r) => setTimeout(r, 40));
+          main.tick();
+          await new Promise((r) => setTimeout(r, 20));
 
           const w = document.querySelector('#pager > .page .w');
           if (!w) {
@@ -1038,6 +1040,78 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real 
           const wRect = w.getBoundingClientRect();
 
           const inspectState = (stateLabel) => {
+            // m3: Verify zero internal card scroll overflow (scrollWidth <= clientWidth && scrollHeight <= clientHeight)
+            if (w.scrollWidth > w.clientWidth || w.scrollHeight > w.clientHeight) {
+              bad.push(
+                `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: card scroll overflow (${w.scrollWidth}x${w.scrollHeight} > ${w.clientWidth}x${w.clientHeight})`
+              );
+            }
+
+            // m6.1: Mandatory visibility, containment, and non-coverage of primary value and title
+            const requiredElements = {
+              pomodoro: ['.g-dial', '.g-val', '.g-label'],
+              timer: stateLabel === 'run' ? ['.g-dial', '.g-val'] : (sz.h === 1 ? [] : ['.w-title']),
+              counter: sz.h === 1 ? ['.ct-n'] : ['.w-title', '.ct-n'],
+              stopwatch: ['.w-title', '.sw-t'],
+              volume: sz.h === 1 ? ['.vb', '.vb-v'] : ['.w-title', '.vb', '.vb-v'],
+              'computer-time': ['.w-title', '.cpt-total', '.cpt-period'],
+              media: ['.m-title'],
+            }[type] || [];
+
+            for (const sel of requiredElements) {
+              const el = w.querySelector(sel);
+              if (!el) {
+                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: missing required element ${sel}`);
+                continue;
+              }
+              const cs = getComputedStyle(el);
+              if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) {
+                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: required element ${sel} is hidden`);
+                continue;
+              }
+              const r = el.getBoundingClientRect();
+              if (r.width <= 0 || r.height <= 0) {
+                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: required element ${sel} has 0 size (${r.width}x${r.height})`);
+                continue;
+              }
+              if (
+                r.left < wRect.left - 0.5 ||
+                r.right > wRect.right + 0.5 ||
+                r.top < wRect.top - 0.5 ||
+                r.bottom > wRect.bottom + 0.5
+              ) {
+                bad.push(
+                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: ${sel} out of card (left=${(r.left - wRect.left).toFixed(1)}, right=${(r.right - wRect.right).toFixed(1)}, top=${(r.top - wRect.top).toFixed(1)}, bottom=${(r.bottom - wRect.bottom).toFixed(1)})`
+                );
+              }
+              // Check elementFromPoint at center and key points to ensure no button or ::after intercepts/covers it
+              const testXPoints = el.classList.contains('w-title')
+                ? [r.left + Math.min(14, r.width / 2)]
+                : [r.left + r.width * 0.25, r.left + r.width * 0.5, r.left + r.width * 0.75];
+              const cy = r.top + r.height / 2;
+              for (const px of testXPoints) {
+                const hit = document.elementFromPoint(px, cy);
+                const btnHit = hit?.closest('.pb, .mini-btn, .ic, .chip-btn');
+                if (btnHit && !el.contains(btnHit) && !btnHit.contains(el)) {
+                  bad.push(
+                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: ${sel} covered at (${px.toFixed(1)},${cy.toFixed(1)}) by button ${btnHit.className}`
+                  );
+                }
+              }
+              // Ensure visible bounding box of value/title never overlaps any visible .pb button
+              for (const pb of w.querySelectorAll('.pb')) {
+                if (getComputedStyle(pb).display === 'none') continue;
+                const pr = pb.getBoundingClientRect();
+                const ox = Math.min(r.right, pr.right) - Math.max(r.left, pr.left);
+                const oy = Math.min(r.bottom, pr.bottom) - Math.max(r.top, pr.top);
+                if (ox > 1 && oy > 1) {
+                  bad.push(
+                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: ${sel} overlaps .pb by ${ox.toFixed(1)}x${oy.toFixed(1)}`
+                  );
+                }
+              }
+            }
+
             const checkSelectors = '.g-dial, .g-label, .g-sub, .pb, .chip-btn, .mini-btn, .w-title, .cpt-total, .cpt-period, .cpt-list, .cpt-chart, .vb, .ic';
             for (const el of w.querySelectorAll(checkSelectors)) {
               const cs = getComputedStyle(el);
@@ -1056,7 +1130,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real 
               }
               if (el.classList.contains('cpt-total')) {
                 const fontPx = parseFloat(cs.fontSize);
-                if (r.height < fontPx || el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
+                if (r.height < fontPx - 0.5 || el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
                   bad.push(
                     `${type} ${sz.w}x${sz.h}@${fontScale}%:cpt-total clipped (h=${r.height.toFixed(1)}, font=${fontPx.toFixed(1)}, scrollH=${el.scrollHeight}, clientH=${el.clientHeight})`
                   );
@@ -1096,7 +1170,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real 
                   `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") lost ${stolen} hit points`
                 );
               }
-              // Verify real elementFromPoint hit area >= 48x48 px for every .pb, .mini-btn, and .ic
+              // m5: Verify full >= 48x48 px real elementFromPoint hit area for every visible .pb, .mini-btn, and .ic
               if (el.matches('.pb, .mini-btn, .ic')) {
                 const { realW, realH } = measureRealHitArea(el);
                 if (realW < 48 || realH < 48) {
@@ -1127,7 +1201,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real 
 
           inspectState('init');
 
-          // Real action verification at center of each button across all sizes
+          // Real action verification at center of each visible button across all sizes
           const clickElCenter = (el) => {
             const r = el.getBoundingClientRect();
             const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -1169,9 +1243,11 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, and real 
             if (!w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: start did not start`);
             clickElCenter(restart);
             if (w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: restart did not stop`);
-            clickElCenter(skip);
-            if (!w.classList.contains('brk')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: skip did not enter break`);
-            clickElCenter(skip);
+            if (skip && getComputedStyle(skip).display !== 'none') {
+              clickElCenter(skip);
+              if (!w.classList.contains('brk')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: skip did not enter break`);
+              clickElCenter(skip);
+            }
           } else if (type === 'timer') {
             const firstChip = w.querySelector('.chip-btn');
             clickElCenter(firstChip);

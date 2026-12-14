@@ -240,13 +240,17 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   outline-offset: 2px;
 }
 
-/* Area di tocco >= 48x48 px senza alterare l'aspetto dei bottoncini */
+/* Allow 1-row cards (3x1, height ~48.8px) to have full 49px clientHeight by drawing border via inset box-shadow */
+.w:is(.w-pomodoro, .w-volume, .w-counter, .w-stopwatch, .w-timer, .w-computer-time) {
+  border-width: 0;
+  box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px -14px rgba(0, 0, 0, .6), inset 0 1px 0 var(--card-hi);
+}
 :is(.w-pomodoro, .w-volume, .w-counter, .w-stopwatch, .w-timer) > * { position: relative; }
 
 .mini-btn { position: relative; }
 .mini-btn::after { content: ""; position: absolute; inset: -16px -12px; }
 .w-counter .mini-btn, .w-stopwatch .mini-btn { z-index: 2; }
-.w-counter .mini-btn::after, .w-stopwatch .mini-btn::after { inset: -8px -8px -26px -8px; }
+.w-counter .mini-btn::after, .w-stopwatch .mini-btn::after { inset: -12px -8px -22px -8px; }
 .w-counter .ct-n, .w-stopwatch .sw-t { pointer-events: none; }
 .chip-btn { position: relative; }
 .chip-btn::after { content: ""; position: absolute; inset: -1px; }
@@ -255,33 +259,33 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
 .ic.play { min-width: 50px; min-height: 50px; width: 50px; height: 50px; }
 .ic.sm { min-width: 48px; min-height: 48px; width: 48px; height: 48px; }
 /* Su widget media stretti (<= 280px) la riga resta compatta per lasciare >= 32px allo slider del volume,
-   mentre l'area di tocco di ogni pulsante resta >= 48x48 px tramite ::after */
+   mentre l'area di tocco di ogni pulsante resta >= 48x48 px pieni tramite ::after */
 @container (max-width: 280px) {
   .w-media .ic { position: relative; z-index: 2; min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
-  .w-media .ic::after { content: ""; position: absolute; inset: -3px -2px; }
-  .w-media .ic[data-media="next"]::after { inset: -3px -4px -3px -2px; }
+  .w-media .ic::after { content: ""; position: absolute; inset: -3px -3px; }
+  .w-media .ic[data-media="next"]::after { inset: -3px -4px -3px -3px; }
   .w-media .ic.play { min-width: 50px; min-height: 50px; width: 50px; height: 50px; }
   .w-media .ic.play::after { inset: 0; }
   .w-media .ic.sm { position: relative; z-index: 2; min-width: 34px; min-height: 34px; width: 34px; height: 34px; }
-  .w-media .ic.sm::after { content: ""; position: absolute; inset: -7px -12px -7px -4px; }
+  .w-media .ic.sm::after { content: ""; position: absolute; inset: -8px -12px -8px -4px; }
 }
 @container (min-width: 281px) and (max-width: 330px) {
   .w-media .ic[data-media="next"],
   .w-media .ic.sm { position: relative; z-index: 2; }
-  .w-media .ic[data-media="next"]::after { content: ""; position: absolute; inset: -3px -4px -3px -2px; }
-  .w-media .ic.sm::after { content: ""; position: absolute; inset: -7px -12px -7px -4px; }
+  .w-media .ic[data-media="next"]::after { content: ""; position: absolute; inset: -3px -4px -3px -3px; }
+  .w-media .ic.sm::after { content: ""; position: absolute; inset: -8px -12px -8px -4px; }
 }
 .pb:not(.al-add) {
   position: relative;
-  min-width: 48px;
-  min-height: 48px;
-  width: 48px;
-  height: 48px;
+  min-width: 49px;
+  min-height: 49px;
+  width: 49px;
+  height: 49px;
   flex-shrink: 0;
 }
 .pb:not(.al-add)::after { content: ""; position: absolute; inset: 0; }
 .al-add { position: relative; }
-.al-add::after { content: ""; position: absolute; inset: -8px; }
+.al-add::after { content: ""; position: absolute; inset: -9px; }
 @container (min-aspect-ratio: 3/2) {
   .timer-layout > :is(.pomo-btns, .tm-btns) {
     flex-direction: row;
@@ -289,16 +293,16 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
     gap: 6px;
   }
   .timer-layout .pb:not(.al-add) {
-    min-width: 48px;
-    min-height: 48px;
-    width: 48px;
-    height: 48px;
+    min-width: 49px;
+    min-height: 49px;
+    width: 49px;
+    height: 49px;
   }
   .w-counter .timer-layout > .pomo-btns,
   .w-stopwatch .timer-layout > .pomo-btns {
     grid-area: 2 / 2 / span 2;
     align-self: end;
-    margin-left: 16px;
+    margin-left: 8px;
   }
   .w-counter .timer-layout > .w-title,
   .w-stopwatch .timer-layout > .w-title {
@@ -306,7 +310,15 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   }
   .w-counter .timer-layout .mini-btn::after,
   .w-stopwatch .timer-layout .mini-btn::after {
-    inset: -20px 10px -22px -16px;
+    inset: -26px 10px -14px -16px;
+  }
+  .w-counter .timer-layout > .ct-n {
+    justify-self: start;
+  }
+  .w-stopwatch .timer-layout > .sw-t {
+    justify-self: start;
+    max-width: 100%;
+    font-size: calc(clamp(12px, min(22cqh, 11cqw), 28px) * var(--widget-font-scale, 1));
   }
 }
 @container (min-aspect-ratio: 3/2) and (min-height: 76px) {
@@ -363,151 +375,234 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
 .w-stopwatch .w-title > :not(.mini-btn),
 .w-inbox .w-title > :not(.mini-btn) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .w-counter .mini-btn, .w-stopwatch .mini-btn, .w-inbox .mini-btn { flex-shrink: 0; margin-block: -3px; }
-@container (max-height: 120px) and (min-width: 150px) {
+@container (min-height: 76px) and (max-height: 120px) and (min-width: 150px) {
+  .w-pomodoro > .timer-layout {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 6px;
+    row-gap: 2px;
+  }
   .w-pomodoro .g-sub { display: none; }
-  .w-pomodoro .g-dial { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; pointer-events: none; }
-  .w-pomodoro .g-label { position: absolute; left: 40px; top: 6px; right: 6px; text-align: start; font-size: 12px; line-height: 1; pointer-events: none; }
-  .w-pomodoro .pomo-btns { grid-area: 1 / 1 / -1 / -1; justify-self: end; align-self: center; margin: 0 -2px 0 0; gap: 4px; flex-shrink: 0; }
-  .w-pomodoro .pb:not(.al-add) { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
-  .w-pomodoro .pb:not(.al-add)::after { inset: -3px -2px; }
-  .w-pomodoro .pb:not(.al-add):first-child::after { inset: -3px -2px -3px -5px; }
-  .w-pomodoro .pb:not(.al-add):last-child::after { inset: -3px -5px -3px -2px; }
+  .w-pomodoro .g-dial {
+    position: relative;
+    inset: auto;
+    transform: none;
+    grid-area: 1 / 1 / span 2 / 2;
+    width: auto;
+    height: min(64cqh, 30cqw);
+    align-self: center;
+    justify-self: start;
+    pointer-events: none;
+  }
+  .w-pomodoro .g-val { font-size: calc(12px * var(--widget-font-scale, 1)); }
+  .w-pomodoro .g-label {
+    position: static;
+    inset: auto;
+    grid-area: 1 / 2;
+    justify-self: end;
+    align-self: end;
+    font-size: calc(12px * var(--widget-font-scale, 1));
+    line-height: 1;
+    pointer-events: none;
+  }
+  .w-pomodoro .pomo-btns {
+    grid-area: 2 / 2;
+    justify-self: end;
+    align-self: start;
+    margin: 0;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .w-pomodoro .pb:not(.al-add) { min-width: 45px; min-height: 45px; width: 45px; height: 45px; }
+  .w-pomodoro .pb:not(.al-add)::after { inset: -2px -2px; }
 
-  .w-volume .w-title { margin-top: -6px; line-height: 1; }
-  .w-volume .vb-row { margin-top: -4px; flex: 0 0 auto; }
-  .w-volume .vb { height: 22px; }
-  .w-volume .vb-v { font-size: 14px; line-height: 1; }
-  .w-volume .pomo-btns { margin-top: auto; margin-bottom: -6px; gap: 6px; }
-  .w-volume .pb:not(.al-add) { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
-  .w-volume .pb:not(.al-add)::after { inset: 0 -3px -6px -3px; }
+  .w-volume { padding: 4px 10px; gap: 2px; }
+  .w-volume > .w-title { display: flex !important; margin: 0; line-height: 1; }
+  .w-volume .vb-row { margin: 0; flex: 0 0 auto; }
+  .w-volume .vb { height: 18px; }
+  .w-volume .vb-v { font-size: 13px; line-height: 1; }
+  .w-volume .pomo-btns { margin: auto 0 0 0; gap: 6px; }
+  .w-volume .pb:not(.al-add) { min-width: 45px; min-height: 45px; width: 45px; height: 45px; }
+  .w-volume .pb:not(.al-add)::after { inset: -2px -3px; }
+}
+@container (min-height: 76px) and (max-height: 120px) and (min-width: 150px) and (max-width: 220px) {
+  .w-pomodoro .pomo-btns > .pb:last-child { display: none; }
+  .w-pomodoro .pb:not(.al-add) { min-width: 49px; min-height: 49px; width: 49px; height: 49px; }
+  .w-pomodoro .pb:not(.al-add)::after { inset: 0; }
 }
 @container (max-width: 150px) {
-  .w-counter, .w-stopwatch, .w-timer { padding: 6px 6px; }
-  .w-counter .w-title, .w-stopwatch .w-title { letter-spacing: 0; }
-  .w-counter .mini-btn, .w-stopwatch .mini-btn { padding: 2px 5px; }
-  .w-counter .mini-btn::after, .w-stopwatch .mini-btn::after { inset: -8px -6px -22px -8px; }
-  .w-counter.has-widget-font-scale .mini-btn::after, .w-stopwatch.has-widget-font-scale .mini-btn::after { inset: -8px -6px -18px -8px; }
-  .w-counter .ct-n { min-height: 0; font-size: min(26cqh, 20cqw); }
+  .w-counter, .w-stopwatch, .w-timer { padding: 2px 4px; gap: 1px; }
+  .w-counter .w-title, .w-stopwatch .w-title { letter-spacing: 0; line-height: 1; }
+  .w-counter .mini-btn, .w-stopwatch .mini-btn { padding: 2px 5px; margin-block: 0; }
+  .w-counter .mini-btn::after, .w-stopwatch .mini-btn::after { inset: -9px -4px -25px -8px; }
+  .w-counter.has-widget-font-scale .mini-btn::after, .w-stopwatch.has-widget-font-scale .mini-btn::after { inset: -9px -4px -21px -8px; }
+  .w-counter .ct-n { min-height: 0; font-size: min(16cqh, 14cqw); align-self: flex-start; padding-inline-start: 2px; }
+  .w-stopwatch .sw-t { font-size: calc(clamp(12px, min(14cqh, 9cqw), 14px) * var(--widget-font-scale, 1)); line-height: 1; }
+  .w-stopwatch .sw-laps { display: none; }
   .w-counter .pomo-btns, .w-stopwatch .pomo-btns {
-    margin-top: 0;
-    gap: 8px;
+    margin-top: auto;
+    gap: 6px;
     max-width: 100%;
   }
   .w-counter .pb:not(.al-add), .w-stopwatch .pb:not(.al-add) {
-    min-width: 48px; min-height: 44px; width: 48px; height: 44px;
+    min-width: 48px; min-height: 45px; width: 48px; height: 45px; border-radius: 23px;
   }
   .w-counter .pb:not(.al-add)::after, .w-stopwatch .pb:not(.al-add)::after {
-    inset: -1px -2px -6px -2px;
+    inset: -3px -1px -1px -1px;
   }
 
-  .w-timer:has(.tm-btns.presets) .w-title { margin-top: -4px; line-height: 1; }
+  .w-timer:has(.tm-btns.presets) .w-title { margin-top: 0; line-height: 1; }
   .w-timer:has(.tm-btns.presets) .g-dial { display: none; }
-  .w-timer:not(:has(.tm-btns.presets)) .w-title { margin-top: -4px; line-height: 1; }
-  .w-timer:not(:has(.tm-btns.presets)) .g-dial { display: grid; height: min(30cqh, 45cqw); pointer-events: none; }
-  .w-timer .tm-btns:not(.presets) { gap: 8px; margin-top: 0; margin-bottom: -2px; flex-wrap: nowrap; }
-  .w-timer .pb:not(.al-add) { min-width: 44px; min-height: 36px; width: 44px; height: 36px; border-radius: 18px; }
-  .w-timer .pb:not(.al-add)::after { inset: -10px -4px -6px -4px; }
-  .w-timer .tm-btns.presets { display: grid; grid-template-columns: repeat(2, auto); gap: 2px 4px; margin: -2px -4px -3px; justify-content: center; }
+  .w-timer:not(:has(.tm-btns.presets)) .w-title { margin-top: 0; line-height: 1; }
+  .w-timer:not(:has(.tm-btns.presets)) .g-dial { display: grid; height: min(24cqh, 38cqw); pointer-events: none; }
+  .w-timer .tm-btns:not(.presets) { gap: 4px; margin: 0; flex-wrap: nowrap; }
+  .w-timer .pb:not(.al-add) { min-width: 44px; min-height: 40px; width: 44px; height: 40px; border-radius: 20px; }
+  .w-timer .pb:not(.al-add)::after { inset: -6px -3px -3px -3px; }
+  .w-timer .tm-btns.presets { display: grid; grid-template-columns: repeat(2, auto); gap: 2px 4px; margin: 0; justify-content: center; }
   .w-timer .chip-btn { min-width: 35px; min-height: 22px; padding: 3px 6px; line-height: 1.25; }
   .w-timer.has-widget-font-scale .chip-btn { padding: 2px 5px; line-height: 1.15; }
 
-  .w-pomodoro .g-dial { display: none; }
-  .w-pomodoro .g-label { position: absolute; top: 4px; left: 6px; right: 6px; font-size: 12px; line-height: 1; pointer-events: none; }
+  .w-pomodoro { padding: 3px 4px; gap: 1px; justify-content: space-between; }
+  .w-pomodoro .g-dial { position: relative; inset: auto; transform: none; display: block; width: auto; height: 34px; pointer-events: none; }
+  .w-pomodoro .g-val { font-size: calc(12px * var(--widget-font-scale, 1)); }
+  .w-pomodoro .g-label { position: static; inset: auto; font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1; pointer-events: none; }
   .w-pomodoro .pomo-btns {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: center;
-    gap: 2px 8px;
-    margin-top: 20px;
-    margin-bottom: auto;
+    gap: 6px;
+    margin: 0;
     width: 100%;
   }
-  .w-pomodoro .pb:not(.al-add) {
-    min-width: 42px; min-height: 22px; width: 42px; height: 22px; border-radius: 11px;
-  }
+  .w-pomodoro .pomo-btns > .pb:last-child { display: none; }
+  .w-pomodoro .pb:not(.al-add),
   .w-pomodoro .pb.main {
-    order: -1;
-    flex: 0 0 calc(100% - 8px);
-    min-width: 48px; min-height: 22px; width: calc(100% - 8px); height: 22px; border-radius: 11px;
+    order: 0;
+    flex: 0 0 48px;
+    min-width: 48px;
+    min-height: 44px;
+    width: 48px;
+    height: 44px;
+    border-radius: 22px;
   }
-  .w-pomodoro .pb.main::after { inset: -26px -4px -1px -4px; }
-  .w-pomodoro .pb:first-child::after { inset: -1px -4px -34px -6px; }
-  .w-pomodoro .pb:last-child::after { inset: -1px -6px -34px -4px; }
+  .w-pomodoro .pb:not(.al-add)::after,
+  .w-pomodoro .pb.main::after {
+    inset: -3px -2px -3px -2px;
+  }
 
-  .w-volume > .w-title { display: none; }
-  .w-volume .vb-row { position: absolute; left: 4px; top: 10px; bottom: 10px; width: 16px; flex-direction: column-reverse; gap: 2px; margin: 0; }
-  .w-volume .vb { width: 16px; flex: 1; height: auto; border-radius: 6px; }
-  .w-volume .vb-v { display: none; }
+  .w-volume { padding: 4px 6px; gap: 2px; justify-content: space-between; }
+  .w-volume > .w-title { display: flex !important; margin: 0; font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1; }
+  .w-volume .vb-row { position: static; inset: auto; width: 100%; height: auto; flex: 0 0 auto; flex-direction: row; gap: 4px; margin: 0; }
+  .w-volume .vb { height: 18px; flex: 1; width: auto; border-radius: 9px; }
+  .w-volume .vb-v { display: block; font-size: calc(12px * var(--widget-font-scale, 1)); min-width: 2.6em; line-height: 1; }
   .w-volume .pomo-btns {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: center;
-    gap: 2px 6px;
-    margin: 16px -8px auto 12px;
+    margin: 0;
+    width: 100%;
   }
-  .w-volume .pb:not(.al-add) {
-    min-width: 38px; min-height: 22px; width: 38px; height: 22px; border-radius: 11px;
-  }
+  .w-volume .pomo-btns > .pb:nth-child(n+2) { display: none; }
   .w-volume .pb:first-child {
-    flex: 0 0 calc(100% - 4px);
-    min-width: 48px; min-height: 22px; width: calc(100% - 4px); height: 22px; border-radius: 11px;
+    flex: 0 0 56px;
+    min-width: 56px;
+    min-height: 44px;
+    width: 56px;
+    height: 44px;
+    border-radius: 22px;
   }
-  .w-volume .pb:first-child::after { inset: -26px -2px -1px -2px; }
-  .w-volume .pb:nth-child(2)::after { inset: -1px -3px -34px -7px; }
-  .w-volume .pb:last-child::after { inset: -1px -7px -34px -3px; }
+  .w-volume .pb:first-child::after { inset: -3px -8px -4px -8px; }
 }
 @container (max-height: 75px) {
+  .w-pomodoro { padding: 0 4px; }
+  .w-pomodoro > .timer-layout {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 1fr;
+    column-gap: 4px;
+  }
   .w-pomodoro .g-sub { display: none; }
-  .w-pomodoro .g-dial { display: none; }
-  .w-pomodoro .g-label { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); max-width: 36px; text-align: start; pointer-events: none; }
-  .w-pomodoro .pomo-btns { grid-area: 1 / 1 / -1 / -1; justify-self: end; align-self: center; margin: -6px -4px -6px auto; gap: 4px; flex-shrink: 0; flex-wrap: nowrap; width: auto; }
+  .w-pomodoro .g-dial { position: relative; inset: auto; transform: none; grid-area: 1 / 1; display: block; width: auto; height: 34px; align-self: center; pointer-events: none; }
+  .w-pomodoro .g-val { font-size: calc(12px * var(--widget-font-scale, 1)); }
+  .w-pomodoro .g-label { position: static; inset: auto; max-width: none; transform: none; grid-area: 1 / 2; align-self: center; justify-self: start; font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1; pointer-events: none; }
+  .w-pomodoro .pomo-btns { grid-area: 1 / 3; justify-self: end; align-self: center; margin: 0; gap: 4px; flex-shrink: 0; flex-wrap: nowrap; width: auto; }
+  .w-pomodoro .pomo-btns > .pb:last-child { display: none; }
   .w-pomodoro .pb:not(.al-add) { min-width: 44px; min-height: 44px; width: 44px; height: 44px; border-radius: 50%; order: 0; flex: 0 0 44px; }
-  .w-pomodoro .pb:not(.al-add)::after { inset: -3px -2px; }
-  .w-pomodoro .pb:not(.al-add):first-child::after { inset: -3px -2px -3px -5px; }
-  .w-pomodoro .pb:not(.al-add):last-child::after { inset: -3px -6px -3px -2px; }
+  .w-pomodoro .pb:not(.al-add)::after { inset: -2px -2px; }
+  .w-pomodoro .pb:not(.al-add):first-child::after { inset: -2px -2px -2px -4px; }
+  .w-pomodoro .pb:not(.al-add):nth-child(2)::after { inset: -2px -4px -2px -2px; }
 
-  .w-volume > .w-title { display: none; }
-  .w-volume .vb-row { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); width: 28px; height: 22px; margin: 0; }
-  .w-volume .vb { height: 22px; width: 28px; min-width: 24px; border-radius: 6px; }
-  .w-volume .vb-v { display: none; }
-  .w-volume .pomo-btns { margin: -7px -8px -7px auto; gap: 4px; flex-shrink: 0; flex-wrap: nowrap; width: auto; }
-  .w-volume .pb:not(.al-add) { flex: 0 0 44px; min-width: 44px; min-height: 44px; width: 44px; height: 44px; border-radius: 50%; }
-  .w-volume .pb:not(.al-add)::after { inset: -3px -2px; }
-  .w-volume .pb:not(.al-add):first-child::after { inset: -3px -2px -3px -2px; }
-  .w-volume .pb:not(.al-add):last-child::after { inset: -3px -6px -3px -2px; }
+  .w-volume > .w-title { display: none !important; }
+  .w-volume .vb-row { position: absolute !important; inset: 0 60px 0 8px !important; transform: none !important; width: auto !important; height: auto !important; flex-direction: row !important; align-items: center !important; gap: 6px !important; margin: 0 !important; }
+  .w-volume .vb { height: 18px !important; flex: 1 1 auto !important; width: auto !important; min-width: 36px !important; border-radius: 9px !important; }
+  .w-volume .vb-v { display: block !important; font-size: calc(12px * var(--widget-font-scale, 1)) !important; line-height: 1 !important; min-width: 2.5em !important; text-align: end !important; }
+  .w-volume .pomo-btns { position: absolute !important; right: 4px !important; top: 50% !important; transform: translateY(-50%) !important; margin: 0 !important; gap: 4px !important; width: auto !important; }
+  .w-volume .pomo-btns > .pb:nth-child(n+2) { display: none !important; }
+  .w-volume .pb:first-child { flex: 0 0 48px !important; min-width: 48px !important; min-height: 44px !important; width: 48px !important; height: 44px !important; border-radius: 22px !important; }
+  .w-volume .pb:first-child::after { inset: -2px -1px !important; }
 
-  .w-counter .timer-layout, .w-stopwatch .timer-layout {
-    margin: -9px -8px;
-    width: calc(100% + 16px);
+  .w-counter, .w-stopwatch, .w-timer { padding: 0 4px; }
+  .w-counter .timer-layout {
+    margin: 0;
+    width: 100%;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 1fr;
+    column-gap: 4px;
+    row-gap: 0;
+  }
+  .w-counter .timer-layout > .ct-n { grid-area: 1 / 1; font-size: calc(13px * var(--widget-font-scale, 1)); line-height: 1; justify-self: start; align-self: center; padding-inline-end: 2px; }
+  .w-counter .timer-layout > .w-title {
+    grid-area: 1 / 2;
+    align-self: center;
+    padding-inline-end: 2px;
+    line-height: 1;
+  }
+  .w-counter .timer-layout > .w-title > .w-title-text { display: none; }
+  .w-counter .mini-btn { padding: 2px 4px; margin-block: 0; letter-spacing: 0; font-size: calc(10px * var(--widget-font-scale, 1)); }
+  .w-counter .timer-layout .mini-btn::after { inset: -17px -2px -17px -12px; }
+  .w-counter.has-widget-font-scale .timer-layout .mini-btn::after { inset: -15px 0px -15px -4px; }
+  .w-counter .timer-layout > .pomo-btns {
+    grid-area: 1 / 3;
+    align-self: center;
+    margin: 0;
+    gap: 4px;
+  }
+  .w-stopwatch .timer-layout {
+    margin: 0;
+    width: 100%;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto minmax(0, 1fr);
-    column-gap: 8px;
+    grid-template-rows: auto auto;
+    column-gap: 4px;
+    row-gap: 0;
   }
-  .w-counter .timer-layout > .w-title, .w-stopwatch .timer-layout > .w-title {
-    padding-inline-end: 8px;
+  .w-stopwatch .timer-layout > .w-title {
+    grid-area: 1 / 1;
+    align-self: start;
+    padding-inline-end: 4px;
+    line-height: 1;
   }
-  .w-counter .mini-btn, .w-stopwatch .mini-btn { padding: 1px 4px; }
-  .w-counter .timer-layout .mini-btn::after, .w-stopwatch .timer-layout .mini-btn::after { inset: -16px -6px -40px -8px; }
-  .w-counter .timer-layout > .pomo-btns, .w-stopwatch .timer-layout > .pomo-btns {
+  .w-stopwatch .timer-layout > .sw-t { grid-area: 2 / 1; font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1; justify-self: start; align-self: end; }
+  .w-stopwatch .timer-layout > .sw-laps { display: none; }
+  .w-stopwatch .timer-layout > .pomo-btns {
     grid-area: 1 / 2 / span 2;
     align-self: center;
+    margin: 0;
     gap: 4px;
   }
   .w-counter .pb:not(.al-add), .w-stopwatch .pb:not(.al-add), .w-timer .pb:not(.al-add) {
-    min-width: 44px; min-height: 44px; width: 44px; height: 44px;
+    min-width: 45px; min-height: 44px; width: 45px; height: 44px;
   }
   .w-counter .pb:not(.al-add)::after, .w-stopwatch .pb:not(.al-add)::after, .w-timer .pb:not(.al-add)::after {
-    inset: -3px -2px;
+    inset: -2px -2px;
   }
   .w-counter .pb:not(.al-add):first-child::after, .w-stopwatch .pb:not(.al-add):first-child::after, .w-timer .pb:not(.al-add):first-child::after {
-    inset: -3px -2px -3px -4px;
+    inset: -2px -2px -2px -3px;
   }
   .w-counter .pb:not(.al-add):last-child::after, .w-stopwatch .pb:not(.al-add):last-child::after, .w-timer .pb:not(.al-add):last-child::after {
-    inset: -3px -6px -3px -2px;
+    inset: -2px -3px -2px -2px;
   }
   .w-timer > .timer-layout {
-    margin: -9px -8px;
-    width: calc(100% + 16px);
+    margin: 0;
+    width: 100%;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: 1fr;
     column-gap: 4px;
@@ -537,11 +632,25 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
     grid-auto-flow: row;
     grid-template-columns: repeat(3, auto);
     grid-template-rows: repeat(2, auto);
-    gap: 3px 4px;
-    margin: 0 2px 0 0;
+    gap: 3px 3px;
+    margin: 0;
   }
   .w-timer > .timer-layout .chip-btn { padding: 1px 4px; line-height: 1; border-radius: 5px; }
   .w-timer > .timer-layout .chip-btn::after { inset: -1px; }
+}
+.w-computer-time .cpt-total { line-height: 1.4; }
+.w-computer-time.has-widget-font-scale .cpt-total { font-size: clamp(12px, min(14cqh, 7cqw), 26px); }
+@container (max-height: 120px) {
+  .w-computer-time { padding: 4px 10px; gap: 2px; }
+  .w-computer-time .cpt-body { overflow: hidden; }
+}
+@container (max-height: 70px) {
+  .w-computer-time { padding: 2px 10px; gap: 1px; }
+  .w-computer-time .w-title { margin-top: -5px; line-height: 1; }
+  .w-computer-time .cpt-period { line-height: 1.25; margin-block: -4px; }
+  .w-computer-time .cpt-body { margin: -2px 0 -4px; }
+  .w-computer-time .cpt-total { line-height: 1.2; font-size: calc(12px * var(--widget-font-scale, 1)); }
+  .w-computer-time.has-widget-font-scale .cpt-total { font-size: 13px; line-height: 1.3; }
 }
 .w-stat .t-label,
 .w-stat .t-val,
