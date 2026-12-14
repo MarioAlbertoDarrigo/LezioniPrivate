@@ -540,19 +540,27 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   .w-volume .pb:first-child { flex: 0 0 48px !important; min-width: 48px !important; min-height: 44px !important; width: 48px !important; height: 44px !important; border-radius: 22px !important; }
   .w-volume .pb:first-child::after { inset: -2px -1px !important; }
 
-  .w-counter, .w-stopwatch, .w-timer { padding: 0 4px; }
+  .w-counter, .w-stopwatch, .w-timer { padding: 0 2px; }
   .w-counter .timer-layout {
     margin: 0;
     width: 100%;
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: 1fr;
-    column-gap: 4px;
+    column-gap: 2px;
     row-gap: 0;
   }
-  .w-counter .timer-layout > .ct-n { grid-area: 1 / 1; font-size: calc(13px * var(--widget-font-scale, 1)); line-height: 1; justify-self: start; align-self: center; padding-inline-end: 2px; }
+  .w-counter .timer-layout > .ct-n {
+    grid-area: 1 / 1;
+    font-size: calc(12px * var(--widget-font-scale, 1));
+    line-height: 1;
+    justify-self: start;
+    align-self: center;
+    padding: 0;
+  }
   .w-counter .timer-layout > .w-title {
     grid-area: 1 / 2;
     align-self: center;
+    justify-content: flex-end;
     padding-inline-end: 2px;
     line-height: 1;
   }
@@ -564,7 +572,7 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
     grid-area: 1 / 3;
     align-self: center;
     margin: 0;
-    gap: 4px;
+    gap: 2px;
   }
   .w-stopwatch .timer-layout {
     margin: 0;
@@ -589,16 +597,16 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
     gap: 4px;
   }
   .w-counter .pb:not(.al-add), .w-stopwatch .pb:not(.al-add), .w-timer .pb:not(.al-add) {
-    min-width: 45px; min-height: 44px; width: 45px; height: 44px;
+    min-width: 46px; min-height: 44px; width: 46px; height: 44px;
   }
   .w-counter .pb:not(.al-add)::after, .w-stopwatch .pb:not(.al-add)::after, .w-timer .pb:not(.al-add)::after {
-    inset: -2px -2px;
+    inset: -2px -1px;
   }
   .w-counter .pb:not(.al-add):first-child::after, .w-stopwatch .pb:not(.al-add):first-child::after, .w-timer .pb:not(.al-add):first-child::after {
-    inset: -2px -2px -2px -3px;
+    inset: -2px -1px -2px -2px;
   }
   .w-counter .pb:not(.al-add):last-child::after, .w-stopwatch .pb:not(.al-add):last-child::after, .w-timer .pb:not(.al-add):last-child::after {
-    inset: -2px -3px -2px -2px;
+    inset: -2px -2px -2px -1px;
   }
   .w-timer > .timer-layout {
     margin: 0;
