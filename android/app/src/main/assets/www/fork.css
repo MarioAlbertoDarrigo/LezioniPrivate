@@ -234,7 +234,11 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   .w-media-remote > .deck-track { flex-shrink: 0; }
 }
 
-/* Focus visibile su qualunque controllo interattivo, non solo sui puntini */
+/* Ensure .g-val text inside .g-dial never overflows .g-dial on system fonts with wider glyph metrics at 130% */
+.w-pomodoro .g-val,
+.w-timer .g-val {
+  font-size: clamp(12px, min(14cqh, 14cqw), 26px);
+}
 :where(button, [role="button"], [role="slider"], input, select, textarea, a[href], [tabindex="0"]):focus-visible {
   outline: 2px solid var(--fork-focus);
   outline-offset: 2px;
