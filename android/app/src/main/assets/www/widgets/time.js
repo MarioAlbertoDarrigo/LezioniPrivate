@@ -98,13 +98,18 @@ W.stopwatch = {
         control: b,
         label: () => tr('w.a.lap'),
         iconEl: () => icon('flag'),
-        run: () => { haptic(); st.laps.push(elapsed()); save(); paint(); renderLaps(); draw(); },
+        disabled: () => !st.start,
+        run: () => { if (!st.start) return; haptic(); st.laps.push(elapsed()); save(); paint(); renderLaps(); draw(); },
       },
       {
         control: b,
         label: () => tr('w.a.restart'),
         iconEl: () => icon('rotate-ccw'),
-        run: () => { haptic(); st = { start: null, acc: 0, laps: [] }; save(); paint(); renderLaps(); draw(); },
+        run: () => {
+          haptic();
+          st = { start: st.start ? Date.now() : null, acc: 0, laps: [] };
+          save(); paint(); renderLaps(); draw();
+        },
       },
     ]);
     paint(); renderLaps();

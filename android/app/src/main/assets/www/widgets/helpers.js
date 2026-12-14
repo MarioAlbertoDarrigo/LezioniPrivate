@@ -1,4 +1,4 @@
-import { $, LOCALE, cfg, h, haptic, ringSvg, safeFetch, sizeCanvas, store, tp } from '../main.js';
+import { $, LOCALE, cfg, h, haptic, ringSvg, safeFetch, sizeCanvas, store, t, tp } from '../main.js';
 
 // ---------------------------------------------------------------- more widgets: helpers
 export const inflight = {};
@@ -140,6 +140,21 @@ export function canKillAnywhere() {
   return (cfg.pages || []).some((p) => p.enabled !== false && (p.widgets || []).some((w) => w.type === 'processes' && w.options?.allowKill !== false));
 }
 
+function getWidgetMenuTitle(box) {
+  const titleEl = box.querySelector('.w-title-text') || box.querySelector('.w-title');
+  if (titleEl) {
+    const clone = titleEl.cloneNode(true);
+    clone.querySelectorAll('button, .mini-btn, .cpt-period').forEach((b) => b.remove());
+    const txt = clone.textContent.trim();
+    if (txt) return txt;
+  }
+  if (box.classList.contains('w-pomodoro')) return t('w.pomodoro');
+  if (box.classList.contains('w-counter')) return t('w.counter');
+  if (box.classList.contains('w-stopwatch')) return t('w.stopwatch');
+  if (box.classList.contains('w-volume')) return t('w.volume');
+  return t('w.timer');
+}
+
 /**
  * Attaches a long-press (~500ms) / contextmenu / keyboard action menu to a widget when one or more of its secondary
  * controls are hidden by CSS in a compact card size. Long press only opens the menu (never executes an action directly).
@@ -158,42 +173,94 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     });
   };
 
-  if (focusEl) {
-    if (!focusEl.hasAttribute('tabindex')) focusEl.setAttribute('tabindex', '0');
-    focusEl.setAttribute('aria-haspopup', 'menu');
-    focusEl.setAttribute('aria-expanded', 'false');
-  }
-
   let activeOverlay = null;
+  let releaseArmed = true;
+
+  const syncAria = () => {
+    if (!focusEl) return;
+    if (visibleActions().length > 0) {
+      focusEl.setAttribute('tabindex', '0');
+      focusEl.setAttribute('aria-haspopup', 'menu');
+      focusEl.setAttribute('aria-expanded', activeOverlay ? 'true' : 'false');
+      focusEl.setAttribute('aria-label', getWidgetMenuTitle(box));
+    } else {
+      focusEl.removeAttribute('tabindex');
+      focusEl.removeAttribute('aria-haspopup');
+      focusEl.removeAttribute('aria-expanded');
+      focusEl.removeAttribute('aria-label');
+    }
+  };
+
+  if (focusEl && typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => syncAria());
+    ro.observe(box);
+  }
+  setTimeout(syncAria, 0);
+
   const closeMenu = () => {
     if (!activeOverlay) return;
     const ov = activeOverlay;
     activeOverlay = null;
-    if (focusEl) focusEl.setAttribute('aria-expanded', 'false');
+    syncAria();
     ov.cleanup?.();
     ov.remove();
   };
 
-  const openMenu = (fromKeyboard = false) => {
+  const openMenu = (fromKeyboard = false, openedFromHold = false) => {
     const actions = visibleActions();
-    if (!actions.length) return false;
+    if (!actions.length) {
+      syncAria();
+      return false;
+    }
     document.querySelectorAll('.w-action-overlay').forEach((el) => (el.close || el.remove).call(el));
     haptic();
 
+    releaseArmed = !openedFromHold;
+    const menuLabel = getWidgetMenuTitle(box);
     const overlay = h('div', 'note-edit w-action-overlay');
     const menu = h('div', 'w-action-menu');
     menu.setAttribute('role', 'menu');
-    const titleText = box.querySelector('.w-title-text, .w-title, .g-label')?.textContent?.trim();
-    menu.setAttribute('aria-label', titleText || tp('Reset'));
+    menu.setAttribute('aria-label', menuLabel);
 
     const items = actions.map((act) => {
       const label = typeof act.label === 'function' ? act.label() : act.label;
+      const isDisabled = typeof act.disabled === 'function' ? !!act.disabled() : !!act.disabled;
       const btn = h('button', 'w-action-item', act.iconEl ? act.iconEl() : null, h('span', 'w-action-label', label));
       btn.type = 'button';
       btn.setAttribute('role', 'menuitem');
       btn.setAttribute('aria-label', label);
+      if (isDisabled) {
+        btn.disabled = true;
+        btn.setAttribute('aria-disabled', 'true');
+      }
+      let itemPressedAfterRelease = false;
+      const armItem = () => {
+        if (releaseArmed) itemPressedAfterRelease = true;
+      };
+      btn.addEventListener('pointerdown', armItem);
+      btn.addEventListener('touchstart', armItem, { passive: true });
+      btn.addEventListener('mousedown', armItem);
+      btn.addEventListener('keydown', (ev) => {
+        if ((ev.key === 'Enter' || ev.key === ' ') && !isDisabled) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeMenu();
+          act.run();
+        }
+      });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (isDisabled) {
+          e.preventDefault();
+          return;
+        }
+        // A synthetic click from the release of the long-press touch/pointer that opened the menu must be discarded!
+        // Only allow pointer/mouse/touch click if a fresh pointerdown/touchstart occurred on the item AFTER the menu opened
+        // and AFTER the opening long-press was released (or if triggered programmatically in tests when releaseArmed is true).
+        if (!releaseArmed || (openedFromHold && !itemPressedAfterRelease)) {
+          e.preventDefault();
+          return;
+        }
         closeMenu();
         act.run();
       });
@@ -202,14 +269,32 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
 
     menu.append(...items);
     overlay.append(menu);
+    activeOverlay = overlay;
+    syncAria();
+    document.body.append(overlay);
 
+    // Position centered over card, then strictly clamp inside card and viewport so it never overflows by even 1px!
     const r = box.getBoundingClientRect();
-    const cx = Math.min(window.innerWidth - 90, Math.max(90, r.left + r.width / 2));
-    const cy = Math.min(window.innerHeight - 60, Math.max(60, r.top + r.height / 2));
-    menu.style.left = `${cx}px`;
-    menu.style.top = `${cy}px`;
+    const mRect = menu.getBoundingClientRect();
+    const mw = mRect.width || 130;
+    const mh = mRect.height || 60;
+    const targetLeft = r.left + (r.width - mw) / 2;
+    const targetTop = r.top + (r.height - mh) / 2;
+    const minLeft = Math.max(2, r.left + 1);
+    const maxLeft = Math.max(minLeft, Math.min(window.innerWidth - mw - 2, r.right - mw - 1));
+    const minTop = Math.max(2, r.top + 1);
+    const maxTop = Math.max(minTop, Math.min(window.innerHeight - mh - 2, r.bottom - mh - 1));
+    menu.style.left = `${Math.min(maxLeft, Math.max(minLeft, targetLeft))}px`;
+    menu.style.top = `${Math.min(maxTop, Math.max(minTop, targetTop))}px`;
+    menu.style.transform = 'none';
 
+    const onReleaseInitialHold = () => {
+      if (!releaseArmed) {
+        setTimeout(() => { releaseArmed = true; }, 0);
+      }
+    };
     const onDownAway = (ev) => {
+      if (!releaseArmed) return;
       if (!menu.contains(ev.target)) {
         ev.stopPropagation();
         closeMenu();
@@ -223,30 +308,41 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
         focusEl?.focus?.();
         return;
       }
+      const enabledItems = items.filter((it) => !it.disabled);
+      if (!enabledItems.length) return;
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') {
         ev.preventDefault();
-        const idx = items.indexOf(document.activeElement);
-        items[(idx + 1) % items.length]?.focus();
+        const idx = enabledItems.indexOf(document.activeElement);
+        enabledItems[(idx + 1) % enabledItems.length]?.focus();
       } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') {
         ev.preventDefault();
-        const idx = items.indexOf(document.activeElement);
-        items[(idx - 1 + items.length) % items.length]?.focus();
+        const idx = enabledItems.indexOf(document.activeElement);
+        enabledItems[(idx - 1 + enabledItems.length) % enabledItems.length]?.focus();
       }
     };
 
+    document.addEventListener('pointerup', onReleaseInitialHold, true);
+    document.addEventListener('touchend', onReleaseInitialHold, true);
+    document.addEventListener('mouseup', onReleaseInitialHold, true);
+
     overlay.cleanup = () => {
+      document.removeEventListener('pointerup', onReleaseInitialHold, true);
+      document.removeEventListener('touchend', onReleaseInitialHold, true);
+      document.removeEventListener('mouseup', onReleaseInitialHold, true);
       document.removeEventListener('pointerdown', onDownAway, true);
+      document.removeEventListener('touchstart', onDownAway, true);
       document.removeEventListener('keydown', onKey, true);
     };
     overlay.close = closeMenu;
-    activeOverlay = overlay;
-    if (focusEl) focusEl.setAttribute('aria-expanded', 'true');
-    document.body.append(overlay);
     setTimeout(() => {
       if (activeOverlay !== overlay) return;
       document.addEventListener('pointerdown', onDownAway, true);
+      document.addEventListener('touchstart', onDownAway, true);
       document.addEventListener('keydown', onKey, true);
-      if (fromKeyboard) items[0]?.focus();
+      if (fromKeyboard) {
+        const firstEnabled = items.find((it) => !it.disabled) || items[0];
+        firstEnabled?.focus();
+      }
     }, 0);
     return true;
   };
@@ -258,25 +354,40 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     lpStart = null;
   };
 
-  box.addEventListener('pointerdown', (e) => {
-    if (e.button && e.button !== 0) return;
-    if (e.target.closest('button, [role="button"], .vb, input, select, textarea, a[href]')) return;
+  const startHold = (x, y, target) => {
+    if (target.closest?.('button, [role="button"], .vb, input, select, textarea, a[href]')) return;
+    syncAria();
     if (!visibleActions().length) return;
-    lpStart = [e.clientX, e.clientY];
+    clearLp();
+    lpStart = [x, y];
     lpTimer = setTimeout(() => {
       lpTimer = 0;
       lpStart = null;
-      openMenu(false);
+      openMenu(false, true);
     }, 500);
+  };
+
+  box.addEventListener('pointerdown', (e) => {
+    if (e.button && e.button !== 0) return;
+    startHold(e.clientX, e.clientY, e.target);
   });
+  box.addEventListener('touchstart', (e) => {
+    const t0 = e.touches?.[0];
+    if (!t0) return;
+    startHold(t0.clientX, t0.clientY, e.target);
+  }, { passive: true });
   box.addEventListener('pointermove', (e) => {
     if (lpStart && Math.hypot(e.clientX - lpStart[0], e.clientY - lpStart[1]) > 10) clearLp();
   });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => box.addEventListener(ev, clearLp));
+  box.addEventListener('touchmove', (e) => {
+    const t0 = e.touches?.[0];
+    if (lpStart && t0 && Math.hypot(t0.clientX - lpStart[0], t0.clientY - lpStart[1]) > 10) clearLp();
+  }, { passive: true });
+  ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach((ev) => box.addEventListener(ev, clearLp));
 
   box.addEventListener('contextmenu', (e) => {
     if (e.target.closest('button, [role="button"], .vb, input, select, textarea, a[href]')) return;
-    if (openMenu(false)) {
+    if (openMenu(false, false)) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -285,7 +396,7 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
   if (focusEl) {
     focusEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-        if (openMenu(true)) {
+        if (openMenu(true, false)) {
           e.preventDefault();
           e.stopPropagation();
         }
@@ -293,5 +404,5 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     });
   }
 
-  return { openMenu, closeMenu };
+  return { openMenu, closeMenu, syncAria };
 }
