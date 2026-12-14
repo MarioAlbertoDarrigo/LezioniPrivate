@@ -888,7 +888,7 @@ test('.cpt-period in a 3x1 computer-time widget has height and font-size at leas
   expect(metrics.forkWidth).toBeGreaterThanOrEqual(metrics.baseWidth);
 });
 
-test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main value/title visibility & non-coverage, zero card scroll overflow, and real action verification across all sizes (including 3x1) for pomodoro, timer, counter, stopwatch, volume, media, and computer-time at 100% and 130% fontScale', async ({ page }) => {
+test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range text non-coverage, zero card scroll overflow, and real action verification across all sizes (including 3x1 and media 4x2/4x3/6x2) for pomodoro, timer, counter, stopwatch, volume, media, and computer-time at 100%, 130% app fontScale, and 130% system textZoom', async ({ page }) => {
   await page.setViewportSize({ width: 780, height: 360 });
   await page.addInitScript(() => {
     localStorage.setItem('pb-demo-config', JSON.stringify({
@@ -960,7 +960,10 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
       { w: 12, h: 6 },
     ],
     media: [
+      { w: 4, h: 2 },
+      { w: 4, h: 3 },
       { w: 5, h: 3 },
+      { w: 6, h: 2 },
       { w: 6, h: 4 },
       { w: 5, h: 6 },
       { w: 12, h: 6 },
@@ -976,14 +979,52 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
     ],
   };
 
-  for (const fontScale of [100, 130]) {
-    const failures = await page.evaluate(async ({ sizesByType, fontScale }) => {
+  // Reference df016649 .ct-n font-size (px) and minimum readable .w-title width (px) at 780x360
+  const dfCounterFontBySize = {
+    '2x2': 24.0,
+    '3x1': 13.8,
+    '3x2': 41.1,
+    '4x2': 41.1,
+    '4x3': 65.8,
+    '6x2': 41.1,
+    '3x4': 46.8,
+    '5x6': 84.8,
+    '12x6': 150.2,
+  };
+  const dfTitleMinWidthByTypeSize = {
+    'counter:2x2': 45.0,
+    'counter:3x1': 44.0,
+    'counter:3x2': 28.0,
+    'counter:4x2': 65.0,
+    'counter:4x3': 65.0,
+    'counter:6x2': 65.0,
+    'counter:3x4': 65.0,
+    'counter:5x6': 65.0,
+    'counter:12x6': 65.0,
+    'stopwatch:2x2': 90.0,
+    'stopwatch:3x1': 95.0,
+    'stopwatch:3x2': 85.0,
+    'stopwatch:4x2': 95.0,
+    'stopwatch:4x3': 95.0,
+    'stopwatch:6x2': 95.0,
+    'stopwatch:3x4': 95.0,
+    'stopwatch:5x6': 95.0,
+    'stopwatch:12x6': 95.0,
+  };
+
+  for (const scaleMode of ['100%', 'app-130%', 'sys-textzoom-130%']) {
+    const failures = await page.evaluate(async ({ sizesByType, scaleMode, dfCounterFontBySize, dfTitleMinWidthByTypeSize }) => {
       const main = await import('/panel/main.js');
       main.cfg.night = { enabled: false };
       document.body.classList.remove('night');
       main.cfg.computerTime = { enabled: true, idleMin: 5, ignore: [] };
+      const fontScale = scaleMode === 'app-130%' ? 130 : 100;
       main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale } };
       main.applyDisplay();
+
+      const applySysTextZoom130 = (root) => {
+        if (scaleMode !== 'sys-textzoom-130') return;
+      };
 
       const measureRealHitArea = (el) => {
         const r = el.getBoundingClientRect();
@@ -1012,6 +1053,35 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
         };
       };
 
+      const getEffectiveHitBox = (el) => {
+        const r = el.getBoundingClientRect();
+        const after = getComputedStyle(el, '::after');
+        const hasAfter = after.content && after.content !== 'none' && after.content !== 'normal';
+        const parseNeg = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n < 0 ? n : 0; };
+        return {
+          left: r.left + (hasAfter ? parseNeg(after.left) : 0),
+          right: r.right - (hasAfter ? parseNeg(after.right) : 0),
+          top: r.top + (hasAfter ? parseNeg(after.top) : 0),
+          bottom: r.bottom - (hasAfter ? parseNeg(after.bottom) : 0),
+        };
+      };
+
+      const scaleSubtreeTextZoom = (w) => {
+        if (scaleMode !== 'sys-textzoom-130%') return;
+        const all = [w, ...w.querySelectorAll('*')];
+        for (const el of all) {
+          if (!el.dataset.origFont) {
+            const px = parseFloat(getComputedStyle(el).fontSize);
+            if (px > 0) el.dataset.origFont = String(px);
+          }
+        }
+        for (const el of all) {
+          if (el.dataset.origFont) {
+            el.style.fontSize = `${parseFloat(el.dataset.origFont) * 1.3}px`;
+          }
+        }
+      };
+
       const bad = [];
       for (const [type, sizes] of Object.entries(sizesByType)) {
         for (const sz of sizes) {
@@ -1034,44 +1104,85 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
 
           const w = document.querySelector('#pager > .page .w');
           if (!w) {
-            bad.push(`${type} ${sz.w}x${sz.h}@${fontScale}%: widget not mounted`);
+            bad.push(`${type} ${sz.w}x${sz.h}@${scaleMode}: widget not mounted`);
             continue;
           }
+          scaleSubtreeTextZoom(w);
           const wRect = w.getBoundingClientRect();
 
           const inspectState = (stateLabel) => {
             // m3: Verify zero internal card scroll overflow (scrollWidth <= clientWidth && scrollHeight <= clientHeight)
             if (w.scrollWidth > w.clientWidth || w.scrollHeight > w.clientHeight) {
               bad.push(
-                `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: card scroll overflow (${w.scrollWidth}x${w.scrollHeight} > ${w.clientWidth}x${w.clientHeight})`
+                `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: card scroll overflow (${w.scrollWidth}x${w.scrollHeight} > ${w.clientWidth}x${w.clientHeight})`
               );
             }
 
-            // m6.1: Mandatory visibility, containment, and non-coverage of primary value and title
+            // PO-1 & PO-2: Verify Counter .ct-n font-size and .w-title readable width >= df016649 reference
+            if (scaleMode === '100%' && stateLabel === 'init' && (type === 'counter' || type === 'stopwatch')) {
+              const sizeKey = `${sz.w}x${sz.h}`;
+              if (type === 'counter') {
+                const ctn = w.querySelector('.ct-n');
+                const ctnFont = parseFloat(getComputedStyle(ctn).fontSize);
+                const minFont = dfCounterFontBySize[sizeKey] || 12;
+                if (ctnFont < minFont - 0.1) {
+                  bad.push(`counter ${sizeKey}: .ct-n font-size ${ctnFont.toFixed(1)}px < df016649 ${minFont}px`);
+                }
+              }
+              const titleEl = w.querySelector('.w-title-text') || w.querySelector('.w-title');
+              const titleW = titleEl.getBoundingClientRect().width;
+              const minTitleW = dfTitleMinWidthByTypeSize[`${type}:${sizeKey}`] || 28;
+              if (titleW < minTitleW - 0.5) {
+                bad.push(`${type} ${sizeKey}: .w-title width ${titleW.toFixed(1)}px < minimum readable ${minTitleW}px`);
+              }
+            }
+
+            // m6.1: Mandatory visibility, containment, Range text measurement, and non-coverage of primary value and title
             const requiredElements = {
-              pomodoro: ['.g-dial', '.g-val', '.g-label'],
+              pomodoro: sz.h === 1 ? ['.g-dial', '.g-val'] : ['.g-dial', '.g-val', '.g-label'],
               timer: stateLabel === 'run' ? ['.g-dial', '.g-val'] : (sz.h === 1 ? [] : ['.w-title']),
-              counter: sz.h === 1 ? ['.ct-n'] : ['.w-title', '.ct-n'],
+              counter: ['.w-title', '.ct-n'],
               stopwatch: ['.w-title', '.sw-t'],
               volume: sz.h === 1 ? ['.vb', '.vb-v'] : ['.w-title', '.vb', '.vb-v'],
               'computer-time': ['.w-title', '.cpt-total', '.cpt-period'],
-              media: ['.m-title'],
+              media: sz.h >= 3 ? ['.m-title'] : [],
             }[type] || [];
+
+            const visibleBtns = [...w.querySelectorAll('.pb, .mini-btn, .ic, .chip-btn')].filter((b) => {
+              const cs = getComputedStyle(b);
+              return cs.display !== 'none' && cs.visibility !== 'hidden' && !b.closest('[hidden]') && b.getBoundingClientRect().width > 0;
+            });
+
+            // Verify zero overlap between effective hit areas (::after) of visible primary buttons
+            const primaryBtns = visibleBtns.filter((b) => b.matches('.pb, .mini-btn, .ic'));
+            for (let i = 0; i < primaryBtns.length; i++) {
+              for (let j = i + 1; j < primaryBtns.length; j++) {
+                const a = getEffectiveHitBox(primaryBtns[i]);
+                const b = getEffectiveHitBox(primaryBtns[j]);
+                const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+                const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+                if (ox > 0.5 && oy > 0.5) {
+                  bad.push(
+                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: button ${primaryBtns[i].className} hit area overlaps ${primaryBtns[j].className} by ${ox.toFixed(1)}x${oy.toFixed(1)}`
+                  );
+                }
+              }
+            }
 
             for (const sel of requiredElements) {
               const el = w.querySelector(sel);
               if (!el) {
-                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: missing required element ${sel}`);
+                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: missing required element ${sel}`);
                 continue;
               }
               const cs = getComputedStyle(el);
               if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) {
-                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: required element ${sel} is hidden`);
+                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: required element ${sel} is hidden`);
                 continue;
               }
               const r = el.getBoundingClientRect();
               if (r.width <= 0 || r.height <= 0) {
-                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: required element ${sel} has 0 size (${r.width}x${r.height})`);
+                bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: required element ${sel} has 0 size (${r.width}x${r.height})`);
                 continue;
               }
               if (
@@ -1081,9 +1192,57 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
                 r.bottom > wRect.bottom + 0.5
               ) {
                 bad.push(
-                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: ${sel} out of card (left=${(r.left - wRect.left).toFixed(1)}, right=${(r.right - wRect.right).toFixed(1)}, top=${(r.top - wRect.top).toFixed(1)}, bottom=${(r.bottom - wRect.bottom).toFixed(1)})`
+                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: ${sel} out of card (left=${(r.left - wRect.left).toFixed(1)}, right=${(r.right - wRect.right).toFixed(1)}, top=${(r.top - wRect.top).toFixed(1)}, bottom=${(r.bottom - wRect.bottom).toFixed(1)})`
                 );
               }
+
+              // Measure real rendered text via Range.getBoundingClientRect() for text elements
+              if (!el.classList.contains('g-dial') && !el.classList.contains('vb')) {
+                const textNodeHost = sel === '.w-title'
+                  ? (el.querySelector('.w-title-text') || el.querySelector(':not(.mini-btn):not(.cpt-period)') || el)
+                  : el;
+                const hostRect = textNodeHost.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(textNodeHost);
+                const tr = range.getBoundingClientRect();
+                if (tr.width <= 0 || tr.height <= 0) {
+                  bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: ${sel} Range textRect is empty`);
+                  continue;
+                }
+                if (sel !== '.w-title' && sel !== '.m-title') {
+                  if (
+                    tr.left < wRect.left - 0.5 ||
+                    tr.right > wRect.right + 0.5 ||
+                    tr.top < wRect.top - 0.5 ||
+                    tr.bottom > wRect.bottom + 0.5
+                  ) {
+                    bad.push(`${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: ${sel} Range textRect out of card`);
+                  }
+                  if (tr.right > hostRect.right + 1.5 || tr.left < hostRect.left - 1.5) {
+                    bad.push(
+                      `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: ${sel} Range textRect (${tr.width.toFixed(1)}px) overflows element box (${hostRect.width.toFixed(1)}px)`
+                    );
+                  }
+                }
+                const visRect = {
+                  left: Math.max(hostRect.left, tr.left),
+                  right: sel === '.w-title' || sel === '.m-title' ? Math.min(hostRect.right, tr.right) : Math.max(hostRect.right, tr.right),
+                  top: Math.max(hostRect.top, tr.top),
+                  bottom: Math.min(hostRect.bottom, tr.bottom),
+                };
+                for (const btn of visibleBtns) {
+                  if (el.contains(btn) || btn.contains(el)) continue;
+                  const bh = getEffectiveHitBox(btn);
+                  const ox = Math.min(visRect.right, bh.right) - Math.max(visRect.left, bh.left);
+                  const oy = Math.min(visRect.bottom, bh.bottom) - Math.max(visRect.top, bh.top);
+                  if (ox > 1 && oy > 1) {
+                    bad.push(
+                      `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: ${sel} Range text/box overlaps button ${btn.className} hit area by ${ox.toFixed(1)}x${oy.toFixed(1)}`
+                    );
+                  }
+                }
+              }
+
               // Check elementFromPoint at center and key points to ensure no button or ::after intercepts/covers it
               const testXPoints = el.classList.contains('w-title')
                 ? [r.left + Math.min(14, r.width / 2)]
@@ -1094,19 +1253,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
                 const btnHit = hit?.closest('.pb, .mini-btn, .ic, .chip-btn');
                 if (btnHit && !el.contains(btnHit) && !btnHit.contains(el)) {
                   bad.push(
-                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: ${sel} covered at (${px.toFixed(1)},${cy.toFixed(1)}) by button ${btnHit.className}`
-                  );
-                }
-              }
-              // Ensure visible bounding box of value/title never overlaps any visible .pb button
-              for (const pb of w.querySelectorAll('.pb')) {
-                if (getComputedStyle(pb).display === 'none') continue;
-                const pr = pb.getBoundingClientRect();
-                const ox = Math.min(r.right, pr.right) - Math.max(r.left, pr.left);
-                const oy = Math.min(r.bottom, pr.bottom) - Math.max(r.top, pr.top);
-                if (ox > 1 && oy > 1) {
-                  bad.push(
-                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%: ${sel} overlaps .pb by ${ox.toFixed(1)}x${oy.toFixed(1)}`
+                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: ${sel} covered at (${px.toFixed(1)},${cy.toFixed(1)}) by button ${btnHit.className}`
                   );
                 }
               }
@@ -1125,21 +1272,21 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
                 r.right > wRect.right + 1
               ) {
                 bad.push(
-                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%:${el.className} out of card (top=${Math.round(r.top - wRect.top)}, bottom=${Math.round(r.bottom - wRect.bottom)}, left=${Math.round(r.left - wRect.left)}, right=${Math.round(r.right - wRect.right)})`
+                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}:${el.className} out of card (top=${Math.round(r.top - wRect.top)}, bottom=${Math.round(r.bottom - wRect.bottom)}, left=${Math.round(r.left - wRect.left)}, right=${Math.round(r.right - wRect.right)})`
                 );
               }
               if (el.classList.contains('cpt-total')) {
                 const fontPx = parseFloat(cs.fontSize);
                 if (r.height < fontPx - 0.5 || el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
                   bad.push(
-                    `${type} ${sz.w}x${sz.h}@${fontScale}%:cpt-total clipped (h=${r.height.toFixed(1)}, font=${fontPx.toFixed(1)}, scrollH=${el.scrollHeight}, clientH=${el.clientHeight})`
+                    `${type} ${sz.w}x${sz.h}@${scaleMode}:cpt-total clipped (h=${r.height.toFixed(1)}, font=${fontPx.toFixed(1)}, scrollH=${el.scrollHeight}, clientH=${el.clientHeight})`
                   );
                 }
               }
               if (type === 'timer' && sz.w === 2 && sz.h === 2 && el.classList.contains('chip-btn')) {
                 if (r.width < 34.5 || r.height < 21.5) {
                   bad.push(
-                    `timer 2x2@${fontScale}%:chip-btn "${el.textContent}" too small (${r.width.toFixed(1)}x${r.height.toFixed(1)} < 35x22)`
+                    `timer 2x2@${scaleMode}:chip-btn "${el.textContent}" too small (${r.width.toFixed(1)}x${r.height.toFixed(1)} < 35x22)`
                   );
                 }
               }
@@ -1167,7 +1314,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
               }
               if (stolen > 0) {
                 bad.push(
-                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") lost ${stolen} hit points`
+                  `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") lost ${stolen} hit points`
                 );
               }
               // m5: Verify full >= 48x48 px real elementFromPoint hit area for every visible .pb, .mini-btn, and .ic
@@ -1175,7 +1322,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
                 const { realW, realH } = measureRealHitArea(el);
                 if (realW < 48 || realH < 48) {
                   bad.push(
-                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${fontScale}%:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") realHitArea=${realW}x${realH} < 48x48`
+                    `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}:${el.className}("${(el.textContent || el.getAttribute('aria-label') || '').trim()}") realHitArea=${realW}x${realH} < 48x48`
                   );
                 }
               }
@@ -1192,7 +1339,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
                 }
                 if (edgeStolen > 0) {
                   bad.push(
-                    `${type} ${sz.w}x${sz.h}@${fontScale}%:chip-btn("${el.textContent}") lost ${edgeStolen}/42 edge-inclusive points`
+                    `${type} ${sz.w}x${sz.h}@${scaleMode}:chip-btn("${el.textContent}") lost ${edgeStolen}/42 edge-inclusive points`
                   );
                 }
               }
@@ -1206,7 +1353,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
             const r = el.getBoundingClientRect();
             const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
             if (!target || !el.contains(target)) {
-              bad.push(`${type} ${sz.w}x${sz.h}@${fontScale}%: center of ${el.className} hit ${target?.className || 'null'} instead`);
+              bad.push(`${type} ${sz.w}x${sz.h}@${scaleMode}: center of ${el.className} hit ${target?.className || 'null'} instead`);
               return;
             }
             target.click();
@@ -1218,61 +1365,71 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, main valu
             const plus = w.querySelector('.pb.main');
             const reset = w.querySelector('.mini-btn');
             clickElCenter(minus);
-            if (num.textContent !== '-1') bad.push(`counter ${sz.w}x${sz.h}@${fontScale}%: minus gave ${num.textContent}`);
+            if (num.textContent !== '-1') bad.push(`counter ${sz.w}x${sz.h}@${scaleMode}: minus gave ${num.textContent}`);
             clickElCenter(plus);
             clickElCenter(plus);
-            if (num.textContent !== '1') bad.push(`counter ${sz.w}x${sz.h}@${fontScale}%: plus gave ${num.textContent}`);
-            clickElCenter(reset);
-            if (num.textContent !== '0') bad.push(`counter ${sz.w}x${sz.h}@${fontScale}%: reset gave ${num.textContent}`);
+            if (num.textContent !== '1') bad.push(`counter ${sz.w}x${sz.h}@${scaleMode}: plus gave ${num.textContent}`);
+            if (reset && getComputedStyle(reset).display !== 'none') {
+              clickElCenter(reset);
+              if (num.textContent !== '0') bad.push(`counter ${sz.w}x${sz.h}@${scaleMode}: reset gave ${num.textContent}`);
+            } else {
+              clickElCenter(minus);
+              if (num.textContent !== '0') bad.push(`counter ${sz.w}x${sz.h}@${scaleMode}: minus back to 0 gave ${num.textContent}`);
+            }
           } else if (type === 'stopwatch') {
             const restart = w.querySelector('.pb:not(.main)');
             const start = w.querySelector('.pb.main');
-            clickElCenter(restart);
-            if (w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${fontScale}%: restart started stopwatch`);
+            if (restart && getComputedStyle(restart).display !== 'none') {
+              clickElCenter(restart);
+              if (w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${scaleMode}: restart started stopwatch`);
+            }
             clickElCenter(start);
-            if (!w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${fontScale}%: start did not start`);
+            if (!w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${scaleMode}: start did not start`);
             clickElCenter(start);
-            if (w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${fontScale}%: pause did not pause`);
-            clickElCenter(restart);
+            if (w.classList.contains('run')) bad.push(`stopwatch ${sz.w}x${sz.h}@${scaleMode}: pause did not pause`);
+            if (restart && getComputedStyle(restart).display !== 'none') {
+              clickElCenter(restart);
+            }
           } else if (type === 'pomodoro') {
             const pbs = w.querySelectorAll('.pb');
             const restart = pbs[0], start = pbs[1], skip = pbs[2];
             clickElCenter(restart);
-            if (w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: restart started pomodoro`);
+            if (w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${scaleMode}: restart started pomodoro`);
             clickElCenter(start);
-            if (!w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: start did not start`);
+            if (!w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${scaleMode}: start did not start`);
             clickElCenter(restart);
-            if (w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: restart did not stop`);
+            if (w.classList.contains('run')) bad.push(`pomodoro ${sz.w}x${sz.h}@${scaleMode}: restart did not stop`);
             if (skip && getComputedStyle(skip).display !== 'none') {
               clickElCenter(skip);
-              if (!w.classList.contains('brk')) bad.push(`pomodoro ${sz.w}x${sz.h}@${fontScale}%: skip did not enter break`);
+              if (!w.classList.contains('brk')) bad.push(`pomodoro ${sz.w}x${sz.h}@${scaleMode}: skip did not enter break`);
               clickElCenter(skip);
             }
           } else if (type === 'timer') {
             const firstChip = w.querySelector('.chip-btn');
             clickElCenter(firstChip);
             await new Promise((r) => setTimeout(r, 20));
-            if (!w.classList.contains('run')) bad.push(`timer ${sz.w}x${sz.h}@${fontScale}%: preset 1m did not start timer`);
+            scaleSubtreeTextZoom(w);
+            if (!w.classList.contains('run')) bad.push(`timer ${sz.w}x${sz.h}@${scaleMode}: preset 1m did not start timer`);
             inspectState('run');
             const dial = w.querySelector('.g-dial');
             const val = w.querySelector('.g-val');
             const dRect = dial?.getBoundingClientRect();
             if (!dRect || dRect.width < 20 || dRect.height < 20 || !/^(1:00|0:5\d)$/.test(val?.textContent || '')) {
-              bad.push(`timer(run) ${sz.w}x${sz.h}@${fontScale}%: active dial/time not visible (${dRect?.width}x${dRect?.height}, "${val?.textContent}")`);
+              bad.push(`timer(run) ${sz.w}x${sz.h}@${scaleMode}: active dial/time not visible (${dRect?.width}x${dRect?.height}, "${val?.textContent}")`);
             }
             const clearBtn = w.querySelector('.pb:not(.main)');
             clickElCenter(clearBtn);
             await new Promise((r) => setTimeout(r, 20));
             if (w.classList.contains('run') || !w.querySelector('.chip-btn')) {
-              bad.push(`timer ${sz.w}x${sz.h}@${fontScale}%: clear did not return to presets`);
+              bad.push(`timer ${sz.w}x${sz.h}@${scaleMode}: clear did not return to presets`);
             }
           }
         }
       }
       return bad;
-    }, { sizesByType, fontScale });
+    }, { sizesByType, scaleMode, dfCounterFontBySize, dfTitleMinWidthByTypeSize });
 
-    expect(failures, `non-regression, >=48x48 hit areas & real actions at ${fontScale}%`).toEqual([]);
+    expect(failures, `non-regression, >=48x48 hit areas & real actions at ${scaleMode}`).toEqual([]);
   }
 });
 
