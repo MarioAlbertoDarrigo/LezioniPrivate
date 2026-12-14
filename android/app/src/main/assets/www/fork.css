@@ -202,9 +202,10 @@ html[data-theme="depth"] {
 .pt-row.pt-sub { font-size: calc(clamp(12px, 7cqh, 14px) * var(--widget-font-scale, 1)); }
 .deck-mic-mute-only .deck-mic-mute-toggle { font-size: calc(clamp(12px, 12cqmin, 17px) * var(--widget-font-scale, 1)); }
 @container (max-height: 70px) {
-  .w-computer-time { padding: 3px 10px; gap: 1px; }
-  .w-computer-time .w-title { line-height: 1; }
-  .w-computer-time .cpt-period { line-height: 1.25; }
+  .w-computer-time .w-title { margin-top: -3px; line-height: 1; }
+  .w-computer-time .cpt-period { line-height: 1.25; margin-block: -6px; }
+  .w-computer-time .cpt-body { margin-bottom: -7px; margin-top: -2px; }
+  .w-computer-time .cpt-total { line-height: 1.05; }
 }
 @container (max-height: 60px) {
   .w-stat.stat-ram { padding: 3px 8px; }
@@ -256,9 +257,9 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   .w-media .ic.sm { position: relative; min-width: 34px; min-height: 34px; width: 34px; height: 34px; }
   .w-media .ic.sm::after { content: ""; position: absolute; inset: -7px; }
 }
-.pb:not(.al-add) { min-width: 48px; min-height: 48px; width: clamp(48px, 14cqh, 52px); height: clamp(48px, 14cqh, 52px); }
-.al-add { position: relative; }
-.al-add::after { content: ""; position: absolute; inset: -8px; }
+.pb { position: relative; }
+.pb::after { content: ""; position: absolute; inset: -9px; }
+.al-add::after { inset: -8px; }
 .ps-btn { min-width: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; }
 .pi .ps-btn { min-width: 48px; min-height: 48px; }
 #wake button,
@@ -304,57 +305,22 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   .w-counter .pomo-btns,
   .w-stopwatch .pomo-btns,
   .w-timer .pomo-btns {
-    gap: 3px;
+    gap: 4px;
     max-width: 100%;
   }
-  .w-volume .pb:not(.al-add),
-  .w-pomodoro .pb:not(.al-add),
-  .w-counter .pb:not(.al-add),
-  .w-stopwatch .pb:not(.al-add),
-  .w-timer .pb:not(.al-add) {
-    position: relative;
-    min-width: 30px;
-    min-height: 30px;
-    width: clamp(30px, 27cqw, 48px);
-    height: clamp(30px, 27cqw, 48px);
-  }
-  .w-volume .pb:not(.al-add)::after,
-  .w-pomodoro .pb:not(.al-add)::after,
-  .w-counter .pb:not(.al-add)::after,
-  .w-stopwatch .pb:not(.al-add)::after,
-  .w-timer .pb:not(.al-add)::after {
-    content: "";
-    position: absolute;
-    inset: -9px;
-  }
-  .w-timer .tm-btns { gap: 3px; }
-  .w-timer .chip-btn { padding: 1px 4px; line-height: 1.1; }
+  .w-timer .w-title { margin-top: -5px; line-height: 1; }
+  .w-timer .g-dial { display: none; }
+  .w-timer .tm-btns.presets { display: grid; grid-template-columns: repeat(2, auto); gap: 2px 4px; margin: -3px -6px -5px; justify-content: center; }
+  .w-timer .chip-btn { min-width: 35px; min-height: 22px; padding: 3px 6px; line-height: 1.25; }
+  .w-timer.has-widget-font-scale .chip-btn { padding: 2px 5px; line-height: 1.15; }
 }
 @container (max-height: 75px) {
   .w-volume, .w-counter, .w-timer, .w-stopwatch { padding: 4px 8px; gap: 2px; }
   .w-volume > .w-title { display: none; }
   .w-volume { flex-direction: row; align-items: center; gap: 6px; }
   .w-volume .vb-row { flex: 1; min-width: 0; }
-  .w-volume .pomo-btns { margin-top: 0; gap: 3px; flex-shrink: 0; }
-  .w-volume .pb:not(.al-add),
-  .w-counter .pb:not(.al-add),
-  .w-stopwatch .pb:not(.al-add),
-  .w-timer .pb:not(.al-add) {
-    position: relative;
-    min-width: 32px;
-    min-height: 32px;
-    width: clamp(30px, 68cqh, 40px);
-    height: clamp(30px, 68cqh, 40px);
-  }
-  .w-volume .pb:not(.al-add)::after,
-  .w-counter .pb:not(.al-add)::after,
-  .w-stopwatch .pb:not(.al-add)::after,
-  .w-timer .pb:not(.al-add)::after {
-    content: "";
-    position: absolute;
-    inset: -8px;
-  }
-  .timer-layout > :is(.pomo-btns, .tm-btns) { flex-direction: row; gap: 3px; }
+  .w-volume .pomo-btns { margin-top: 0; gap: 4px; flex-shrink: 0; }
+  .timer-layout > :is(.pomo-btns, .tm-btns) { flex-direction: row; gap: 4px; }
   .timer-layout > .tm-btns.presets { display: grid; grid-template-columns: repeat(3, auto); grid-template-rows: repeat(2, auto); gap: 2px; }
   .timer-layout .chip-btn { padding: 1px 4px; line-height: 1; }
 }

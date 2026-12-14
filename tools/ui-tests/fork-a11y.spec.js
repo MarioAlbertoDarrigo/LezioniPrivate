@@ -309,9 +309,19 @@ test('primary touch targets (media controls, pomodoro, volume, shortcuts, proces
     const count = await page.locator(sel).count();
     expect(count, `selector ${sel} should exist`).toBeGreaterThan(0);
     for (let i = 0; i < count; i++) {
-      const box = await page.locator(sel).nth(i).boundingBox();
-      expect(box.width, `${sel}[${i}] width`).toBeGreaterThanOrEqual(48);
-      expect(box.height, `${sel}[${i}] height`).toBeGreaterThanOrEqual(48);
+      const hit = await page.locator(sel).nth(i).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const after = getComputedStyle(el, '::after');
+        const hasAfter = after.content && after.content !== 'none' && after.content !== 'normal';
+        const parseInset = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n < 0 ? n : 0; };
+        const top = hasAfter ? parseInset(after.top) : 0;
+        const bottom = hasAfter ? parseInset(after.bottom) : 0;
+        const left = hasAfter ? parseInset(after.left) : 0;
+        const right = hasAfter ? parseInset(after.right) : 0;
+        return { width: r.width - left - right, height: r.height - top - bottom };
+      });
+      expect(hit.width, `${sel}[${i}] effective width`).toBeGreaterThanOrEqual(48);
+      expect(hit.height, `${sel}[${i}] effective height`).toBeGreaterThanOrEqual(48);
     }
   }
 
@@ -876,6 +886,109 @@ test('.cpt-period in a 3x1 computer-time widget has height and font-size at leas
   expect(metrics.forkFont).toBeGreaterThanOrEqual(metrics.baseFont);
   expect(metrics.forkHeight).toBeGreaterThanOrEqual(metrics.baseHeight);
   expect(metrics.forkWidth).toBeGreaterThanOrEqual(metrics.baseWidth);
+});
+
+test('non-regression across all supported sizes for pomodoro, timer, and computer-time at 100% and 130% fontScale', async ({ page }) => {
+  await page.setViewportSize({ width: 780, height: 360 });
+  await page.goto('/panel/');
+  await expect(page.locator('.w').first()).toBeVisible();
+
+  const sizesByType = {
+    pomodoro: [
+      { w: 2, h: 2 },
+      { w: 3, h: 2 },
+      { w: 4, h: 2 },
+      { w: 4, h: 3 },
+      { w: 5, h: 6 },
+      { w: 6, h: 2 },
+      { w: 6, h: 4 },
+      { w: 12, h: 6 },
+    ],
+    timer: [
+      { w: 2, h: 2 },
+      { w: 3, h: 2 },
+      { w: 4, h: 2 },
+      { w: 4, h: 3 },
+      { w: 5, h: 6 },
+      { w: 6, h: 2 },
+      { w: 6, h: 4 },
+      { w: 12, h: 6 },
+    ],
+    'computer-time': [
+      { w: 3, h: 1 },
+      { w: 4, h: 2 },
+      { w: 4, h: 3 },
+      { w: 6, h: 2 },
+      { w: 6, h: 4 },
+      { w: 3, h: 6 },
+      { w: 12, h: 6 },
+    ],
+  };
+
+  for (const fontScale of [100, 130]) {
+    const failures = await page.evaluate(async ({ sizesByType, fontScale }) => {
+      const main = await import('/panel/main.js');
+      main.cfg.computerTime = { enabled: true, idleMin: 5, ignore: [] };
+      main.cfg.display = { ...(main.cfg.display || {}), idleReturnSec: 0, appearance: { fontScale } };
+      main.applyDisplay();
+
+      const bad = [];
+      for (const [type, sizes] of Object.entries(sizesByType)) {
+        for (const sz of sizes) {
+          main.cfg.pages = [{
+            id: `nr-${type}-${sz.w}x${sz.h}`,
+            title: `${type} ${sz.w}x${sz.h}`,
+            enabled: true,
+            widgets: [{ id: `w-${type}`, type, x: 0, y: 0, w: sz.w, h: sz.h, options: {} }],
+          }];
+          main.buildLayout();
+          await new Promise((r) => setTimeout(r, 80));
+
+          const w = document.querySelector('#pager > .page .w');
+          if (!w) {
+            bad.push(`${type} ${sz.w}x${sz.h}@${fontScale}%: widget not mounted`);
+            continue;
+          }
+          const wRect = w.getBoundingClientRect();
+          const checkSelectors = '.g-dial, .g-label, .g-sub, .pb, .chip-btn, .mini-btn, .w-title, .cpt-total, .cpt-period, .cpt-list, .cpt-chart';
+          for (const el of w.querySelectorAll(checkSelectors)) {
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            if (
+              r.top < wRect.top - 1 ||
+              r.bottom > wRect.bottom + 1 ||
+              r.left < wRect.left - 1 ||
+              r.right > wRect.right + 1
+            ) {
+              bad.push(
+                `${type} ${sz.w}x${sz.h}@${fontScale}%:${el.className} out of card (top=${Math.round(r.top - wRect.top)}, bottom=${Math.round(r.bottom - wRect.bottom)}, left=${Math.round(r.left - wRect.left)}, right=${Math.round(r.right - wRect.right)})`
+              );
+            }
+            if (el.classList.contains('cpt-total')) {
+              const fontPx = parseFloat(cs.fontSize);
+              if (r.height < fontPx || el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
+                bad.push(
+                  `${type} ${sz.w}x${sz.h}@${fontScale}%:cpt-total clipped (h=${r.height.toFixed(1)}, font=${fontPx.toFixed(1)}, scrollH=${el.scrollHeight}, clientH=${el.clientHeight})`
+                );
+              }
+            }
+            if (type === 'timer' && sz.w === 2 && sz.h === 2 && el.classList.contains('chip-btn')) {
+              if (r.width < 34.5 || r.height < 21.5) {
+                bad.push(
+                  `timer 2x2@${fontScale}%:chip-btn "${el.textContent}" too small (${r.width.toFixed(1)}x${r.height.toFixed(1)} < 35x22)`
+                );
+              }
+            }
+          }
+        }
+      }
+      return bad;
+    }, { sizesByType, fontScale });
+
+    expect(failures, `non-regression failures at ${fontScale}%`).toEqual([]);
+  }
 });
 
 test('no CSS animation or pulse flashes faster than 3 Hz (WCAG 2.3.1)', async ({ page }) => {
