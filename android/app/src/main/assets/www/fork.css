@@ -566,8 +566,9 @@ html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13p
   }
   .w-counter .timer-layout > .w-title > .w-title-text { display: none; }
   .w-counter .mini-btn { padding: 2px 4px; margin-block: 0; letter-spacing: 0; font-size: calc(10px * var(--widget-font-scale, 1)); }
+  .w-counter.has-widget-font-scale .mini-btn { padding: 2px 3px; font-size: 12px; }
   .w-counter .timer-layout .mini-btn::after { inset: -17px -2px -17px -12px; }
-  .w-counter.has-widget-font-scale .timer-layout .mini-btn::after { inset: -15px 0px -15px -4px; }
+  .w-counter.has-widget-font-scale .timer-layout .mini-btn::after { inset: -16px -2px -16px -6px; }
   .w-counter .timer-layout > .pomo-btns {
     grid-area: 1 / 3;
     align-self: center;
