@@ -1074,6 +1074,12 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         </div>
         <label class="check" style="margin-bottom:12px"><input type="checkbox" data-bind="display.eInk"> <span data-i18n="s.display.eInk">E-ink screen</span></label>
         <label class="check" style="margin-bottom:12px"><input type="checkbox" data-bind="display.noShadows"> <span data-i18n="s.display.noShadows">Disable shadows</span></label>
+        <label class="check" style="margin-bottom:4px"><input type="checkbox" data-bind="display.systemFontScale" id="systemFontScaleOpt"> <span data-i18n="s.display.systemFontScale">Follow Android system font size</span></label>
+        <span class="hint" style="display:block;margin:0 0 12px" data-i18n="s.display.systemFontScaleHint">Scales panel text with Android's system font size setting; turn off to keep WebView text zoom fixed at 100%.</span>
+        <div class="field" style="max-width:640px;margin-bottom:12px">
+          <button class="btn sm" type="button" id="oldPhonePresetBtn" data-i18n="s.display.oldPhonePreset" onclick="applyOldPhonePresetUi()">Old phone preset (low resource usage)</button>
+          <span class="hint" style="display:block;margin-top:4px" data-i18n="s.display.oldPhonePresetHint">Applies Flat surfaces, disables shadows, sets widget fill to 100%, turns off wallpaper blur and uses a high-contrast dark theme (AMOLED or Graphite).</span>
+        </div>
         <div class="field" style="max-width:420px">
           <label for="widgetFill"><span data-i18n="s.display.widgetFill">Widget background fill</span> <output id="widgetFillValue" for="widgetFill">100%</output></label>
           <input id="widgetFill" type="range" min="0" max="100" value="100" data-bind="display.widgetFill" data-type="int">
@@ -1491,6 +1497,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
 <script src="../panel/locale-zz-camera-enlarge.js"></script>
 <script src="../panel/locale-zz-phonequeue.js"></script>
 <script src="../panel/locale-zz-browser-panel.js"></script>
+<script src="../panel/locale-zz-fork.js"></script>
 <script src="../panel/i18n.js"></script>
 <script src="../panel/appearance.js"></script>
 <script src="../panel/tones.js"></script>
@@ -6246,6 +6253,22 @@ function appearanceEditor(owner, parents, label, widget = false) {
 function fitAppearancePreview() {
   if (appearancePreviewFrame)
     fitPreviewFrame(appearancePreviewFrame.parentElement, appearancePreviewFrame, previewViewport(EDITOR_SCREENS.phone));
+}
+
+function applyOldPhonePresetUi() {
+  if (!cfg) return;
+  const currentTheme = cfg.display?.theme;
+  const theme = currentTheme === 'graphite' ? 'graphite' : 'amoled';
+  cfg.display = PhoneBoxAppearance.applyOldPhonePreset(cfg.display || {}, theme);
+  if (Array.isArray(cfg.pages)) {
+    for (const p of cfg.pages) {
+      if (p?.photoBg) { p.photoBg.enabled = false; p.photoBg.blur = 0; }
+    }
+  }
+  bindAll();
+  renderAppearanceSettings();
+  changed();
+  renderCanvas();
 }
 
 function renderAppearanceSettings() {

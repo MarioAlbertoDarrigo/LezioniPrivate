@@ -62,7 +62,8 @@ export async function deckCommand(kind, values = {}) {
 const fail = error => toast(plexText(error?.message) || tp('The computer did not answer'), 'err');
 // `locked` says whether the button must stay disabled once its request has settled (read then, not when it was pressed)
 const button = (label, click, name = label, locked = () => false) => {
-  const b = h('button', 'deck-button', label); b.type = 'button'; b.setAttribute('aria-label', name);
+  const b = h('button', 'deck-button', label); b.type = 'button';
+  if (name) b.setAttribute('aria-label', name);
   b.onclick = async () => { haptic(); b.disabled = true; try { await click(); } catch (e) { fail(e); } finally { b.disabled = locked(); } };
   return b;
 };
@@ -233,7 +234,7 @@ function microphoneMuteView(box, heading, options) {
       // Wait for a fresh reading before another tap can use this device or state.
       awaitingReading = true;
     }
-  }, '', () => working || awaitingReading || !input);
+  }, t('w.mute') + ' · ' + (options.title || title), () => working || awaitingReading || !input);
   toggle.classList.add('deck-mic-mute-toggle');
   if (options.title) toggle.append(h('span', 'deck-mic-mute-title', options.title));
   toggle.append(glyph, caption);
@@ -527,7 +528,7 @@ function actionsView(box, options, type) {
         const res = await deckCommand(item.kind === 'profile' ? 'profile' : 'action', { id: item.id, op: item.kind === 'radio' ? 'toggle' : (type === 'app-dock' ? 'focus' : '') });
         if (item.kind === 'profile') notifySkippedProfileItems(res);
         signature = '';
-      });
+      }, item.name);
       b.disabled = item.available === false;
       b.append(label, state);
       if (type === 'dev-servers') return h('div', 'deck-task', b, button(tp('Stop'), () => deckCommand('action', { id: item.id, op: 'stop' }), tp('Stop') + ' ' + item.name));
@@ -961,7 +962,7 @@ function equalizerView(box, options) {
   // like the other widgets that control the computer, the phone may only change it when the widget's option allows it
   const allowed = options?.control === true;
   // a widget that may not control the equalizer can turn it off, but then cannot turn it back on
-  const power = button('', () => deckCommand('equalizer', { op: enabled ? 'off' : 'on' }), undefined, () => !enabled && !allowed);
+  const power = button(tp('Turn on'), () => deckCommand('equalizer', { op: enabled ? 'off' : 'on' }), tp('Turn on'), () => !enabled && !allowed);
   const reset = button(tp('Reset'), () => deckCommand('equalizer', { op: 'reset' }));
   // turning it off always works, so a widget that may not control it can still turn it off
   reset.disabled = !allowed;
@@ -996,6 +997,7 @@ function equalizerView(box, options) {
     enabled = eq.enabled;
     caption.textContent = enabled ? tp('Equalizer on') : tp('Equalizer off');
     power.textContent = enabled ? tp('Turn off') : tp('Turn on');
+    power.setAttribute('aria-label', power.textContent);
     power.disabled = !enabled && !allowed;
     power.setAttribute('aria-pressed', String(enabled));
     rows.forEach((r, i) => r.s.set(Math.round(eq.gains[i] * 2)));

@@ -1,6 +1,6 @@
 import { $, I18n, LOCALE, PREVIEW, alarmWake, api, bridge, buildLayout, buzz, cfg, cfgVersion, chime, clockPeriod, configMark, configReadSince, eInk, fmtClock, fmtDur, fmtTime, h, en, haptic, icon, idle, labelled, loadConfig, localWriteStored, pad, r1, rich, store, t, tick, toast, tp } from '../main.js';
 import { W } from '../registry.js';
-import { dialEl, lines } from './helpers.js';
+import { bindHiddenActionsMenu, dialEl, lines } from './helpers.js';
 const tr = (...args) => t(...args); // some widgets below name a local `t` (a timer element), which hides the translator
 
 // ---------------------------------------------------------------- clocks & time
@@ -93,6 +93,25 @@ W.stopwatch = {
     const draw = () => { t.textContent = fmtSw(elapsed()); };
     a.addEventListener('click', () => { haptic(); if (st.start) { st.acc = elapsed(); st.start = null; } else st.start = Date.now(); save(); paint(); draw(); });
     b.addEventListener('click', () => { haptic(); if (st.start) st.laps.push(elapsed()); else st = { start: null, acc: 0, laps: [] }; save(); paint(); renderLaps(); draw(); });
+    bindHiddenActionsMenu(box, t, () => [
+      {
+        control: b,
+        label: () => tr('w.a.lap'),
+        iconEl: () => icon('flag'),
+        disabled: () => !st.start,
+        run: () => { if (!st.start) return; haptic(); st.laps.push(elapsed()); save(); paint(); renderLaps(); draw(); },
+      },
+      {
+        control: b,
+        label: () => tr('w.a.restart'),
+        iconEl: () => icon('rotate-ccw'),
+        run: () => {
+          haptic();
+          st = { start: st.start ? Date.now() : null, acc: 0, laps: [] };
+          save(); paint(); renderLaps(); draw();
+        },
+      },
+    ]);
     paint(); renderLaps();
     // the panel's fast tick comes every 250 ms, which shows the hundredths jumping; while running, each animation frame
     // redraws them too. The frames stop shortly after the ticks do (night screen, idle panel, another page shown) and
@@ -171,7 +190,7 @@ W.alarm = {
   needs: ['tick'],
   create(box, { o }) {
     const native = !!(bridge && bridge.nextAlarm && bridge.openAlarms);
-    const time = h('div', 'al-time'), day = h('div', 'al-day'), left = h('div', 'al-left');
+    const time = h('div', 'al-time', '—'), day = h('div', 'al-day', tp(native ? 'No alarm set' : 'Only in the phone app')), left = h('div', 'al-left');
     const add = labelled(h('button', 'pb al-add', icon('plus')), tp('New alarm'));
     add.hidden = !native;
     // a native button (named by the alarm it shows) so the alarm list opens from the keyboard too; its click reaches
@@ -228,15 +247,29 @@ W.counter = {
     const step = Number(o.step) || 1;
     const num = h('div', 'ct-n'), minus = h('button', 'pb', '−'), plus = h('button', 'pb main', '+'), reset = h('button', 'mini-btn', tp('Reset'));
     box.style.setProperty('--q', o.color || 'var(--gpuclock)');
-    box.append(h('div', 'timer-layout', h('div', 'w-title', o.label || en('Counter'), reset), num, h('div', 'pomo-btns', minus, plus)));
+    box.append(h('div', 'timer-layout', h('div', 'w-title', h('span', 'w-title-text', o.label || en('Counter')), reset), num, h('div', 'pomo-btns', minus, plus)));
     // "Start from zero every day" also when the panel stays open over midnight (it is never rebuilt then)
-    const fresh = () => { const today = new Date().toDateString(); if (o.daily !== false && st.day !== today) { st = { n: 0, day: today }; num.textContent = st.n; } };
-    const set = (n) => { st.n = n; st.day = new Date().toDateString(); store.set(key, st); num.textContent = st.n; };
+    const setDigits = () => {
+      const len = String(st.n ?? 0).length;
+      if (len >= 2) num.dataset.digits = String(Math.min(len, 6));
+      else delete num.dataset.digits;
+    };
+    const fresh = () => { const today = new Date().toDateString(); if (o.daily !== false && st.day !== today) { st = { n: 0, day: today }; num.textContent = st.n; setDigits(); } };
+    const set = (n) => { st.n = n; st.day = new Date().toDateString(); store.set(key, st); num.textContent = st.n; setDigits(); };
     plus.addEventListener('click', () => { haptic(); fresh(); set(st.n + step); });
     minus.addEventListener('click', () => { haptic(); fresh(); set(st.n - step); });
     reset.addEventListener('click', () => { haptic(); set(0); });
+    bindHiddenActionsMenu(box, num, () => [
+      {
+        control: reset,
+        label: () => tp('Reset'),
+        iconEl: () => icon('rotate-ccw'),
+        run: () => { haptic(); set(0); },
+      },
+    ]);
     fresh();
     num.textContent = st.n;
+    setDigits();
     return { update: fresh };
   },
 };

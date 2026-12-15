@@ -440,6 +440,8 @@ public sealed class DisplayConfig
     [JsonConverter(typeof(OptInBoolJsonConverter))]
     public bool EInk { get; set; }
     public bool NoShadows { get; set; }
+    /// <summary>Follow Android's system font scale in the WebView (true by default); false keeps textZoom fixed at 100.</summary>
+    public bool SystemFontScale { get; set; } = true;
     /// <summary>Widget surface fill as a percentage of the selected appearance's default opacity.</summary>
     public int WidgetFill { get; set; } = 100;
     /// <summary>Accent colour (background glow, page dots), e.g. "#2dd4bf".</summary>
