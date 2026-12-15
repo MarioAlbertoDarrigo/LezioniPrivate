@@ -46,8 +46,8 @@ object PairingClipboard {
         if (text.indexOf("://") != text.lastIndexOf("://")) return false
         val uri = Uri.parse(text)
         val raw = when (uri.scheme) {
-            "https" -> uri.encodedFragment
-            "phonebox" -> uri.encodedQuery
+            "phonebox" -> if (!uri.encodedQuery.isNullOrEmpty() && !uri.encodedFragment.isNullOrEmpty()) null
+                          else uri.encodedQuery ?: uri.encodedFragment
             else -> null
         } ?: return false
         val names = raw.split('&').mapNotNull { part -> part.substringBefore('=', "").takeIf { it.isNotEmpty() } }

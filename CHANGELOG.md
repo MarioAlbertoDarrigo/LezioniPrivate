@@ -211,7 +211,7 @@
   **Show … session titles on the phone** is on. Turning a switch off forgets what was read.
 - **Other tools' sign-in files stay free while read (#1559, [antoniocostajce-pixel](https://github.com/antoniocostajce-pixel))**:
   Claude Code's `.credentials.json` (also in WSL), Grok's `auth.json`, and the session and status files of Claude Code,
-  Codex, Cursor, Pi, OpenCode, Vibe and WorkBuddy are opened with delete sharing and closed at once, so on
+  Codex, Cursor, Pi, OpenCode, Vibe and are opened with delete sharing and closed at once, so on
   Windows the owner can delete the file and move a new one in while PhoneBox reads it. Before, that delete failed, and a
   save through a temp file could leave Claude Code's renewed token behind and sign it out later. A plain rename over an
   open file still fails on Windows, so the Claude and Grok sign-in files are now opened only when their time or size
@@ -277,7 +277,7 @@
   `nvidia-smi` runs only while a panel is reading and an enabled page shows GPU data. On Linux it also lets a laptop's
   discrete GPU sleep where the kernel's runtime power management is on: after ten seconds at 0 % it stops asking, and while the GPU sleeps the panel shows it at 0 %
   without waking it.
-- **WorkBuddy sessions (#1396, #1397, #1502)**: show the chat's own title when title sharing is enabled, mark finished
+- ** sessions (#1396, #1397, #1502)**: show the chat's own title when title sharing is enabled, mark finished
   chats complete in Session Monitor, and keep chat titles out of new approval log entries while sharing is off.
 - **Now Playing artwork (#1484)**: choose whether to fit the full album cover in the widget.
 - **Session completion vibration (#1476)**: choose the vibration used by the Android app when an AI session finishes.
@@ -349,17 +349,17 @@
   script cannot read all deny; arguments are redacted before they leave the script. The script reaches the agent over
   the loopback or, from WSL2 with NAT, over the Wi-Fi port with the webhook key, which can register and read a request
   but never decide it. See [docs/COPILOT-CLI.md](docs/COPILOT-CLI.md).
-- **WorkBuddy sessions**: a chat is found even when WorkBuddy writes no status file for it. WorkBuddy 5.12 runs its
-  daemon inside the desktop app instead of starting the CLI that maintains `~/.workbuddy/sessions`, so that folder can
-  be days old while chats are being answered, and the phone showed no WorkBuddy row at all — with the task progress
+- ** sessions**: a chat is found even when writes no status file for it. 5.12 runs its
+  daemon inside the desktop app instead of starting the CLI that maintains `~/./sessions`, so that folder can
+  be days old while chats are being answered, and the phone showed no row at all — with the task progress
   and the change summary having nothing to attach to. The agent now also reads the chat transcripts under
-  `~/.workbuddy/projects`, which keep moving, and shows a chat whose transcript was written in the last three hours.
+  `~/./projects`, which keep moving, and shows a chat whose transcript was written in the last three hours.
   A status row that is listed still wins, so a chat is never listed twice. A window at a transcript's
   end (starting at 64 KiB, growing only while no complete record is in it, up to an 8 MiB tail cap) is
   decoded into a temporary buffer — the tail's last record can hold message text or tool output, and only
   the workspace's `cwd` and the file's own name are kept from it; the conversation is never shown, stored
   or sent — and such a row stays *busy* while the transcript moves, because silence is never taken for a
-  finished turn. Turn off **Show WorkBuddy sessions** to stop it; `PRIVACY.md` names the folder.
+  finished turn. Turn off **Show sessions** to stop it; `PRIVACY.md` names the folder.
 - Website status (#979): sites set in Settings › General › Website status (name and address, optionally an expected
   status, a word the page must contain and, for a self-signed site, a pinned certificate) are checked by the agent with a
   plain GET, only while a Website status widget or an enabled **a website is down** rule uses them, every 60 s by default
@@ -497,9 +497,8 @@ with progress, time left, the file and the temperatures. Add it from the page ed
 **New widget:** Apps (this device), in the Personal category: the panel phone's own apps, with search and tap to
 open. Add it from the page editor's catalog.
 
-- WorkBuddy: **Always allow** on the approval card, behind a switch that is off by default (Settings › General ›
-  WorkBuddy). With it on, a request that only reads files on this computer (reading, listing or searching them) gets a
-  third button after a countdown; a tap is remembered per workspace and tool in `~/.workbuddy/phonebox-always.json`, and
+-: **Always allow** on the approval card, behind a switch that is off by default (Settings › General ›). With it on, a request that only reads files on this computer (reading, listing or searching them) gets a
+  third button after a countdown; a tap is remembered per workspace and tool in `~/./phonebox-always.json`, and
   the next matching request is allowed without a card, with a line in the agent's log naming the tool and the folder.
   Web fetches and searches, commands, writes, MCP tools and questions always ask, and the agent refuses an Always for
   them, before the countdown or with the switch off. The settings section lists what was remembered, with Forget and
@@ -511,9 +510,9 @@ open. Add it from the page editor's catalog.
   settings page, never reachable from the phone or the network. A phone that adb reaches over the network, by address or
   by the name adb found it under through mDNS, is set up and updated only when **Phone to use** names exactly that
   serial; USB phones work as before (#1213, by [RawreeUX](https://github.com/RawreeUX)).
-- AI sessions: a WorkBuddy chat's details panel can show what WorkBuddy's model calls cost — today's and this month's
+- AI sessions: a chat's details panel can show what's model calls cost — today's and this month's
   tokens, credits and calls, and the three most-used models by name. Off by default: turn on **Show token and credit
-  totals in the session details** in Settings › General › WorkBuddy (it needs **Show WorkBuddy sessions** too). Only
+  totals in the session details** in Settings › General › (it needs **Show sessions** too). Only
   the totals and model names leave the computer; the usage file's per-project paths never do, and while the switch is
   off the file is not read (#1219, [elong365](https://github.com/elong365)).
 - macOS: a shortcut to an app bundle without its own picture shows that app's icon, the one `Info.plist` names, instead
@@ -585,7 +584,7 @@ open. Add it from the page editor's catalog.
   approval sounds, with the same chime and volume, plus `sound` in `POST /api/notify` and a **Sound** box on `notify`
   rules for single notifications. Quiet on the night screen and while the panel is paused; notifications that arrive
   together chime once (#1126, #1145, [Varucard](https://github.com/Varucard)).
-- AI sessions: a WorkBuddy chat's own step checklist on its row (Settings › General › WorkBuddy › step list: Off, the
+- AI sessions: a chat's own step checklist on its row (Settings › General › › step list: Off, the
   default, Compact with a bar of each step's state, or Full with every step listed). Step names go to the phone only
   with **Show step and file names** on; at most 50 steps are sent (#1140, #1144, [elong365](https://github.com/elong365)).
 - Discord voice channels: every server is read, 20 at a time, instead of only the first 60; a server's channel list
@@ -641,7 +640,7 @@ open. Add it from the page editor's catalog.
 - **Swap** on Linux and macOS: used / total swap as a metric tile, a gauge, a chart series and a bar in Memory &
   disks; a small swap is shown to the hundredth of a GB, and a computer without swap records no zeros (#1007,
   [macaury](https://github.com/macaury)).
-- WorkBuddy in AI sessions (Settings › General › WorkBuddy, off by default): a chat's task progress (`3/7`) and the
+- in AI sessions (Settings › General ›, off by default): a chat's task progress (`3/7`) and the
   last turn's change counts (`3 files · +127 −40`); step and file names only with a second switch (#852, #853,
   [elong365](https://github.com/elong365)).
 - Slack widget: a refresh button asks Slack now; a tap joins a poll that is already running and never shortens a
@@ -912,7 +911,7 @@ open. Add it from the page editor's catalog.
   (`decision.behavior` "allow" with `updatedInput.answers`). A second switch, also off by default and offered only
   while the first one is on, adds a field for a typed answer, which Claude Code acts on like a reply (#830). Several
   questions, a multi-select question or an unknown field keep the text card; with no phone or no answer the question
-  stays on the computer. Codex, WorkBuddy and Cursor are unchanged. A question card with choices, Claude Code's or OpenCode's,
+  stays on the computer. Codex and Cursor are unchanged. A question card with choices, Claude Code's or OpenCode's,
   no longer says "Answer it in the terminal". Tried with Claude Code 2.1.332.
 - Linux: **Listen to PC audio** works, behind its own **Allow PC audio listening** switch on Linux
   (`controls.linuxListening`, off by default, so an `allowListening` turned on before Linux could listen does not start
@@ -1067,10 +1066,10 @@ open. Add it from the page editor's catalog.
 - iOS: the companion app can pair with several computers and switch between them. When the one in use stops
   answering for 30 seconds, the app follows whichever paired computer answers, and goes back to your pick as soon
   as it answers again. Tokens stay in the Keychain (#727, [haquanghuy2908](https://github.com/haquanghuy2908)).
-- AI sessions: a WorkBuddy row shows **Finished**, **Stopped**, **Failed** or **Unknown** instead of a "busy" that
-  never ends. A feed whose heartbeat stopped for over 90 seconds while WorkBuddy still runs reads Unknown and gets a
+- AI sessions: a row shows **Finished**, **Stopped**, **Failed** or **Unknown** instead of a "busy" that
+  never ends. A feed whose heartbeat stopped for over 90 seconds while still runs reads Unknown and gets a
   STALE badge, judged on the computer's clock. The list's headline counts finished and unknown rows, a failed turn
-  shows an error toast, and an unknown one stays quiet. The session details show a WorkBuddy check: whether the hook
+  shows an error toast, and an unknown one stays quiet. The session details show a check: whether the hook
   is installed, the approval switch and the heartbeat's age, which keeps counting while the details are open (#701,
   [elong365](https://github.com/elong365)).
 - Linux: the Control Deck's **audio widgets work**: the application mixer, application volume, device volume,
@@ -1479,7 +1478,7 @@ open. Add it from the page editor's catalog.
   Wi-Fi in **Settings › Phone bridge** (#528). The Mac can receive phone notifications and optionally copy
   one-time login codes (#530). Its native notifier shows the PhoneBox icon, can attach a phone app icon when
   supplied, and falls back to `osascript` (#534, [Vasilispapg](https://github.com/Vasilispapg)).
-- **WorkBuddy** (off by default): opt-in WorkBuddy AI sessions and phone permission approvals (#596).
+- **** (off by default): opt-in AI sessions and phone permission approvals (#596).
 - **Claude Code extra accounts**: support multiple Claude Code accounts with a `claude@<label>` quota card each, sessions from each account, and per-account hook installation listed before writing (#538, #567, #568, #570, [egin10](https://github.com/egin10)).
 - **Rules**: a new **Show the night screen** (`night`) rule action shows the night screen while a rule is active and returns when it ends (#330, #597, [Nero-Dark](https://github.com/Nero-Dark)).
 - Linux on GNOME Wayland (Ubuntu's default session): shortcuts that type text or press keys work with `ydotool`
@@ -2319,8 +2318,8 @@ some 40 fixes from an outside review: calendars, pushed values, settings, setup 
 - A calendar feed with a recurring event whose `INTERVAL` is huge keeps its other events. Before, such a rule could
   run past the year 9999 and the whole feed failed, showing only its last good copy (#106,
   [Seyamalam](https://github.com/Seyamalam)).
-- On a WorkBuddy permission request, the card shows the name WorkBuddy gave the workspace instead of its timestamp
-  folder name (#111, [4gui](https://github.com/4gui)). The guide explains how to add the hook to WorkBuddy.
+- On a permission request, the card shows the name gave the workspace instead of its timestamp
+  folder name (#111, [4gui](https://github.com/4gui)). The guide explains how to add the hook to.
 - Calendars follow RFC 5545 more closely:
   - a monthly rule with both a weekday and a month day ("Friday the 13th", a Mother's Day rule) keeps only the days
     that match both, instead of every such weekday (#119);

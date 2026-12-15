@@ -40,28 +40,29 @@ public sealed partial class LyricsService : IDisposable
         _config = config;
         _log = log;
         _clock = clock ?? (() => Environment.TickCount64);
-        _http = new HttpClient(handler ?? new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false,
-            // a search answer is mostly lyrics text: compressed, it is about a tenth of the size
-            AutomaticDecompression = DecompressionMethods.All,
-        })
-        {
-            BaseAddress = new Uri(Host),
-            Timeout = TimeSpan.FromSeconds(10),
-            MaxResponseContentBufferSize = 2 * 1024 * 1024, // a song's lyrics are a few KB; a search answer is a short list
-        };
+        _http = NetworkGuard.WrapHttpClient(
+            handler ?? NetworkGuard.CreateHttpHandler(() => NetworkGuard.IsInternetAllowed(_config.Get()), pooledLifetime: TimeSpan.FromMinutes(10)),
+            timeout: TimeSpan.FromSeconds(10),
+            maxResponseBufferBytes: 2 * 1024 * 1024, // a song's lyrics are a few KB; a search answer is a short list
+            disposeHandler: handler is null);
+        _http.BaseAddress = new Uri(Host);
         // LRCLIB asks clients to say who they are
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version} (+https://github.com/ersinkoc/phonebox)");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version} (+https://github.com/MarioAlbertoDarrigo/LezioniPrivate)");
     }
+
+    public bool RequireOptionalInternetSwitch { get; init; } = true;
 
     /// <summary>
     /// The lookup is per widget and off by default: <paramref name="widget"/> ("pageId/widgetId", or "pageId/stackId:cardId"
     /// for a Smart Stack card) must be a Synced lyrics widget on an enabled page this phone shows, with "Look up lyrics on
     /// LRCLIB" explicitly turned on. Another widget's option does not count.
     /// </summary>
-    public bool Wanted(string? deviceId, string? widget) =>
-        PanelWidgets.Find(_config.Get(), deviceId, widget, "lyrics")?.Bool("lookup") == true;
+    public bool Wanted(string? deviceId, string? widget)
+    {
+        var cfg = _config.Get();
+        if (RequireOptionalInternetSwitch && !cfg.EnableOptionalInternetFeatures) return false;
+        return PanelWidgets.Find(cfg, deviceId, widget, "lyrics")?.Bool("lookup") == true;
+    }
 
     /// <summary>The lyrics of the track playing now (or paused), as the asking widget shows them.</summary>
     public async Task<LyricsResult> ForAsync(MediaSnapshot? media, string? deviceId, string? widget, CancellationToken ct)

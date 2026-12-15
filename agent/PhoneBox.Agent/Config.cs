@@ -10,7 +10,6 @@ public sealed class AgentConfig
 {
     internal const int DefaultLibreHardwareMonitorPort = 8085;
 
-    public CodexBarConfig CodexBar { get; set; } = new();
     public ControlDeckConfig Controls { get; set; } = new();
     public string? DeviceSerial { get; set; }
     public string[] IgnoredDeviceSerials { get; set; } = [];
@@ -50,6 +49,15 @@ public sealed class AgentConfig
     public bool NvidiaSmi { get; set; } = true;
     [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? MediaArtworkOrigin { get; set; }
+    /// <summary>Master switch for optional internet features outside the allowed exceptions (lyrics, stocks, store covers, update checks, non-weather feeds). Off by default so no data leaves the local network.</summary>
+    public bool EnableOptionalInternetFeatures { get; set; } = false;
+    /// <summary>Convenience property that controls whether optional weather requests are enabled.</summary>
+    [JsonIgnore]
+    public bool WeatherEnabled
+    {
+        get => Weather.Enabled;
+        set => Weather.Enabled = value;
+    }
     public WeatherConfig Weather { get; set; } = new();
     public PingConfig Ping { get; set; } = new();
     public NightConfig Night { get; set; } = new();
@@ -60,13 +68,8 @@ public sealed class AgentConfig
     /// <summary>Settings › Display › Kiosk: follow the computer's lock, sleep and resume on Windows.</summary>
     public WindowsSessionConfig WindowsSession { get; set; } = new();
     public UpdateConfig Updates { get; set; } = new();
-    public ClaudeConfig Claude { get; set; } = new();
     /// <summary>Symbols for the Stocks widget watchlist.</summary>
     public List<string> Stocks { get; set; } = [];
-    /// <summary>WorkBuddy sessions and phone approvals (off by default).</summary>
-    public WorkBuddyConfig WorkBuddy { get; set; } = new();
-    /// <summary>Cursor agent-transcript sessions on the AI sessions widget (off by default).</summary>
-    public CursorConfig Cursor { get; set; } = new();
     /// <summary>Clipboard sharing with the paired phone (macOS only; off by default).</summary>
     public BridgeConfig Bridge { get; set; } = new();
     /// <summary>Linux system notifications forwarded to the panel (off by default).</summary>
@@ -75,43 +78,9 @@ public sealed class AgentConfig
     /// <summary>Optional sources of the Device batteries widget.</summary>
     [JsonConverter(typeof(BatteriesSectionJsonConverter))]
     public BatteriesConfig Batteries { get; set; } = new();
-    /// <summary>Pi agent sessions on the AI sessions widget (off by default).</summary>
-    public PiConfig Pi { get; set; } = new();
-    /// <summary>Gentle Shell sessions on the AI sessions widget (off by default). Gentle Shell is Pi with its own
-    /// agent folder, so its sessions are read the same way as Pi's and shown as their own entry.</summary>
-    public GentleShellConfig GentleShell { get; set; } = new();
-    /// <summary>Antigravity chats on the AI sessions widget (off by default).</summary>
-    public AntigravityConfig Antigravity { get; set; } = new();
-    /// <summary>Mistral Vibe sessions on the AI sessions widget (off by default).</summary>
-    public VibeConfig Vibe { get; set; } = new();
-    /// <summary>zcode sessions on the AI sessions widget (off by default). They are read from the agent folders under
-    /// ~/.zcode/cli/agents; nothing is asked of the network.</summary>
-    [JsonPropertyName("zcode")]
-    [JsonConverter(typeof(LenientSectionJsonConverter<ZcodeConfig>))]
-    public ZcodeConfig Zcode { get; set; } = new();
-    /// <summary>MiniMax Code sessions on the AI sessions widget (off by default). They are read from the session folders
-    /// under ~/.minimax/v2/sessions; nothing is asked of the network.</summary>
-    [JsonPropertyName("minimaxCode")]
-    [JsonConverter(typeof(LenientSectionJsonConverter<MiniMaxCodeConfig>))]
-    public MiniMaxCodeConfig MiniMaxCode { get; set; } = new();
-    /// <summary>Command Code sessions on the AI sessions widget (off by default). They are read from the session files
-    /// under ~/.commandcode/projects; nothing is asked of the network.</summary>
-    [JsonPropertyName("commandCode")]
-    [JsonConverter(typeof(LenientSectionJsonConverter<CommandCodeConfig>))]
-    public CommandCodeConfig CommandCode { get; set; } = new();
-    /// <summary>Hermes Agent sessions on the AI sessions widget (off by default).</summary>
-    [JsonConverter(typeof(HermesSectionJsonConverter))]
-    public HermesConfig Hermes { get; set; } = new();
-    /// <summary>Cline sessions on the AI sessions widget (off by default). They are read from the session records
-    /// Cline writes in its own data folder; nothing is asked of the network.</summary>
-    [JsonPropertyName("cline")]
-    public ClineConfig Cline { get; set; } = new();
     /// <summary>Usage stats of the local llama-swap LLM router; off until its address is entered.</summary>
     [JsonConverter(typeof(LlamaSwapSectionJsonConverter))]
     public LlamaSwapConfig LlamaSwap { get; set; } = new();
-    /// <summary>OpenCode prompts and sessions on the phone; everything is off until the settings page turns it on.</summary>
-    [JsonPropertyName("opencode")]
-    public OpenCodeConfig OpenCode { get; set; } = new();
     public List<PageConfig> Pages { get; set; } = [];
     public List<Shortcut> Shortcuts { get; set; } = [];
     public List<RuleConfig> Rules { get; set; } = [];
@@ -145,14 +114,6 @@ public sealed class AgentConfig
     public SteamConfig Steam { get; set; } = new();
     /// <summary>Slack unread mentions and direct messages (the user token is write-only and stays on this computer).</summary>
     public SlackConfig Slack { get; set; } = new();
-    /// <summary>Ollama Cloud quotas: the API key is write-only and stays on this computer (OLLAMA_API_KEY is used without one).</summary>
-    public OllamaConfig Ollama { get; set; } = new();
-    /// <summary>Z.ai (GLM Coding Plan) quotas: the API key is write-only and stays on this computer (ZAI_API_KEY is used without one).</summary>
-    public ZaiConfig Zai { get; set; } = new();
-
-    /// <summary>MiniMax Token Plan quotas: the subscription key is write-only and stays on this computer (MINIMAX_API_KEY is used without one).</summary>
-    [JsonPropertyName("minimax")]
-    public MiniMaxConfig MiniMax { get; set; } = new();
     /// <summary>An MQTT broker the agent connects to (off by default). Like the Home Assistant token, none of it goes to the phone.</summary>
     public MqttConfig Mqtt { get; set; } = new();
     /// <summary>Klipper printers on the local network, read through Moonraker (off by default). The phone gets their names and state, never their addresses or API keys.</summary>
@@ -220,8 +181,8 @@ public sealed class AgentConfig
         Func<string, long?>? pagePicture = null, Func<string, long?>? soundRev = null,
         FontInfo? customFont = null) => new
     {
+        enableOptionalInternetFeatures = EnableOptionalInternetFeatures,
         weather = Weather,
-        codexBar = CodexBar,
         night = Night,
         display = Display.ForPhone(standbyForPhone && DeviceSerial is { Length: > 0 } serial && UsesUsbDevice(serial), PhoneFor(deviceId)),
         // this device's own home page (Settings › Phones), when it has one among the pages it shows
@@ -266,15 +227,6 @@ public sealed class AgentConfig
         // conditions names its first trigger, which the phone draws an icon for
         rules = Rules.Select(r => new { r.Id, r.Name, r.Enabled, When = r.Leaves().FirstOrDefault()?.When ?? r.When, r.Then }),
         charge = new { Charge.Enabled, Charge.Min, Charge.Max, Charge.Reminders, Charge.ReminderAutoDismiss },
-        // OpenCode prompts: how long the Allow always button waits before it can be pressed (it saves a pattern)
-        opencode = new { OpenCode.AlwaysCountdownSec },
-        // the WorkBuddy switches as booleans: the phone's self-check card follows them, and ShowProgress is the
-        // one the settings page needs back to draw its own checkbox from the saved file (the settings file, the
-        // timeouts and the paths all stay on this computer). ShareSessionTitles rides along for the same reason:
-        // the settings page has a checkbox of its own for it, and a checkbox drawn from a stale value would lie.
-        // ProgressDetail rides too: the row's own step rendering is the phone's choice to draw, but the phone can
-        // only draw what it is told (an older agent that sends no field reads as off on the phone).
-        workBuddy = new { WorkBuddy.PhoneApprovals, WorkBuddy.Sessions, WorkBuddy.OnlyWhenAway, WorkBuddy.ShowProgress, WorkBuddy.ShareSessionTitles, WorkBuddy.AlwaysCountdownSec, ProgressDetail = WorkBuddy.ProgressDetail.ToString().ToLowerInvariant() },
         // the bridge switches: the phone's Phone bridge screen follows them (nothing here is a secret). "supported" is what the
         // panel's Phone bridge button waits for: on Windows and Linux there is no bridge, and the screen could only say so.
         bridge = new { Bridge.Clipboard, Bridge.Notifications, Bridge.CopyCodes, supported = bridgeExists ?? BridgeConfig.PlatformHasBridge },
@@ -296,87 +248,11 @@ public sealed class AgentConfig
 
     public bool AllowKill() => Widgets(enabledPagesOnly: true)
         .Any(w => w.Type == "processes" && w.Bool("allowKill") != false);
-
-    /// <summary>True when an enabled page (including enabled Smart Stack children) shows the quota cost overview card.</summary>
-    public bool ShowQuotaOverview() => Widgets(enabledPagesOnly: true)
-        .Any(w => w.Type is "codexbar" or "quotas" && w.Bool("showOverview") == true);
-
-    /// <summary>
-    /// True when an enabled page (including enabled Smart Stack children) shows Grok quotas: a Quotas or CodexBar
-    /// widget, or a Clock with its status line, whose providers include Grok, or a Quota ring set to Grok.
-    /// </summary>
-    public bool ShowGrokQuota() => ShowProviderQuota("grok");
-
-    /// <summary>
-    /// True when an enabled page (including enabled Smart Stack children) shows Antigravity quotas: a Quotas or
-    /// CodexBar widget, or a Clock with its status line, whose providers include Antigravity, or a Quota ring set to
-    /// Antigravity.
-    /// </summary>
-    public bool ShowAntigravityQuota() => ShowProviderQuota("antigravity");
-
-    /// <summary>
-    /// True when an enabled page (including enabled Smart Stack children) shows Ollama quotas: a Quotas or CodexBar
-    /// widget, or a Clock with its status line, whose providers include Ollama, or a Quota ring set to Ollama.
-    /// Ollama is not in the default provider list, so this stays false until someone picks it.
-    /// </summary>
-    public bool ShowOllamaQuota() => ShowProviderQuota("ollama");
-
-    /// <summary>
-    /// True when an enabled page (including enabled Smart Stack children) shows Z.ai quotas: a Quotas or CodexBar
-    /// widget, or a Clock with its status line, whose providers include Z.ai, or a Quota ring set to Z.ai.
-    /// Z.ai is not in the default provider list, so this stays false until someone picks it.
-    /// </summary>
-    public bool ShowZaiQuota() => ShowProviderQuota("zai");
-
-    /// True when an enabled page (including enabled Smart Stack children) shows MiniMax quotas: a Quotas or CodexBar
-    /// widget, or a Clock with its status line, whose providers include MiniMax, or a Quota ring set to MiniMax.
-    /// MiniMax is not in the default provider list, so this stays false until someone picks it.
-    /// </summary>
-    public bool ShowMiniMaxQuota() => ShowProviderQuota("minimax");
-
-    /// <summary>
-    /// True when an enabled page (including enabled Smart Stack children) shows Command Code quotas: a Quotas or CodexBar
-    /// widget, or a Clock with its status line, whose providers include Command Code, or a Quota ring set to Command Code.
-    /// Command Code is not in the default provider list, so this stays false until someone picks it.
-    /// </summary>
-    public bool ShowCommandCodeQuota() => ShowProviderQuota("commandcode");
-
-    /// <summary>
-    /// True when an enabled page (including enabled Smart Stack children) shows Cline quotas: a Quotas or CodexBar
-    /// widget whose providers include Cline. Cline has no limits, so it shows on no quota ring and on no clock's
-    /// status line, and nothing is asked for those.
-    /// Cline is not in the default provider list, so this stays false until someone picks it.
-    /// </summary>
-    public bool ShowClineQuota() => Widgets(enabledPagesOnly: true)
-        .Any(w => w.Type is "codexbar" or "quotas" && WidgetIncludesProvider(w, "cline"));
-
-    /// <summary>
-    /// True when an enabled page (including enabled Smart Stack children) shows Vibe quotas: a Quotas or CodexBar
-    /// widget, or a Clock with its status line, whose providers include Vibe, or a Quota ring set to Vibe.
-    /// Vibe is in the default provider list, so this is on by default when a page shows it.
-    /// </summary>
-    public bool ShowVibeQuota() => ShowProviderQuota("vibe");
-
-    private bool ShowProviderQuota(string id) => Widgets(enabledPagesOnly: true)
-        .Any(w => w.Type switch
-        {
-            "codexbar" or "quotas" => WidgetIncludesProvider(w, id),
-            "clock" => w.Bool("status") != false && WidgetIncludesProvider(w, id),
-            "quotaring" => w.Str("provider") == id,
-            _ => false,
-        });
-
-    private bool WidgetIncludesProvider(WidgetConfig w, string id)
-    {
-        if (w.Opt("providers") is { ValueKind: JsonValueKind.Array } arr)
-            // case-sensitive, as the panel compares them: "CODEX" shows no Codex card, so it starts no polling either
-            return arr.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.String && e.GetString() == id);
-        return CodexBar.Providers.Any(p => p == id);
-    }
 }
 
 public sealed class WeatherConfig
 {
+    public bool Enabled { get; set; } = false;
     public string City { get; set; } = "Tallinn";
     public double Lat { get; set; } = 59.437;
     public double Lon { get; set; } = 24.745;
@@ -667,82 +543,11 @@ public sealed class LanConfig
 
 public sealed class UpdateConfig
 {
+    /// <summary>Check GitHub releases automatically in the background (off by default in the offline fork).</summary>
+    public bool Check { get; set; } = false;
     /// <summary>Install new GitHub releases automatically (phone app over USB, agent in place).</summary>
-    public bool Auto { get; set; } = true;
-    public string Repo { get; set; } = "ersinkoc/phonebox";
-}
-
-public sealed class ClaudeConfig
-{
-    /// <summary>Show AI coding-agent permission prompts on the phone (needs an agent hook, see Settings › General).</summary>
-    public bool PhoneApprovals { get; set; } = true;
-    /// <summary>How long the phone may take before the coding agent asks in its normal UI instead.</summary>
-    public int TimeoutSec { get; set; } = 90;
-    /// <summary>Let the phone open a Claude Code session's recent messages and steps, read from its chat file on this
-    /// computer. They are your prompts and Claude's replies, so this stays off until you turn it on.</summary>
-    public bool ShareConversation { get; set; }
-    /// <summary>Only use the phone when the PC has been idle for a minute (you are away from the keyboard).</summary>
-    public bool OnlyWhenAway { get; set; }
-    /// <summary>When a Claude Code turn ends, put a card with a text field on the phone; a typed reply becomes Claude's
-    /// next instruction (through the Stop hook). It lets the phone tell Claude what to do, so it stays off until you
-    /// turn it on, and the session waits for the card until it is answered or its time runs out.</summary>
-    public bool ReplyOnStop { get; set; }
-    /// <summary>Answer a Claude Code question (AskUserQuestion) on the phone: one question with one set of choices (not
-    /// multi-select) shows its choices as buttons, and the pick goes back to Claude Code. Any other question stays a text
-    /// card, answered on the computer. Off until you turn it on.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool AnswerQuestions { get; set; }
-    /// <summary>With <see cref="AnswerQuestions"/> on, also offer a field for a typed answer. A typed answer is free text
-    /// Claude Code acts on, like a reply (<see cref="ReplyOnStop"/>), so it stays off until you turn it on.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool TypedAnswers { get; set; }
-    /// <summary>Show each Claude Code chat's title on the phone. The title is the name you gave the chat or the one
-    /// Claude Code wrote, which it often draws from your first prompt, so it stays off until you turn it on.</summary>
-    public bool ShareSessionTitles { get; set; }
-    /// <summary>Windows: also show the Claude Code sessions (and use the sign-in for the quota, when Windows has none)
-    /// of the running WSL distros' default users. A stopped distro is never started for it (off by default).</summary>
-    public bool WatchWsl { get; set; }
-    /// <summary>Other Claude Code config folders (CLAUDE_CONFIG_DIR) whose sign-ins get a quota card each, next to
-    /// ~/.claude. Read only, like the default one. Paths stay on this computer; the phone only sees the labels.</summary>
-    public ClaudeCredentialDir[] ExtraCredentialDirs { get; set; } = [];
-}
-
-public sealed class ClaudeCredentialDir
-{
-    /// <summary>Longest label kept: it is part of the card id (claude@label) that widgets are set to.</summary>
-    public const int MaxLabel = 20;
-    public string Label { get; set; } = "";
-    public string Dir { get; set; } = "";
-    /// <summary>The folder with a leading ~ turned into the home folder.</summary>
-    public string FullPath() => Dir.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + Dir[1..] : Dir;
-    /// <summary>One identity for the folder however it is spelled: the full path without a trailing separator, case
-    /// folded on Windows and macOS (their volumes are case-insensitive by default), kept on Linux. Its reader, schedule and cache follow it.</summary>
-    public string Key() => KeyOf(FullPath());
-    /// <summary><see cref="Key"/>, or null for a path that can't be made full (a NUL, too long): that entry is dropped.</summary>
-    public string? TryKey()
-    {
-        try { return Key(); }
-        catch (Exception ex) when (ex is ArgumentException or PathTooLongException or NotSupportedException) { return null; }
-    }
-    internal static string KeyOf(string path)
-    {
-        var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        // shortcut: a case-sensitive macOS volume can't hold two accounts whose folders differ only in case; probe the volume if anyone needs that
-        return OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? p.ToLowerInvariant() : p;
-    }
-}
-
-public sealed class CursorConfig
-{
-    /// <summary>Show recent Cursor agent chats on the AI sessions widget (off by default).</summary>
-    public bool Sessions { get; set; }
-    /// <summary>Windows: also read the agent chats Cursor keeps inside the running WSL distros (projects opened over
-    /// Remote - WSL). A stopped distro is never started for it (off by default).</summary>
-    public bool WatchWsl { get; set; }
-    /// <summary>Show the commands and MCP tool calls the Cursor agent is about to run on the phone, with Allow / Deny
-    /// (needs the Cursor hook, see Settings › General). Cursor's hook runs before every command, also the ones it would
-    /// run by itself, and waits for the phone while one is connected, so this stays off until you turn it on.</summary>
-    public bool PhoneApprovals { get; set; }
+    public bool Auto { get; set; } = false;
+    public string Repo { get; set; } = "MarioAlbertoDarrigo/LezioniPrivate";
 }
 
 public sealed class BatteriesConfig
@@ -750,222 +555,6 @@ public sealed class BatteriesConfig
     /// <summary>Read the batteries of Corsair devices over their USB receiver or cable (Windows; off by default).</summary>
     [JsonConverter(typeof(OptInBoolJsonConverter))]
     public bool Corsair { get; set; }
-}
-
-public sealed class PiConfig
-{
-    /// <summary>Show recent Pi agent sessions on the AI sessions widget (off by default, like Cursor's).</summary>
-    public bool Sessions { get; set; }
-    /// <summary>Show each Pi session's title on the phone. The title is the name Pi wrote for the session, so it
-    /// stays off the phone until you turn it on, like Antigravity's.</summary>
-    public bool ShareSessionTitles { get; set; }
-    /// <summary>Show the Pi tool calls that change something on this computer on the phone, with Allow / Deny (needs
-    /// the Pi hook, see Settings › General). No answer leaves the call alone, so this only ever adds a way to stop one
-    /// (off by default).</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool PhoneApprovals { get; set; }
-}
-
-public sealed class GentleShellConfig
-{
-    /// <summary>Show recent Gentle Shell sessions on the AI sessions widget (off by default, like Pi's).</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool Sessions { get; set; }
-    /// <summary>Show each Gentle Shell session's title on the phone, written by Gentle Shell itself, so it stays off
-    /// the phone until you turn it on, like Pi's.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShareSessionTitles { get; set; }
-    /// <summary>Show the Gentle Shell tool calls that change something on this computer on the phone, with Allow / Deny
-    /// (the same hook as Pi's, installed into Gentle Shell's own agent folder; off by default).</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool PhoneApprovals { get; set; }
-}
-
-public sealed class AntigravityConfig
-{
-    /// <summary>Show recent Antigravity chats on the AI sessions widget (off by default).</summary>
-    public bool Sessions { get; set; }
-    /// <summary>Show each Antigravity chat's title from its local annotation file on the phone (off by default).</summary>
-    public bool ShareSessionTitles { get; set; }
-}
-
-public sealed class ZcodeConfig
-{
-    /// <summary>Show recent zcode sessions on the AI sessions widget (off by default).</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool Sessions { get; set; }
-    /// <summary>Show each zcode session's title on the phone. The title is the agent's own description, so it stays off
-    /// the phone until you turn it on, like Vibe's and Antigravity's.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShareSessionTitles { get; set; }
-}
-
-public sealed class MiniMaxCodeConfig
-{
-    /// <summary>Show recent MiniMax Code sessions on the AI sessions widget (off by default).</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool Sessions { get; set; }
-    /// <summary>Show each MiniMax Code session's title on the phone. The title is the one MiniMax Code wrote for the
-    /// session, so it stays off the phone until you turn it on, like Vibe's and Antigravity's.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShareSessionTitles { get; set; }
-}
-
-public sealed class CommandCodeConfig
-{
-    /// <summary>Show recent Command Code sessions on the AI sessions widget (off by default).</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool Sessions { get; set; }
-    /// <summary>Show each Command Code session's title on the phone. The title is the session's own name, or its first
-    /// question, so it stays off the phone until you turn it on, like Vibe's and Antigravity's.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShareSessionTitles { get; set; }
-}
-
-public sealed class VibeConfig
-{
-    /// <summary>Show recent Mistral Vibe sessions on the AI sessions widget (off by default).</summary>
-    public bool Sessions { get; set; }
-    /// <summary>Show each Vibe session's title on the phone. The title is the session name from Vibe, so it
-    /// stays off the phone until you turn it on, like Pi's and Antigravity's.</summary>
-    public bool ShareSessionTitles { get; set; }
-    /// <summary>Show Mistral Vibe permission prompts on the phone, answered through Vibe's local app server
-    /// (off by default, Settings › General; no file is written into the Vibe home). Only a JSON true turns it on:
-    /// a hand-edited 0, "no", null or object reads as off instead of failing the whole file.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool PhoneApprovals { get; set; }
-    /// <summary>How long the phone may answer a Vibe prompt before it is left to Vibe's own terminal prompt.
-    /// A value that is not a number reads as 90 instead of failing the whole file.</summary>
-    [JsonConverter(typeof(VibeTimeoutSecJsonConverter))]
-    public int TimeoutSec { get; set; } = 90;
-}
-
-public sealed class HermesConfig
-{
-    /// <summary>Show recent Hermes Agent sessions on the AI sessions widget (off by default).</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool Sessions { get; set; }
-    /// <summary>Show each Hermes session's title on the phone. The title is the session name Hermes wrote, so it
-    /// stays off the phone until you turn it on, like Pi's and Vibe's.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShareSessionTitles { get; set; }
-    /// <summary>Read the Hermes office for the office widget: one row per profile (state, tokens, cost) and the
-    /// kanban boards under the Hermes home. Read read-only, and nothing is read while it is off (off by default,
-    /// like the sessions).</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool Office { get; set; }
-    /// <summary>Show kanban task titles on the phone. A task title is a sentence someone wrote about their work, so
-    /// it stays off the phone until this is on; the board's counts travel either way. Off by default.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShareTaskTitles { get; set; }
-    /// <summary>Maximum kanban tasks sent per board (1-200). Higher values send more data to the phone; off-by-default-ish
-    /// small cap keeps a big board from flooding a panel. Defaults to 24.</summary>
-    [JsonConverter(typeof(HermesTaskLimitJsonConverter))]
-    public int TaskLimit { get; set; } = 24;
-}
-
-public sealed class ClineConfig
-{
-    /// <summary>Show recent Cline sessions on the AI sessions widget (off by default).</summary>
-    public bool Sessions { get; set; }
-    /// <summary>Show each Cline session's title on the phone. The title is the one Cline wrote for the session, or
-    /// its first question, so it stays off the phone until you turn it on, like Pi's and Vibe's.</summary>
-    public bool ShareSessionTitles { get; set; }
-}
-
-/// <summary>WorkBuddy: permission prompts reuse the Claude Code hook protocol (its own settings file),
-/// sessions come from ~/.workbuddy/sessions. Like Claude's, the hook is installed from Settings.</summary>
-public sealed class WorkBuddyConfig
-{
-    /// <summary>Show WorkBuddy permission prompts on the phone (uses the Claude hook protocol).</summary>
-    public bool PhoneApprovals { get; set; }
-    /// <summary>Answer WorkBuddy's Elicitation forms on the phone: the question text and the option
-    /// labels go out, the typed answer comes back, and no answer in time leaves the form to
-    /// WorkBuddy's own UI. The hook itself is not installed automatically (its settings entry's
-    /// shape is unknown), so this only matters once the hook is set up by hand. Off until you
-    /// turn it on, like Claude's answerQuestions.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool AnswerElicitations { get; set; }
-    /// <summary>Show WorkBuddy's live sessions on the AI sessions widget (off by default: sharing
-    /// what you chat about is opt-in, like OpenCode's and Cursor's).</summary>
-    public bool Sessions { get; set; }
-    /// <summary>Show each WorkBuddy chat's own task progress on the phone: how many of its tasks are done, the total,
-    /// and the step running now. Off by default — a chat's task list is its plan, which says what you are working on,
-    /// so it stays here until you ask for it (like the sessions themselves).</summary>
-    // a hand-edited "showProgress": 0 must read as off rather than fail the whole file, which would leave the previous
-    // config (and so the previous value of this switch) in force
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShowProgress { get; set; }
-    /// <summary>Show what WorkBuddy's model calls cost on the phone: today's and this month's
-    /// tokens and credit, plus the busiest models. Read from
-    /// ~/.workbuddy/model-usage-transcripts.json (aggregates only; the per-request
-    /// archive is never touched). Off by default — spending is yours alone, like
-    /// the sessions and the progress above. It needs <see cref="Sessions"/> too: the totals are
-    /// drawn in a WorkBuddy row's details panel, and without rows the file is not read.</summary>
-    // a hand-edited "showUsage": 0 must read as off rather than fail the whole file, which would leave the
-    // previous config (and so the previous value of this switch) in force
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShowUsage { get; set; }
-    /// <summary>Show the text of those two things on the phone: the step running now ("Sum the quarter · 3/7") and
-    /// the names of the files the last turn touched. Both are sentences from the chat, so they stay here unless this
-    /// is turned on, like Claude's shareSessionTitles. With it off the counts are still shared — "3/7" and
-    /// "3 files · +127 −40" are numbers, and a number names nothing.</summary>
-    // same reason as ShowProgress: a hand-edited 0 is off, not a document the whole config fails on
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool ShareSessionTitles { get; set; }
-    /// <summary>How much of a chat's step list the session row itself carries: "off" keeps the
-    /// steps to the details panel (the row shows only the count and the running step), "compact"
-    /// adds a per-step segment bar to the row, "full" expands every step's name and status under
-    /// the row. It rides on showProgress and shareSessionTitles: the row draws nothing the two
-    /// switches do not already share, so this only shapes where it lands. Off by default, like
-    /// everything here.</summary>
-    // a hand-edited "progressDetail": 3 or "" reads as off rather than fail the whole file,
-    // the same way a hand-edited 0 above does
-    [JsonConverter(typeof(OptInEnumJsonConverter<WorkBuddyProgressDetail>))]
-    public WorkBuddyProgressDetail ProgressDetail { get; set; } = WorkBuddyProgressDetail.Off;
-    /// <summary>How long the phone may answer before WorkBuddy asks in its own UI.</summary>
-    public int TimeoutSec { get; set; } = 90;
-    /// <summary>Only use the phone when the PC has been idle for a minute.</summary>
-    public bool OnlyWhenAway { get; set; }
-    /// <summary>Offer Always allow on the card of a read-only request, and allow a request the phone allowed always
-    /// before without a card (see WorkBuddyAlways). Off by default: while off, nothing remembered is applied and
-    /// nothing new is remembered. Only a JSON true turns it on: a hand-edited 0, "no", null or object reads as off
-    /// instead of failing the file, which would keep a previous true in force.</summary>
-    [JsonConverter(typeof(OptInBoolJsonConverter))]
-    public bool AlwaysAllow { get; set; }
-    /// <summary>Seconds the Always allow button waits before it can be pressed (it is remembered for
-    /// the workspace); 0 arms it at once. A value that is not a number reads as 10 instead of failing the whole file.</summary>
-    [JsonConverter(typeof(AlwaysCountdownSecJsonConverter))]
-    public int AlwaysCountdownSec { get; set; } = 10;
-}
-
-/// <summary>How far a session row itself draws a chat's step list: not at all (the details panel
-/// keeps it), a segment bar with the running step, or every step expanded under the row.</summary>
-public enum WorkBuddyProgressDetail
-{
-    Off = 0,
-    Compact = 1,
-    Full = 2,
-}
-
-public sealed class OpenCodeConfig
-{
-    /// <summary>Show OpenCode permission prompts on the phone. Off until Settings › General turns it on: letting the
-    /// phone approve commands is opt-in, like Claude Code's hook install.</summary>
-    public bool PhoneApprovals { get; set; }
-    /// <summary>Show recent OpenCode sessions on the AI sessions widget (off by default, like Cursor's).</summary>
-    public bool Sessions { get; set; }
-    /// <summary>How long the phone may answer before the prompt is left to OpenCode's own window on the desktop.</summary>
-    public int TimeoutSec { get; set; } = 90;
-    /// <summary>Only use the phone when the PC has been idle for a minute (OpenCode's own prompt is on the screen otherwise).</summary>
-    public bool OnlyWhenAway { get; set; }
-    /// <summary>Seconds the Allow always button waits before it can be pressed (it saves a pattern for the project); 0 arms it at once.</summary>
-    public int AlwaysCountdownSec { get; set; } = 10;
-    /// <summary>Also watch OpenCode inside WSL distros that are already running (see OpenCodeServices); off until turned on.</summary>
-    public bool WatchWsl { get; set; }
-    /// <summary>Show each OpenCode session's title on the phone. OpenCode draws the titles from the conversation,
-    /// so they stay off the phone until you turn this on, like Claude's shareSessionTitles.</summary>
-    public bool ShareSessionTitles { get; set; }
 }
 
 /// <summary>
@@ -1128,7 +717,7 @@ public class RuleCondition
     // the order the settings file has always had, with a rule's own fields around its condition's
     /// <summary>A trigger (see <see cref="RuleConfig.Triggers"/>), or "all" / "any" for a group of <see cref="Conditions"/>.</summary>
     [JsonPropertyOrder(4)]
-    public string When { get; set; } = "session-waiting";
+    public string When { get; set; } = "cpu-above";
     /// <summary>App / process names ("zoom|Teams"), a time window ("22:00-07:00") or a push key, depending on <see cref="When"/>.</summary>
     [JsonPropertyOrder(5)]
     public string? Match { get; set; }
@@ -1237,8 +826,8 @@ public sealed class RuleConfig : RuleCondition
     [JsonIgnore]
     public string? LoadProblem { get; set; }
 
-    public static readonly string[] Triggers = ["session-waiting", "session-busy", "media-playing", "process-running", "app-in-front", "mic-in-use", "camera-in-use", "obs-live", "calendar-event", "calendar-soon",
-        "cpu-above", "cpu-temp-above", "phone-battery-temp-above", "idle", "time", "push", "quota-above", "review-requested", "ci-failed", "battery-low", "ping-high", "website-down", "trello-due", "mail-unread", "always"];
+    public static readonly string[] Triggers = ["media-playing", "process-running", "app-in-front", "mic-in-use", "camera-in-use", "obs-live", "calendar-event", "calendar-soon",
+        "cpu-above", "cpu-temp-above", "phone-battery-temp-above", "idle", "time", "push", "review-requested", "ci-failed", "battery-low", "ping-high", "website-down", "trello-due", "mail-unread", "always"];
     public static readonly string[] Actions = ["goto", "notify", "push", "shortcut", "night"];
 }
 
@@ -1345,85 +934,6 @@ public sealed class SlackConfig
     }
 }
 
-public sealed class OllamaConfig
-{
-    /// <summary>
-    /// An Ollama API key (ollama.com/settings/keys) for the Ollama quota card. Settings may write it but never read it.
-    /// Empty: the agent uses the OLLAMA_API_KEY environment variable instead.
-    /// </summary>
-    public string? ApiKey { get; set; }
-
-    /// <summary>The settings page's copy: "apiKeySet" instead of the key, as for the Slack token.</summary>
-    internal static void Redact(System.Text.Json.Nodes.JsonObject config)
-    {
-        if (config["ollama"] is not System.Text.Json.Nodes.JsonObject ollama) return;
-        var set = ollama["apiKey"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var k) && k.Length > 0;
-        ollama.Remove("apiKey");
-        ollama["apiKeySet"] = set;
-    }
-
-    /// <summary>A save without a key (the page never had it) keeps the stored one; "" clears it.</summary>
-    internal static bool KeepApiKey(AgentConfig? proposed, OllamaConfig stored)
-    {
-        if (proposed?.Ollama is not { ApiKey: null } ollama || stored.ApiKey is null) return false;
-        ollama.ApiKey = stored.ApiKey;
-        return true;
-    }
-}
-
-public sealed class ZaiConfig
-{
-    /// <summary>
-    /// A Z.ai API key for the Z.ai quota card. Settings may write it but never read it.
-    /// Empty: the agent uses the ZAI_API_KEY environment variable instead.
-    /// </summary>
-    public string? ApiKey { get; set; }
-
-    /// <summary>The settings page's copy: "apiKeySet" instead of the key, as for the Ollama key.</summary>
-    internal static void Redact(System.Text.Json.Nodes.JsonObject config)
-    {
-        if (config["zai"] is not System.Text.Json.Nodes.JsonObject zai) return;
-        var set = zai["apiKey"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var k) && k.Length > 0;
-        zai.Remove("apiKey");
-        zai["apiKeySet"] = set;
-    }
-
-    /// <summary>A save without a key (the page never had it) keeps the stored one; "" clears it.</summary>
-    internal static bool KeepApiKey(AgentConfig? proposed, ZaiConfig stored)
-    {
-        if (proposed?.Zai is not { ApiKey: null } zai || stored.ApiKey is null) return false;
-        zai.ApiKey = stored.ApiKey;
-        return true;
-    }
-}
-
-public sealed class MiniMaxConfig
-{
-    /// <summary>
-    /// A MiniMax Token Plan key (a subscription key, not a pay-as-you-go API key) for the MiniMax quota card. Settings
-    /// may write it but never read it. Empty: the agent uses the MINIMAX_API_KEY environment variable instead (or
-    /// MINIMAX_CN_API_KEY for the China site).
-    /// </summary>
-    public string? ApiKey { get; set; }
-
-    /// <summary>The settings page's copy: "apiKeySet" instead of the key, as for the Ollama key.</summary>
-    internal static void Redact(System.Text.Json.Nodes.JsonObject config)
-    {
-        if (config["minimax"] is not System.Text.Json.Nodes.JsonObject minimax) return;
-        var set = minimax["apiKey"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var k) && k.Length > 0;
-        minimax.Remove("apiKey");
-        minimax["apiKeySet"] = set;
-    }
-
-    /// <summary>A save without a key (the page never had it) keeps the stored one; "" clears it.</summary>
-    internal static bool KeepApiKey(AgentConfig? proposed, MiniMaxConfig stored)
-    {
-        if (proposed?.MiniMax is not { ApiKey: null } minimax || stored.ApiKey is null) return false;
-        minimax.ApiKey = stored.ApiKey;
-        return true;
-    }
-}
-
 public sealed class HomeAssistantConfig
 {
     public string? Url { get; set; }
@@ -1526,7 +1036,7 @@ public sealed class ShortcutValue
 public sealed partial class ConfigStore(string path)
 {
     /// <summary>Pages a fresh install (or an empty page list) starts with.</summary>
-    public static readonly string[] DefaultPages = ["home", "ai", "work", "system", "procs", "deck"];
+    public static readonly string[] DefaultPages = ["home", "system", "procs", "deck"];
 
     public static readonly TimeSpan DefaultStatInterval = TimeSpan.FromMilliseconds(500);
 
@@ -1554,9 +1064,6 @@ public sealed partial class ConfigStore(string path)
     {
         var kept = MqttConfig.KeepPassword(proposed, current.Mqtt);
         kept |= SlackConfig.KeepToken(proposed, current.Slack);
-        kept |= OllamaConfig.KeepApiKey(proposed, current.Ollama);
-        kept |= ZaiConfig.KeepApiKey(proposed, current.Zai);
-        kept |= MiniMaxConfig.KeepApiKey(proposed, current.MiniMax);
         kept |= KlipperConfig.KeepApiKeys(proposed, current.Klipper);
         kept |= BambuConfig.KeepAccessCodes(proposed, current.Bambu);
         kept |= OctoPrintConfig.KeepApiKeys(proposed, current.OctoPrint);
@@ -1822,13 +1329,7 @@ public sealed partial class ConfigStore(string path)
         c.Weather ??= new();
         c.Weather.Unit = WeatherUnitJsonConverter.Normalize(c.Weather.Unit);
         c.Weather.Model = WeatherModelJsonConverter.Normalize(c.Weather.Model);
-        c.CodexBar ??= new();
         c.Plugins ??= new(StringComparer.Ordinal);
-        // The same ids as the checkboxes in settings.html (cb_claude, cb_codex, cb_antigravity, cb_grok, cb_ollama, cb_vibe,
-        // cb_opencode, cb_zai, cb_minimax, cb_commandcode, cb_cline). OpenCode's quota comes from CodexBar (codexbar usage --provider opencode) (#1295).
-        c.CodexBar.Providers = (c.CodexBar.Providers ?? []).Where(p => p is "claude" or "codex" or "antigravity" or "grok" or "ollama" or "vibe" or "opencode" or "zai" or "minimax" or "commandcode" or "cline").Distinct().ToArray();
-        c.CodexBar.PageSize = Math.Clamp(c.CodexBar.PageSize, 0, 6);
-        c.CodexBar.RotateInterval = Math.Clamp(c.CodexBar.RotateInterval, 2, 300);
         c.Night ??= new();
         c.Controls ??= new();
         c.Controls.Actions ??= [];
@@ -1850,8 +1351,6 @@ public sealed partial class ConfigStore(string path)
             .Where(PhoneRegistry.IsValidId).Cast<string>().Distinct(StringComparer.Ordinal).Take(AgentConfig.MaxBlockedPhones).ToList();
         c.Stocks = (c.Stocks ?? []).Select(StockService.NormalizeCode).OfType<string>()
             .Distinct(StringComparer.Ordinal).Take(20).ToList();
-        c.WorkBuddy ??= new();
-        c.WorkBuddy.TimeoutSec = Math.Clamp(c.WorkBuddy.TimeoutSec, 10, 3600);
         c.Display ??= new();
         c.Display.Appearance?.Normalize();
         c.Display.CustomFontWeights = c.Display.CustomFontWeights?.Normalized();
@@ -1897,28 +1396,7 @@ public sealed partial class ConfigStore(string path)
         c.Ping ??= new();
         c.Ping.Host = c.Ping.Host?.Trim() ?? "";
         if (c.Ping.Host.Length > 253 || c.Ping.Host.Any(ch => ch <= ' ' || ch > '~')) c.Ping.Host = PingMonitor.DefaultHost;
-        c.Claude ??= new();
-        c.Claude.TimeoutSec = Math.Clamp(c.Claude.TimeoutSec, 10, 3600);
-        // only absolute folders (or ~/…), each once however it is spelled, and never ~/.claude itself: it is read already
-        var defaultClaude = ClaudeCredentialDir.KeyOf(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude"));
-        c.Claude.ExtraCredentialDirs = (c.Claude.ExtraCredentialDirs ?? [])
-            .OfType<ClaudeCredentialDir>()
-            .Select(d => new ClaudeCredentialDir { Label = d.Label?.Trim() ?? "", Dir = d.Dir?.Trim() ?? "" })
-            .Select(d => (d, key: d.Label.Length is > 0 and <= ClaudeCredentialDir.MaxLabel && System.IO.Path.IsPathFullyQualified(d.FullPath()) ? d.TryKey() : null))
-            .Where(x => x.key is not null && x.key != defaultClaude)
-            .DistinctBy(x => x.key).Select(x => x.d).DistinctBy(d => d.Label, StringComparer.OrdinalIgnoreCase).Take(10).ToArray();
-        c.Cursor ??= new();
         c.Batteries ??= new();
-        c.Pi ??= new();
-        c.GentleShell ??= new();
-        c.Antigravity ??= new();
-        c.Vibe ??= new(); // a hand-edited "vibe": null must not break the Vibe monitors
-        c.Zcode ??= new(); // a hand-edited "zcode": null must not break the session monitor
-        c.MiniMaxCode ??= new(); // a hand-edited "minimaxCode": null must not break the session monitor
-        c.Hermes ??= new(); // a hand-edited "hermes": null must not break the sessions read
-        c.Cline ??= new(); // a hand-edited "cline": null must not break the Cline sessions
-        c.OpenCode ??= new();
-        c.CommandCode ??= new(); // a hand-edited "commandCode": null must not break the session monitor
         c.Bridge ??= new(); // a hand-edited "bridge": null must not break /api/config or the clipboard poll
         c.ComputerNotifications ??= new();
         // Normalize computerNotifications: trim app names, drop empty and overlong ones (shortening one would allow a
@@ -1932,11 +1410,7 @@ public sealed partial class ConfigStore(string path)
         c.LlamaSwap ??= new();
         c.LlamaSwap.Url = NormalizeLlamaSwapUrl(c.LlamaSwap.Url);
         c.LlamaSwap.RefreshSeconds = Math.Clamp(c.LlamaSwap.RefreshSeconds, 10, 3600);
-        c.OpenCode.TimeoutSec = Math.Clamp(c.OpenCode.TimeoutSec, 10, 3600);
-        c.Vibe.TimeoutSec = Math.Clamp(c.Vibe.TimeoutSec, 10, 3600);
-        c.OpenCode.AlwaysCountdownSec = Math.Clamp(c.OpenCode.AlwaysCountdownSec, 0, 60);
-        c.WorkBuddy.AlwaysCountdownSec = Math.Clamp(c.WorkBuddy.AlwaysCountdownSec, 0, 60);
-        if (string.IsNullOrWhiteSpace(c.Updates.Repo)) c.Updates.Repo = "ersinkoc/phonebox";
+        if (string.IsNullOrWhiteSpace(c.Updates.Repo)) c.Updates.Repo = "MarioAlbertoDarrigo/LezioniPrivate";
         c.Lan.Port = Math.Clamp(c.Lan.Port, 1024, 65535);
         c.Lan.ExtraHosts = Lan.NormalizeExtraHosts(c.Lan.ExtraHosts);
         c.Lan.BrowserHosts = PhoneBox.Agent.BrowserPanel.NormalizeHosts(c.Lan.BrowserHosts);
@@ -2070,12 +1544,6 @@ public sealed partial class ConfigStore(string path)
         c.Steam.ApiKey = string.IsNullOrWhiteSpace(c.Steam.ApiKey) ? null : c.Steam.ApiKey.Trim();
         c.Slack ??= new();
         c.Slack.Token = string.IsNullOrWhiteSpace(c.Slack.Token) ? null : c.Slack.Token.Trim();
-        c.Ollama ??= new();
-        c.Ollama.ApiKey = string.IsNullOrWhiteSpace(c.Ollama.ApiKey) ? null : c.Ollama.ApiKey.Trim();
-        c.Zai ??= new();
-        c.Zai.ApiKey = string.IsNullOrWhiteSpace(c.Zai.ApiKey) ? null : c.Zai.ApiKey.Trim();
-        c.MiniMax ??= new();
-        c.MiniMax.ApiKey = string.IsNullOrWhiteSpace(c.MiniMax.ApiKey) ? null : c.MiniMax.ApiKey.Trim();
         if (string.IsNullOrWhiteSpace(c.Obs.Url)) c.Obs.Url = ObsConfig.DefaultUrl;
         c.HomeAssistant ??= new();
         c.HomeAssistant.Url = string.IsNullOrWhiteSpace(c.HomeAssistant.Url) ? null : c.HomeAssistant.Url.Trim().TrimEnd('/');
@@ -2705,23 +2173,6 @@ internal sealed class HermesTaskLimitJsonConverter : JsonConverter<int>
     public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
 }
 
-/// <summary>A hand-edited "hermes" that is not an object (a number, a string, null) reads as the defaults; the rest of the file still loads.</summary>
-internal sealed class HermesSectionJsonConverter : JsonConverter<HermesConfig>
-{
-    public override bool HandleNull => true;
-
-    public override HermesConfig Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        if (reader.TokenType == JsonTokenType.StartObject)
-            return JsonSerializer.Deserialize<HermesConfig>(ref reader, options) ?? new();
-        reader.Skip();
-        return new();
-    }
-
-    public override void Write(Utf8JsonWriter writer, HermesConfig value, JsonSerializerOptions options) =>
-        JsonSerializer.Serialize(writer, value, options);
-}
-
 /// <summary>
 /// A settings section whose hand-edited value that is not an object (false, a number, a string, null) reads as the
 /// section's defaults, every switch off, instead of failing the whole file and keeping the switches of the last load.
@@ -2733,9 +2184,9 @@ internal sealed class LenientSectionJsonConverter<T> : JsonConverter<T> where T 
     public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.StartObject)
-            return JsonSerializer.Deserialize<T>(ref reader, options) ?? new();
+            return JsonSerializer.Deserialize<T>(ref reader, options) ?? JsonSerializer.Deserialize<T>("{}", options)!;
         reader.Skip();
-        return new();
+        return JsonSerializer.Deserialize<T>("{}", options)!;
     }
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
@@ -2874,7 +2325,7 @@ internal sealed class TorchMinJsonConverter : JsonConverter<int>
     public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
 }
 
-/// <summary>WorkBuddy's Always allow countdown: a hand-edited null, string or object reads as the default 10, so the rest
+/// <summary>Always-allow countdown: a hand-edited null, string or object reads as the default 10, so the rest
 /// of the file (phone approvals turned off, say) still loads; Normalize clamps the number to 0–60.</summary>
 internal sealed class AlwaysCountdownSecJsonConverter : JsonConverter<int>
 {
@@ -2889,17 +2340,6 @@ internal sealed class AlwaysCountdownSecJsonConverter : JsonConverter<int>
     }
 
     public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
-}
-
-public sealed class CodexBarConfig
-{
-    // Ollama is left out: it needs an API key and asks an online service, so it is ticked by hand.
-    public string[] Providers { get; set; } = ["claude", "codex", "antigravity", "grok", "vibe"];
-    public bool Rotate { get; set; } = true;
-    public int PageSize { get; set; } = 2;
-    public int RotateInterval { get; set; } = 8;
-    /// <summary>Opt-in: poll live Codex quotas through the local Codex CLI app-server (off by default).</summary>
-    public bool CodexLiveQuota { get; set; }
 }
 
 /// <summary>

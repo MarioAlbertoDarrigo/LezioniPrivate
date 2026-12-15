@@ -65,19 +65,11 @@ public sealed class SteamMonitor(ConfigStore config, ILogger<SteamMonitor> log) 
     private long _avatarBytes;
     private long _avatarGeneration;
 
-    private static HttpClient CreateApiHttp()
-    {
-        var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
-        client.MaxResponseContentBufferSize = ApiMaxResponseBytes;
-        return client;
-    }
+    private static HttpClient CreateApiHttp() =>
+        NetworkGuard.CreateHttpClient(() => true, timeout: TimeSpan.FromSeconds(20), maxResponseBufferBytes: ApiMaxResponseBytes);
 
-    private static HttpClient CreateAvatarHttp()
-    {
-        var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
-        client.MaxResponseContentBufferSize = AvatarMaxBytes;
-        return client;
-    }
+    private static HttpClient CreateAvatarHttp() =>
+        NetworkGuard.CreateHttpClient(() => true, timeout: TimeSpan.FromSeconds(10), maxResponseBufferBytes: AvatarMaxBytes);
 
     private void ResetAvatarCache()
     {
@@ -119,7 +111,7 @@ public sealed class SteamMonitor(ConfigStore config, ILogger<SteamMonitor> log) 
     {
         var cfg = config.Get();
         var published = _published;
-        if (!cfg.Steam.Enabled || !WidgetWanted(cfg)
+        if (!NetworkGuard.IsInternetAllowed(cfg) || !cfg.Steam.Enabled || !WidgetWanted(cfg)
             || published.SteamId != (cfg.Steam.SteamId?.Trim() ?? "")
             || published.ApiKey != (cfg.Steam.ApiKey?.Trim() ?? "")) return Empty(null);
         return ProjectSnapshot(published.Value, includeFriends, includeOffline, includeActivity);
@@ -128,7 +120,7 @@ public sealed class SteamMonitor(ConfigStore config, ILogger<SteamMonitor> log) 
     private bool IsActive(string steamId, string apiKey)
     {
         var cfg = config.Get();
-        return cfg.Steam.Enabled && WidgetWanted(cfg)
+        return NetworkGuard.IsInternetAllowed(cfg) && cfg.Steam.Enabled && WidgetWanted(cfg)
             && (cfg.Steam.SteamId?.Trim() ?? "") == steamId
             && (cfg.Steam.ApiKey?.Trim() ?? "") == apiKey;
     }
@@ -139,7 +131,7 @@ public sealed class SteamMonitor(ConfigStore config, ILogger<SteamMonitor> log) 
         {
             var cfg = config.Get();
             var steam = cfg.Steam;
-            if (!steam.Enabled || !WidgetWanted(cfg))
+            if (!NetworkGuard.IsInternetAllowed(cfg) || !steam.Enabled || !WidgetWanted(cfg))
             {
                 if (_steamId is not null || _apiKey is not null) ResetAvatarCache();
                 _published = new(Empty(null), null, null);

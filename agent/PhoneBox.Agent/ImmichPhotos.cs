@@ -184,23 +184,29 @@ public sealed partial class PhotoFrame
         get
         {
             lock (_gate)
-                return _immichHttp ??= new HttpClient(ImmichHandler ?? NewImmichHandler()) { Timeout = TimeSpan.FromSeconds(30) };
+                return _immichHttp ??= NetworkGuard.WrapHttpClient(ImmichHandler ?? NewImmichHandler(() => NetworkGuard.IsInternetAllowed(config.Get())), timeout: TimeSpan.FromSeconds(30), disposeHandler: ImmichHandler is null);
         }
     }
 
     /// <summary>The handler for a real server: a redirect is never followed (it could carry the key elsewhere), and a pooled connection is dropped after five minutes so a changed DNS answer is picked up.</summary>
-    internal static SocketsHttpHandler NewImmichHandler() => new() { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
+    internal static SocketsHttpHandler NewImmichHandler(Func<bool>? allowInternet = null) =>
+        NetworkGuard.CreateHttpHandler(allowInternet ?? (() => true), pooledLifetime: TimeSpan.FromMinutes(5));
 
     /// <summary>For the settings page's album picker: lists the albums of a server. The key is the saved one when the address is the saved one and none is given.</summary>
     internal async Task<(IReadOnlyList<ImmichAlbum>? Albums, string? Error)> ImmichAlbums(string? url, string? key, CancellationToken ct)
     {
-        var saved = config.Get().Photos;
+        var all = config.Get();
+        var saved = all.Photos;
         var server = ImmichClient.ParseServer(url);
         if (server is null) return (null, "Enter the address of your Immich server, like http://192.168.1.10:2283");
+        if (!await NetworkGuard.CanConnectAsync(all, url, ct)) return (null, "Optional internet features are disabled for non-local Immich hosts");
         var useKey = string.IsNullOrWhiteSpace(key) && server == ImmichClient.ParseServer(saved.ImmichUrl) ? saved.ImmichKey : (key ?? "").Trim();
         if (useKey.Length == 0) return (null, "Enter an API key");
         return await new ImmichClient(ImmichHttp, server, useKey) { RequestTimeout = ImmichTimeout }.ListAlbums(ct);
     }
+
+    private Task<bool> IsImmichAllowedAsync(Uri server, CancellationToken ct) =>
+        NetworkGuard.CanConnectAsync(config.Get(), server.ToString(), ct);
 
     /// <summary>Photos from one Immich album, as the preview-size pictures Immich makes itself.</summary>
     private sealed class ImmichSource(PhotoFrame owner, Uri server, string key, string album) : IPhotoSource
@@ -211,6 +217,8 @@ public sealed partial class PhotoFrame
 
         public Library Scan(CancellationToken ct)
         {
+            if (!owner.IsImmichAllowedAsync(server, ct).GetAwaiter().GetResult())
+                return new(Key, [], 0, "Optional internet features are disabled for non-local Immich hosts");
             var (assets, error) = Client.AlbumAssets(album, ct).GetAwaiter().GetResult();
             if (assets is null) return new(Key, [], 0, error, ImmichClient.IsTransient(error));
             // Path holds the asset id: the phone only ever sees the keyed id
@@ -220,6 +228,8 @@ public sealed partial class PhotoFrame
 
         public async Task<(byte[]? Bytes, string? Type, string? Error)> Fetch(Photo photo, CancellationToken ct)
         {
+            if (!await owner.IsImmichAllowedAsync(server, ct))
+                return (null, null, "That photo can't be shown");
             var (bytes, error) = await Client.Preview(photo.Path, ct);
             // the messages that name no address or key (a missing permission, a rejected key) help the user fix the settings
             if (bytes is null) return (null, null, error is "Unknown photo" || error?.StartsWith("The Immich ", StringComparison.Ordinal) == true && error.Contains("API key") ? error : "That photo can't be shown");

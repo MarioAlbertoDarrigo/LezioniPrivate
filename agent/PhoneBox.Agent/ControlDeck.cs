@@ -65,14 +65,14 @@ public sealed partial class ControlDeck : BackgroundService
     private readonly AudioControl? _master;
     private readonly IVirtualCamera? _camera;
     public ControlDeck(ConfigStore config, AudioControl audio, MediaMonitor media, ILogger<ControlDeck> log, SpotifyControl spotify, PlexControl plex, PushStore push, ObsMonitor obs)
-        : this(config, CreateNative(audio, media, log), log, null, push, audio, spotify, plex: plex, camera: obs) { }
+        : this(config, CreateNative(config, audio, media, log), log, null, push, audio, spotify, plex: plex, camera: obs) { }
 
-    private static IDeckNative CreateNative(AudioControl audio, MediaMonitor media, ILogger log)
+    private static IDeckNative CreateNative(ConfigStore config, AudioControl audio, MediaMonitor media, ILogger log)
     {
 #if WINDOWS
-        return new WindowsDeckNative(media, log);
+        return new WindowsDeckNative(media, log, () => NetworkGuard.IsInternetAllowed(config.Get()));
 #else
-        return new PortableDeckNative(audio, media, pulse: PulseDeckAudio.TryCreate(), brightness: KdeBrightness.TryCreate());
+        return new PortableDeckNative(audio, media, pulse: PulseDeckAudio.TryCreate(), brightness: KdeBrightness.TryCreate(), allowInternet: () => NetworkGuard.IsInternetAllowed(config.Get()));
 #endif
     }
     internal ControlDeck(ConfigStore config, IDeckNative native, ILogger<ControlDeck> log, Func<long>? now = null, PushStore? push = null, AudioControl? master = null, SpotifyControl? spotify = null, RadioLogoCache? logos = null, PlexControl? plex = null, IVirtualCamera? camera = null)
@@ -731,6 +731,8 @@ public sealed partial class ControlDeck : BackgroundService
                     var current = _config.Get().Controls.Actions.FirstOrDefault(a => a.Kind == "radio" && a.Id == action.Id);
                     if (current is null) return new DeckResult(false, "Choose a configured control in desktop settings");
                     if (!current.Enabled) return new DeckResult(false, "Control is disabled");
+                    if (!await NetworkGuard.CanConnectAsync(_config.Get(), current.Target, token))
+                        return new DeckResult(false, "Optional internet features are disabled for remote radio streams");
                     var started = await StartRadioAndPauseMediaCoreAsync(current, token);
                     return new DeckResult(started, started ? null : "Radio stream is unavailable");
                 }, ct);
@@ -738,8 +740,16 @@ public sealed partial class ControlDeck : BackgroundService
                 if (!int.TryParse(action.Device, out var port)) return new(false, "Choose a MIDI output port");
                 _native.Midi(port, action.Target, value ?? action.Value); return new(true);
             case "osc":
-                await SendOsc(action.Device ?? "", action.Target, value ?? action.Value, ct); return new(true);
-            case "workflow": return await Workflow(action, ct);
+                try
+                {
+                    await SendOsc(_config.Get(), action.Device ?? "", action.Target, value ?? action.Value, ct);
+                    return new(true);
+                }
+                catch (NetworkGuard.NotLocalException)
+                {
+                    return new(false, "Optional internet features are disabled for remote OSC targets");
+                }
+            case "workflow": return await Workflow(action, ct, lease, device);
             case "playlist":
                 if (_spotify is null) return new(false, "Spotify is unavailable");
                 return await RunWithMediaFocusAsync(async token =>
@@ -756,7 +766,7 @@ public sealed partial class ControlDeck : BackgroundService
                     if (res.Ok) StopAllRadios(clearLast: true);
                     return res;
                 }, ct);
-            case "audio-route": return await RouteAudio(action, ct);
+            case "audio-route": return await RouteAudio(action, ct, lease, device);
             case "mixer": case "mixer-mute": return MixerAction(action, value);
             default:
                 var ok = await _native.PlatformAction(action.Kind, action.Target, action.Argument, value ?? action.Value, ct);
@@ -804,7 +814,10 @@ public sealed partial class ControlDeck : BackgroundService
             {
                 var evtType = Shortcuts.EventTypeFor(shortcut);
                 secLog.Record(shortcut.Id, failureReason, device: device, cfg: config, eventType: evtType);
-                return new(false, Shortcuts.ConfirmationRequiredMessage, Reason: failureReason);
+                var challenge = failureReason == SecurityRejectionLog.MissingConfirmation
+                    ? confirmations.Arm(leaseTarget, device)
+                    : null;
+                return new(false, Shortcuts.ConfirmationRequiredMessage, Lease: challenge, Reason: failureReason);
             }
         }
         if (op == "focus" && ShortcutRunning(shortcut))
@@ -812,7 +825,7 @@ public sealed partial class ControlDeck : BackgroundService
             var focused = await _native.PlatformAction("focus", shortcut.Cmd, null, 0, ct);
             return new(focused, focused ? null : "Windows could not focus the running application");
         }
-        var error = Shortcuts.Run(config, id, _log, _push, _master, confirmed: true, origin: "phone");
+        var error = Shortcuts.Run(config, id, _log, _push, _master, confirmed: true, origin: "phone", lease: lease, device: device);
         return new(error is null, error is null ? null : "Configured shortcut failed");
     }
 
@@ -823,12 +836,12 @@ public sealed partial class ControlDeck : BackgroundService
         var data = new List<byte>(Text(address)); data.AddRange(Text(",f"));
         var number = BitConverter.GetBytes(value); if (BitConverter.IsLittleEndian) Array.Reverse(number); data.AddRange(number); return data.ToArray();
     }
-    private static async Task SendOsc(string endpoint, string address, int value, CancellationToken ct)
+    internal static async Task SendOsc(AgentConfig? config, string endpoint, string address, int value, CancellationToken ct)
     {
-        if (!Uri.TryCreate("udp://" + endpoint, UriKind.Absolute, out var uri) || uri.Port is <= 0 or > 65535) throw new ArgumentException("Configure an OSC host and port");
-        using var client = new UdpClient();
+        if (!NetworkGuard.TryParseHostAndPort(endpoint, null, out _, out _))
+            throw new ArgumentException("Configure an OSC host and port");
         var packet = OscPacket(address, value);
-        await client.SendAsync(packet, uri.Host, uri.Port, ct);
+        await NetworkGuard.SendUdpAsync(packet, endpoint, allowInternet: NetworkGuard.IsInternetAllowed(config), ct: ct);
     }
 
     /// <summary>The desktop opt-in for listening: Linux has its own key (<see cref="ControlDeckConfig.LinuxListening"/>).</summary>
@@ -928,9 +941,11 @@ public sealed partial class ControlDeck : BackgroundService
     internal async Task<RadioLogo?> RadioLogoAsync(string id, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(id) || id.Length > 128) return null;
-        var c = _config.Get().Controls;
+        var cfg = _config.Get();
+        var c = cfg.Controls;
         var action = c.Actions.FirstOrDefault(a => a.Id == id && a.Kind == "radio");
-        return action is null ? null : await _logos.GetAsync(action, c.AllowOnlineRadioLogos, ct);
+        var allowOnline = cfg.EnableOptionalInternetFeatures && c.AllowOnlineRadioLogos;
+        return action is null ? null : await _logos.GetAsync(action, allowOnline, ct, allowNetworkIcon: cfg.EnableOptionalInternetFeatures);
     }
 
     public override void Dispose()
@@ -1135,6 +1150,8 @@ public sealed partial class ControlDeck : BackgroundService
     {
         lock (_radioGate)
         {
+            if (!NetworkGuard.CanConnectAsync(_config.Get(), action.Target).GetAwaiter().GetResult())
+                return false;
             if (!_config.Get().Controls.Actions.Any(a => a.Kind == "radio" && a.Id == action.Id && a.Enabled))
                 return false;
             StopAllRadiosCore(action.Id, clearLast: false);

@@ -235,42 +235,17 @@ test('a timer in a stack rings when another page is active', async ({ page }) =>
   await expect(page.locator('#toast')).toContainText('Time is up', { timeout: 1200 });
 });
 
-test('clock status line can hide quota providers', async ({ page }) => {
-  await layout(page, [widget('clock', { providers: ['claude'] })]);
-  const status = page.locator('.w-clock .status');
-  await expect(status).toContainText('Claude');
-  await expect(status).not.toContainText('Codex');
-  await layout(page, [widget('clock', { providers: [] })]);
-  // An early "no Claude" would pass before /api/quotas answers: wait for a rendered status
-  // line and the quota payload, then both providers must be absent.
-  await expect(page.locator('.w-clock .status')).toContainText('82%');
-  await page.waitForFunction(async () => (await import('/panel/main.js')).D.quotas !== null);
-  await expect(page.locator('.w-clock .status')).not.toContainText('Claude');
-  await expect(page.locator('.w-clock .status')).not.toContainText('Codex');
-});
-
-test('quota selection preserves empty selections and explains missing data', async ({ page }) => {
-  await layout(page, [widget('quotas', { providers: [] })]);
-  await expect(page.locator('.w-quotas')).toContainText('No quota providers enabled');
-  await layout(page, [widget('quotas', { providers: ['antigravity'] })]);
-  await expect(page.locator('.w-quotas')).toContainText('Quota data is unavailable');
-});
-
-test('session sheet shows counters and keeps prompt content out of the panel', async ({ page }) => {
-  await layout(page, [widget('sessions')]);
-  await page.evaluate(async () => {
-    const { D, emit } = await import('/panel/main.js');
-    D.work = { sessions: [{ id: 'codex:test', tool: 'codex', name: 'Test session', project: 'project', status: 'busy', since: Date.now(), model: 'test-model', effort: 'high', totalTokens: 1234, inputTokens: 1000, outputTokens: 234, lastTool: 'read' }] };
-    emit('work');
-  });
-  await page.getByRole('button', { name: /project/ }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('test-model');
-  await expect(dialog.locator('button.session-close svg.ico')).toBeVisible();
-  await expect(dialog).toContainText('1.2k');
-  await expect(dialog).toContainText('read');
-  await page.getByRole('button', { name: 'Close session details' }).click();
-  await expect(dialog).toHaveCount(0);
+test('removed AI widgets and settings sections are absent from the palette and settings UI', async ({ page }) => {
+  await page.goto('/settings/');
+  await expect(page.locator('#palette')).toBeVisible();
+  for (const name of ['CodexBar', 'AI quotas', 'Quota ring', 'AI sessions']) {
+    await expect(page.locator('#palette .pal-item b', { hasText: new RegExp(`^\\s*${name}\\s*$`) })).toHaveCount(0);
+  }
+  await expect(page.locator('#claudeHookBtn')).toHaveCount(0);
+  await expect(page.locator('#codexHookBtn')).toHaveCount(0);
+  await expect(page.locator('#cursorHookBtn')).toHaveCount(0);
+  await expect(page.locator('[data-bind="cursor.cloudAgentsEnabled"]')).toHaveCount(0);
+  await expect(page.locator('[data-bind="grokBot.enabled"]')).toHaveCount(0);
 });
 
 test('uncontrollable volume shows the reading with disabled controls', async ({ page }) => {
@@ -318,8 +293,8 @@ test('two counters in a stack keep separate values after reload', async ({ page 
   await expect(page.locator('.stack-item.active .ct-n')).toHaveText('2');
 });
 
-test('stack pause button, dots hold, heldDots reset, and vertical swipe over quotas child', async ({ page }) => {
-  await layout(page, [widget('stack', { interval: 3, widgets: [{ type: 'quotas' }, { type: 'clock' }] })]);
+test('stack pause button, dots hold, and heldDots reset', async ({ page }) => {
+  await layout(page, [widget('stack', { interval: 3, widgets: [{ type: 'meters' }, { type: 'clock' }] })]);
   const pauseBtn = page.getByRole('button', { name: 'Pause stack rotation' });
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'false');
   await expect(pauseBtn.locator('.i-pause')).toBeVisible();
@@ -334,12 +309,6 @@ test('stack pause button, dots hold, heldDots reset, and vertical swipe over quo
   await pauseBtn.click();
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'false');
 
-  // Holding on the card surface does NOT pause rotation; holding on .stack-dots DOES.
-  await page.locator('.stack-item.active .q-grid').dispatchEvent('pointerdown', { button: 0, pointerType: 'mouse', clientX: 50, clientY: 50 });
-  await page.waitForTimeout(550);
-  await page.locator('.stack-item.active .q-grid').dispatchEvent('pointerup', { button: 0, pointerType: 'mouse', clientX: 50, clientY: 50 });
-  await expect(pauseBtn).toHaveAttribute('aria-pressed', 'false');
-
   await page.locator('.stack-dot').first().dispatchEvent('pointerdown', { button: 0, pointerType: 'mouse', clientX: 10, clientY: 10 });
   await page.waitForTimeout(550);
   await page.locator('.stack-dot').first().dispatchEvent('pointerleave', { button: 0, pointerType: 'mouse', clientX: 10, clientY: 10 });
@@ -348,21 +317,6 @@ test('stack pause button, dots hold, heldDots reset, and vertical swipe over quo
   // When a hold ends without a click event, the next tap on .stack-pause still works (heldDots resets on pointerdown).
   await pauseBtn.click();
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'false');
-
-  // Vertical swipe inside a .q-grid quotas child switches stack cards.
-  await expect(page.locator('.stack-item.active .w-quotas')).toHaveCount(1);
-  await page.locator('.stack-item.active .q-grid').evaluate((el) => {
-    const mk = (type, x, y) => {
-      const e = new Event(type, { bubbles: true, cancelable: true });
-      const touch = { clientX: x, clientY: y };
-      e.touches = type === 'touchstart' ? [touch] : [];
-      e.changedTouches = [touch];
-      return e;
-    };
-    el.dispatchEvent(mk('touchstart', 100, 200));
-    el.dispatchEvent(mk('touchend', 100, 100));
-  });
-  await expect(page.locator('.stack-item.active .w-clock')).toHaveCount(1);
 });
 
 for (const [timezoneId, zones, subtitles] of [
@@ -492,23 +446,6 @@ test('a freshly loaded settings page has nothing to save, and Revert gets back t
   await expect(page.locator('#save')).toBeDisabled();
   await expect(page.locator('#revert')).toBeDisabled();
   await expect(page.locator('#nbv')).toHaveText('2%');
-});
-
-test('multi option preserves saved unlisted quota provider IDs when toggling choices', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 860 });
-  await layout(page, [widget('quotas', { providers: ['claude', 'alibaba'] })]);
-  await page.goto('/settings/');
-  await page.locator('#canvas [title="AI quotas"]').click();
-  // the provider choice itself, not "Show Codex's latest local session" (#1247)
-  const codexCheckbox = page.locator('#inspector label.check', { hasText: /^\s*Codex\s*$/ }).locator('input[type="checkbox"]');
-  await expect(codexCheckbox).toBeVisible();
-  await codexCheckbox.check();
-  await page.locator('#save').click();
-  await expect(page.locator('#save')).toBeDisabled();
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('pb-demo-config')).pages[0].widgets[0].options.providers);
-  expect(saved).toContain('claude');
-  expect(saved).toContain('codex');
-  expect(saved).toContain('alibaba');
 });
 
 // Apply JSON used to assign the paste verbatim: a fragment without sections every renderer reads

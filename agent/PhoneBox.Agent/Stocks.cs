@@ -25,8 +25,7 @@ public sealed partial class StockService(ConfigStore config, ILogger<StockServic
     private string? _error;
     private string _symbolsKey = "";
 
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
-        { Timeout = TimeSpan.FromMilliseconds(TimeoutMs), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
+    private static readonly HttpClient Http = NetworkGuard.CreateHttpClient(() => true, timeout: TimeSpan.FromMilliseconds(TimeoutMs), maxResponseBufferBytes: 2 * 1024 * 1024);
 
     internal StockService(ConfigStore config, ILogger<StockService> log, HttpClient http) : this(config, log)
         => _http = http;
@@ -43,10 +42,14 @@ public sealed partial class StockService(ConfigStore config, ILogger<StockServic
         return value is not null && CodePattern().IsMatch(value) ? value : null;
     }
 
+    public bool RequireOptionalInternetSwitch { get; init; } = true;
+
     /// <summary>Quotes for the watchlist saved on the agent.</summary>
     public (List<StockQuote> Quotes, long Updated, string? Error) Snapshot()
     {
-        var list = config.Get().Stocks.ToArray();
+        var current = config.Get();
+        if (RequireOptionalInternetSwitch && !current.EnableOptionalInternetFeatures) return ([], 0, "disabled");
+        var list = current.Stocks.ToArray();
         if (list.Length == 0) return ([], 0, null);
 
         var key = string.Join(",", list);
@@ -104,8 +107,11 @@ public sealed partial class StockService(ConfigStore config, ILogger<StockServic
     /// never talks to the quote feed itself.</summary>
     public Task<MinuteResult> MinutesAsync(string code)
     {
+        var current = config.Get();
+        if (RequireOptionalInternetSwitch && !current.EnableOptionalInternetFeatures)
+            return Task.FromResult(new MinuteResult(null, 0, "", 0, "disabled"));
         var selected = NormalizeCode(code);
-        var watchlist = config.Get().Stocks;
+        var watchlist = current.Stocks;
         if (selected is null || !watchlist.Contains(selected, StringComparer.Ordinal))
             return Task.FromResult(new MinuteResult(null, 0, "", 0, "code not in watchlist"));
         lock (_minuteGate)

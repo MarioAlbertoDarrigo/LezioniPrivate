@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">การแจ้งเตือนล่าสุดส่งไปไม่ถึง Mac ระบบจะเก็บไว้สองนาที</string>
     <string name="bridge_access_idle">อนุญาตการเข้าถึงการแจ้งเตือนแล้ว แต่ Android ยังไม่ได้เริ่มตัวรับฟัง เปิดหน้าจอนี้อีกครั้ง หรือตรวจสอบการตั้งค่าแบตเตอรี่ของ PhoneBox</string>
     <string name="no_clock_app">ไม่พบแอปนาฬิกา</string>
+    <string name="licenses_short">สัญญาอนุญาต</string>
+    <string name="licenses_button">สัญญาอนุญาตโอเพนซอร์ส</string>
+    <string name="pair_manual_button">รหัสด้วยตนเอง (IP:พอร์ต + 8 ตัวอักษร)</string>
+    <string name="pair_manual_short">รหัสด้วยตนเอง</string>
+    <string name="pair_manual_host_label">โฮสต์ / IP และพอร์ต:</string>
+    <string name="pair_manual_code_label">รหัสจับคู่แบบใช้ครั้งเดียว (8 ตัวอักษร, 5 นาที, สูงสุด 5 ครั้ง):</string>
+    <string name="pair_apk_ci_note">หมายเหตุ: ยังไม่มีรุ่นเผยแพร่สาธารณะ ดาวน์โหลด APK ทดสอบได้จากอาร์ติแฟกต์ CI ของ GitHub Actions</string>
+    <string name="pair_sas_message">ตรวจสอบว่าคอมพิวเตอร์แสดงรหัสยืนยัน 6 หลัก %1$s สำหรับ %2$s (%3$s) ก่อนยืนยัน</string>
 </resources>

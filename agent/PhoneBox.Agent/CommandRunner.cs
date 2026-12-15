@@ -4,22 +4,47 @@ using System.Text;
 
 namespace PhoneBox.Agent;
 
-public sealed record CommandResult(string Output, long At, bool Ok, bool Running, double DurationMs);
+public sealed record CommandResult(string Output, long At, bool Ok, bool Running, double DurationMs, bool ConfirmationRequired = false);
 
 /// <summary>
-/// Runs the PowerShell commands of "command" widgets. Commands live only in config.json on this PC; the phone
-/// asks for a widget by page and widget id and gets the cached output. A command runs at most once per its
-/// interval, and only while a phone is actually looking at it.
+/// Runs the PowerShell/shell commands of "command" widgets (<c>B8-1</c>). Commands live only in config.json on this PC;
+/// HTTP <c>GET</c> requests (<see cref="GetSnapshot"/>) never start a process and only read cached output or report
+/// <c>ConfirmationRequired = true</c>. Execution always passes through <see cref="IUserCommandGate"/>.
 /// </summary>
-public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log)
+public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log, IUserCommandGate? gate = null)
 {
     private const int MaxOutput = 4000;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private readonly ConcurrentDictionary<string, CommandResult> _results = new();
     private readonly ConcurrentDictionary<string, byte> _running = new();
 
+    /// <summary>
+    /// Pure read-only snapshot for HTTP <c>GET /api/widget/{page}/{widget}</c> (<c>B8-1</c>).
+    /// Never starts a worker or child process under any circumstance.
+    /// </summary>
+    public CommandResult? GetSnapshot(string pageId, string widgetId)
+    {
+        var w = FindWidget(pageId, widgetId);
+        if (w is null) return null;
+        var command = ResolveCommand(w);
+        var prefix = $"{pageId}/{widgetId}:";
+        var key = $"{prefix}{command.GetHashCode()}";
+        var liveKey = FindWidget(pageId, widgetId) is { } current ? $"{prefix}{ResolveCommand(current).GetHashCode()}" : null;
+        foreach (var k in _results.Keys)
+            if (k.StartsWith(prefix, StringComparison.Ordinal) && k != key && k != liveKey)
+                _results.TryRemove(k, out _);
+
+        var cached = _results.GetValueOrDefault(key);
+        var running = _running.ContainsKey(key);
+        if (cached is not null)
+            return cached with { Running = running };
+
+        var empty = command.Trim() == "";
+        return new CommandResult(empty ? "(no command)" : "(confirmation required)", 0, empty, running, 0, ConfirmationRequired: !empty);
+    }
+
     /// <returns>The cached result (possibly stale or empty while the first run is in progress), or null if there is no such widget.</returns>
-    public CommandResult? Get(string pageId, string widgetId, bool force = false)
+    public CommandResult? Get(string pageId, string widgetId, bool force = false, string? lease = null, string? device = null, IUserCommandGate? gateOverride = null)
     {
         var w = FindWidget(pageId, widgetId);
         if (w is null) return null;
@@ -34,6 +59,24 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log)
             if (k.StartsWith(prefix, StringComparison.Ordinal) && k != key && k != liveKey)
                 _results.TryRemove(k, out _);
 
+        var activeGate = gateOverride ?? gate ?? UserCommandGate.Current;
+        var targetId = $"{pageId}/{widgetId}";
+        if (ReferenceEquals(activeGate, UserCommandGate.Shared))
+        {
+            var conf = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+            if (!conf.TryConsume(lease, UserCommandGate.FormatLeaseTarget("command-widget", targetId), device, out var reason))
+            {
+                var currentCfg = cfg.Get();
+                var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+                secLog.Record(targetId, reason, device: device, cfg: currentCfg, eventType: SecurityRejectionLog.CustomCommandRejected);
+                var existing = _results.GetValueOrDefault(key);
+                var isRunning = _running.ContainsKey(key);
+                return existing is not null
+                    ? existing with { Running = isRunning, ConfirmationRequired = true }
+                    : new CommandResult(command.Trim() == "" ? "(no command)" : "(confirmation required)", 0, false, isRunning, 0, ConfirmationRequired: true);
+            }
+        }
+
         var cached = _results.GetValueOrDefault(key);
         var now = Now();
         var stale = cached is null || now - cached.At < 0 || now - cached.At >= interval * 1000L;
@@ -45,7 +88,7 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log)
                     // Checked again when the worker starts: the page may have been hidden, or the command changed,
                     // while this run waited to be scheduled. Checked once more for its result (below).
                     if (!StillCurrent(pageId, widgetId, command)) return;
-                    var res = await RunAsync(command);
+                    var res = await RunAsync(targetId, command, activeGate, lease, device, alreadyConsumed: true);
                     if (StillCurrent(pageId, widgetId, command))
                         _results[key] = res;
                 }
@@ -55,6 +98,44 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log)
         return cached is null
             ? new CommandResult(command.Trim() == "" ? "(no command)" : "", 0, true, running, 0)
             : cached with { Running = running };
+    }
+
+    public async Task<(UserCommandGateDecision Decision, CommandResult? Result)> RunConfirmedAsync(
+        string pageId,
+        string widgetId,
+        string? lease = null,
+        string? device = null,
+        string? clientIp = null,
+        ActionConfirmations? confirmations = null,
+        SecurityRejectionLog? securityLog = null,
+        IUserCommandGate? gateOverride = null)
+    {
+        var w = FindWidget(pageId, widgetId);
+        if (w is null) return (UserCommandGateDecision.Allowed, null);
+        var activeGate = gateOverride ?? gate ?? UserCommandGate.Current;
+        var targetId = $"{pageId}/{widgetId}";
+        if (ReferenceEquals(activeGate, UserCommandGate.Shared))
+        {
+            var conf = confirmations ?? ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+            var callerDevice = string.IsNullOrWhiteSpace(device) ? (clientIp ?? "local") : device;
+            if (!conf.TryConsume(lease, UserCommandGate.FormatLeaseTarget("command-widget", targetId), callerDevice, out var reason))
+            {
+                var currentCfg = cfg.Get();
+                var secLog = securityLog ?? SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+                secLog.Record(targetId, reason, clientIp, callerDevice, currentCfg, SecurityRejectionLog.CustomCommandRejected);
+                var dec = reason == SecurityRejectionLog.InvalidOrExpiredConfirmation
+                    ? UserCommandGateDecision.InvalidOrExpiredConfirmation
+                    : UserCommandGateDecision.MissingConfirmation;
+                return (dec, new CommandResult("(confirmation required)", 0, false, false, 0, ConfirmationRequired: true));
+            }
+        }
+
+        var command = ResolveCommand(w);
+        var key = $"{pageId}/{widgetId}:{command.GetHashCode()}";
+        var res = await RunAsync(targetId, command, activeGate, lease, device, alreadyConsumed: true).ConfigureAwait(false);
+        if (StillCurrent(pageId, widgetId, command))
+            _results[key] = res;
+        return (UserCommandGateDecision.Allowed, res);
     }
 
     /// <summary>Starts a command run in the background; tests replace it to hold a run between its request and its start.</summary>
@@ -69,29 +150,27 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log)
     private static string ResolveCommand(WidgetConfig w) =>
         (!OperatingSystem.IsWindows() && w.Str("commandUnix") is { } unix && !string.IsNullOrWhiteSpace(unix) ? unix : null) ?? w.Str("command") ?? "";
 
-    private async Task<CommandResult> RunAsync(string command)
+    private async Task<CommandResult> RunAsync(string targetId, string command, IUserCommandGate activeGate, string? lease, string? device = null, bool alreadyConsumed = false)
     {
         var sw = Stopwatch.StartNew();
         try
         {
             var shell = OperatingSystem.IsWindows() ? "powershell.exe" : OperatingSystem.IsMacOS() ? "/bin/zsh" : File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var psi = new ProcessStartInfo(shell)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                WorkingDirectory = Directory.Exists(home) ? home : AppPaths.NeutralCwd,
-            };
+            var psi = activeGate.CreateStartInfo(shell,
+                useShellExecute: false,
+                createNoWindow: true,
+                redirectStandardOutput: true,
+                redirectStandardError: true,
+                workingDirectory: Directory.Exists(home) ? home : AppPaths.NeutralCwd);
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            psi.StandardErrorEncoding = Encoding.UTF8;
             string[] args = OperatingSystem.IsWindows()
                 ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
                    "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " + command]
                 : ["-lc", command]; // login shell: the user's PATH (docker, brew…) is available
             foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi)!;
+            using var p = activeGate.ExecuteApproved("command-widget", targetId, psi, lease, device, cfg: cfg.Get(), alreadyConsumedByCaller: alreadyConsumed)!;
             var stdout = new Capture();
             var stderr = new Capture();
             var pumps = Task.WhenAll(stdout.Pump(p.StandardOutput.BaseStream), stderr.Pump(p.StandardError.BaseStream));

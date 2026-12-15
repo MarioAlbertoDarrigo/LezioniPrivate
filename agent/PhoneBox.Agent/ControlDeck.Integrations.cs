@@ -18,19 +18,36 @@ public sealed partial class ControlDeck
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] private delegate int VmGet([MarshalAs(UnmanagedType.LPStr)] string name, out float value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] private delegate int VmSet([MarshalAs(UnmanagedType.LPStr)] string name, float value);
 
-    private async Task<DeckResult> Workflow(DeckAction action, CancellationToken ct)
+    private async Task<DeckResult> Workflow(DeckAction action, CancellationToken ct, string? lease = null, string? device = null)
     {
         if (!Regex.IsMatch(action.Target, @"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z")
             || !Regex.IsMatch(action.Argument ?? "", @"\A[A-Za-z0-9_.-]+\z")) return new(false, "Configure a repository and workflow filename");
         var gh = ToolProcess.Find("gh"); if (gh is null) return new(false, "Install and sign in to GitHub CLI on the computer");
-        var start = new ProcessStartInfo(gh);
+        var gate = UserCommandGate.Current;
+        var start = gate.CreateStartInfo(gh, useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true, workingDirectory: AppPaths.NeutralCwd);
         foreach (var arg in new[] { "workflow", "run", action.Argument!, "--repo", action.Target }) start.ArgumentList.Add(arg);
         if (!string.IsNullOrWhiteSpace(action.Device)) { start.ArgumentList.Add("--ref"); start.ArgumentList.Add(action.Device); }
-        var result = await ToolProcess.RunAsync(start, TimeSpan.FromSeconds(20), ct);
-        _actionResults[action.Id] = result.ExitCode == 0 ? "Workflow dispatched" : "Dispatch failed";
-        return new(result.ExitCode == 0, result.ExitCode == 0 ? null : "GitHub refused the workflow; check the computer's GitHub CLI account");
+        Process? proc;
+        try
+        {
+            proc = gate.ExecuteApproved("workflow", action.Id, start, lease, device, cfg: _config.Get());
+        }
+        catch (UserCommandConfirmationRequiredException ex)
+        {
+            return new(false, Shortcuts.ConfirmationRequiredMessage, Reason: ex.ErrorCode);
+        }
+        using (proc)
+        {
+            if (proc is null) return new(false, "Dispatch failed");
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
+            try { await proc.WaitForExitAsync(cts.Token); } catch { try { proc.Kill(true); } catch { } }
+            var ok = proc.HasExited && proc.ExitCode == 0;
+            _actionResults[action.Id] = ok ? "Workflow dispatched" : "Dispatch failed";
+            return new(ok, ok ? null : "GitHub refused the workflow; check the computer's GitHub CLI account");
+        }
     }
-    private async Task<DeckResult> RouteAudio(DeckAction action, CancellationToken ct)
+    private async Task<DeckResult> RouteAudio(DeckAction action, CancellationToken ct, string? lease = null, string? device = null)
     {
         // Linux (pactl) moves the streams itself; Windows needs the SoundVolumeView helper
         var native = _native.CanRouteApplications;
@@ -54,11 +71,28 @@ public sealed partial class ControlDeck
                 _ => new(false, "The application routing request failed"),
             };
         }
-        var start = new ProcessStartInfo(path!); // checked above: without native routing the path exists
+        var gate = UserCommandGate.Current;
+        var start = gate.CreateStartInfo(path!, useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true, workingDirectory: AppPaths.NeutralCwd);
         foreach (var arg in new[] { "/SetAppDefault", action.Device, "all", action.Target }) start.ArgumentList.Add(arg);
-        var result = await ToolProcess.RunAsync(start, TimeSpan.FromSeconds(10), ct);
-        _actionResults[action.Id] = result.ExitCode == 0 ? "Routing requested" : "Routing request failed";
-        return new(result.ExitCode == 0, result.ExitCode == 0 ? null : "The application routing request failed");
+        Process? proc;
+        try
+        {
+            proc = gate.ExecuteApproved("audio-route", action.Id, start, lease, device, cfg: _config.Get());
+        }
+        catch (UserCommandConfirmationRequiredException ex)
+        {
+            return new(false, Shortcuts.ConfirmationRequiredMessage, Reason: ex.ErrorCode);
+        }
+        using (proc)
+        {
+            if (proc is null) return new(false, "The application routing request failed");
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(10));
+            try { await proc.WaitForExitAsync(cts.Token); } catch { try { proc.Kill(true); } catch { } }
+            var ok = proc.HasExited && proc.ExitCode == 0;
+            _actionResults[action.Id] = ok ? "Routing requested" : "Routing request failed";
+            return new(ok, ok ? null : "The application routing request failed");
+        }
     }
 
     internal static bool MixerParameter(string name) => Regex.IsMatch(name,
@@ -151,7 +185,7 @@ public sealed partial class ControlDeck
         var confirm = action.Kind is "task" or "server"
             || (targetShortcut is not null && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut));
         var rev = action.Kind == "radio"
-            ? RadioLogoCache.CacheKey(action, cfgNow.Controls.AllowOnlineRadioLogos)[..12]
+            ? RadioLogoCache.CacheKey(action, cfgNow.EnableOptionalInternetFeatures && cfgNow.Controls.AllowOnlineRadioLogos)[..12]
             : null;
         return new(action.Id, action.Label, action.Kind, state, available, rev, Confirm: confirm);
     }

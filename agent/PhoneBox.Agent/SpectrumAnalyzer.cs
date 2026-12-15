@@ -490,7 +490,7 @@ public sealed class SpectrumAnalyzer(ConfigStore config, ILogger<SpectrumAnalyze
     private static string? RunPactl(IReadOnlyList<string> args)
     {
         if (Sh.Which("pactl") is not { } pactl) return null;
-        var psi = new System.Diagnostics.ProcessStartInfo(pactl);
+        var psi = ToolProcess.CreateLocalStartInfo(pactl);
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["LC_ALL"] = "C";
         try
@@ -506,12 +506,10 @@ public sealed class SpectrumAnalyzer(ConfigStore config, ILogger<SpectrumAnalyze
     private static System.Diagnostics.Process? RunParec(IReadOnlyList<string> args)
     {
         if (Sh.Which("parec") is not { } parec) return null;
-        var psi = new System.Diagnostics.ProcessStartInfo(parec)
-        {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = AppPaths.NeutralCwd,
-        };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        return System.Diagnostics.Process.Start(psi);
+        var psi = NetworkGuard.CreateGuardedMediaStartInfo(parec, args);
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        return NetworkGuard.StartGuardedMediaProcess(psi);
     }
 
     /// <summary>The default output and its monitor source on PipeWire, or null (another server, no default, no monitor).</summary>

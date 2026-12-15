@@ -11,6 +11,11 @@ name: release
 on:
   workflow_dispatch:
     inputs:
+      confirm_release:
+        description: Type RELEASE to confirm manual release creation
+        type: string
+        required: true
+        default: ""
       draft:
         description: Create the release as a draft
         type: boolean
@@ -25,9 +30,11 @@ concurrency:
 
 jobs:
   checks:
+    if: inputs.confirm_release == 'RELEASE'
     uses: ./.github/workflows/build.yml
 
   version:
+    if: inputs.confirm_release == 'RELEASE'
     needs: checks
     runs-on: ubuntu-latest
     outputs:
@@ -177,6 +184,7 @@ jobs:
           path: dist/
 
   publish:
+    if: inputs.confirm_release == 'RELEASE'
     needs: [version, apk, agent]
     runs-on: ubuntu-latest
     permissions:
@@ -225,7 +233,7 @@ jobs:
           cat >> notes.md <<'EOF'
 
           ---
-          [Code signing policy](https://github.com/ersinkoc/phonebox#code-signing-policy) · [Privacy policy](https://github.com/ersinkoc/phonebox/blob/main/PRIVACY.md)
+          [Code signing policy](https://github.com/MarioAlbertoDarrigo/LezioniPrivate#code-signing-policy) · [Privacy policy](https://github.com/MarioAlbertoDarrigo/LezioniPrivate/blob/main/PRIVACY.md)
           EOF
       - name: Create the release
         env:
@@ -245,7 +253,7 @@ jobs:
           p = 'bucket/phonebox.json'
           m = json.load(open(p, encoding='utf-8'))
           m['version'] = v
-          m['architecture']['64bit']['url'] = f'https://github.com/ersinkoc/phonebox/releases/download/v{v}/PhoneBoxAgent-{v}-win-x64.zip'
+          m['architecture']['64bit']['url'] = f'https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/download/v{v}/PhoneBoxAgent-{v}-win-x64.zip'
           m['architecture']['64bit']['hash'] = sha
           # the agent is self-contained since 0.9.7: no .NET runtime to suggest
           m.get('suggest', {}).pop('.NET Desktop Runtime 10', None)

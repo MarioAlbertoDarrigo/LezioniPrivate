@@ -104,7 +104,7 @@ public sealed class SlackMonitor : BackgroundService
     internal int ToastedCount => _toasted.Count;
 
     public SlackMonitor(ConfigStore config, PushStore push, ILogger<SlackMonitor> log)
-        : this(config, push, log, CreateHandler(), TimeProvider.System) { }
+        : this(config, push, log, CreateHandler(() => NetworkGuard.IsInternetAllowed(config.Get())), TimeProvider.System) { }
 
     internal SlackMonitor(ConfigStore config, PushStore push, ILogger<SlackMonitor> log, HttpMessageHandler handler, TimeProvider time)
     {
@@ -112,11 +112,12 @@ public sealed class SlackMonitor : BackgroundService
         _push = push;
         _log = log;
         _time = time;
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
+        _http = NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(20), maxResponseBufferBytes: 2 * 1024 * 1024);
     }
 
     /// <summary>No redirects: the token goes to slack.com and nowhere else.</summary>
-    internal static HttpClientHandler CreateHandler() => new() { AllowAutoRedirect = false };
+    internal static SocketsHttpHandler CreateHandler(Func<bool>? allowInternet = null) =>
+        NetworkGuard.CreateHttpHandler(allowInternet ?? (() => true));
 
     internal static SlackSnapshot Empty(string? error) => new(false, error, null, 0, false, []);
 
@@ -143,7 +144,7 @@ public sealed class SlackMonitor : BackgroundService
     {
         var cfg = _config.Get();
         var published = _published;
-        if (!cfg.Slack.Enabled || !WidgetWanted(cfg) || published.Token != TokenOf(cfg)) return Empty(null);
+        if (!NetworkGuard.IsInternetAllowed(cfg) || !cfg.Slack.Enabled || !WidgetWanted(cfg) || published.Token != TokenOf(cfg)) return Empty(null);
         var s = published.Value;
         var fresh = s.Updated is { } updated && _time.GetUtcNow() - DateTimeOffset.FromUnixTimeMilliseconds(updated) <= TextFor;
         return includeText && TextWanted(cfg) && fresh ? s : s with { Items = s.Items.Select(m => m with { Text = null }).ToArray() };
@@ -162,7 +163,7 @@ public sealed class SlackMonitor : BackgroundService
     public (bool Accepted, int RetryIn, long? Checked) Refresh()
     {
         var cfg = _config.Get();
-        if (!cfg.Slack.Enabled || !WidgetWanted(cfg) || !TokenOf(cfg).StartsWith("xoxp-", StringComparison.Ordinal) || _rejected)
+        if (!NetworkGuard.IsInternetAllowed(cfg) || !cfg.Slack.Enabled || !WidgetWanted(cfg) || !TokenOf(cfg).StartsWith("xoxp-", StringComparison.Ordinal) || _rejected)
             return (false, 0, null);
         // the baseline before the floor: an attempt sets its floor before it publishes its Checked, so a tap that sees the
         // new Checked sees the new floor too and is refused
@@ -176,7 +177,7 @@ public sealed class SlackMonitor : BackgroundService
 
     private bool IsActive(string token) => IsActive(_config.Get(), token);
 
-    private static bool IsActive(AgentConfig cfg, string token) => cfg.Slack.Enabled && WidgetWanted(cfg) && TokenOf(cfg) == token;
+    private static bool IsActive(AgentConfig cfg, string token) => NetworkGuard.IsInternetAllowed(cfg) && cfg.Slack.Enabled && WidgetWanted(cfg) && TokenOf(cfg) == token;
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -193,7 +194,7 @@ public sealed class SlackMonitor : BackgroundService
     {
         var asked = Interlocked.Exchange(ref _asked, 0) == 1; // taken first, so no early return leaves it set
         var cfg = _config.Get();
-        if (!cfg.Slack.Enabled || !WidgetWanted(cfg))
+        if (!NetworkGuard.IsInternetAllowed(cfg) || !cfg.Slack.Enabled || !WidgetWanted(cfg))
         {
             Reset(null);
             return;

@@ -47,8 +47,9 @@ public sealed class GameCovers : IDisposable
 
     internal sealed record Entry(long App, long At);
 
-    /// <summary>Whether a Game library widget on an enabled page has "Covers from the Steam store" on (off by default).</summary>
+    /// <summary>Whether a Game library widget on an enabled page has "Covers from the Steam store" on and optional internet features are enabled (off by default).</summary>
     internal static bool WantedBy(AgentConfig c) =>
+        c.EnableOptionalInternetFeatures &&
         c.Widgets(enabledPagesOnly: true).Any(w => w.Type == "steam-library" && w.Bool("storeCovers") == true);
 
     /// <param name="wanted">Asked before every request: false stops the lookups (the option was turned off).</param>
@@ -60,12 +61,12 @@ public sealed class GameCovers : IDisposable
         _now = now ?? (() => DateTimeOffset.UtcNow);
         _wanted = wanted ?? (() => true);
         _pauseMs = pauseMs;
-        _http = new HttpClient(handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false })
-        {
-            Timeout = TimeSpan.FromSeconds(15),
-            MaxResponseContentBufferSize = MaxArtBytes,
-        };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version} (+https://github.com/ersinkoc/phonebox)");
+        _http = NetworkGuard.WrapHttpClient(
+            handler ?? NetworkGuard.CreateHttpHandler(_wanted, pooledLifetime: TimeSpan.FromMinutes(10)),
+            timeout: TimeSpan.FromSeconds(15),
+            maxResponseBufferBytes: MaxArtBytes,
+            disposeHandler: handler is null);
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version} (+https://github.com/MarioAlbertoDarrigo/LezioniPrivate)");
         _index = ReadIndex();
     }
 

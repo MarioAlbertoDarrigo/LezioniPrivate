@@ -47,12 +47,13 @@ public sealed class PlexControl : IDisposable
     private long _command;
 
     // the stall token of Send is the only time limit: HttpClient.Timeout does not cover a body read after the headers
-    public PlexControl(ConfigStore config) : this(config, new HttpClient(NewPlexHandler()) { Timeout = Timeout.InfiniteTimeSpan }) { }
+    public PlexControl(ConfigStore config) : this(config, NetworkGuard.WrapHttpClient(NewPlexHandler(() => NetworkGuard.IsInternetAllowed(config.Get())), timeout: Timeout.InfiniteTimeSpan)) { }
     internal PlexControl(ConfigStore config, HttpClient http, Func<long>? now = null, TimeSpan? stall = null)
     { _config = config; _http = http; _now = now ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _stall = stall ?? TimeSpan.FromSeconds(8); }
 
     /// <summary>A redirect is never followed (it could carry the token to another host); a pooled connection is dropped after five minutes so a changed DNS answer is picked up.</summary>
-    internal static SocketsHttpHandler NewPlexHandler() => new() { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
+    internal static SocketsHttpHandler NewPlexHandler(Func<bool>? allowInternet = null) =>
+        NetworkGuard.CreateHttpHandler(allowInternet ?? (() => true), pooledLifetime: TimeSpan.FromMinutes(5));
 
     /// <summary>Whether an enabled page shows a Plex widget. Read from the current config on every call.</summary>
     internal static bool Shown(AgentConfig cfg) => cfg.Widgets(enabledPagesOnly: true).Any(w => w.Type is "plex-queue" or "plex-playlists");
@@ -88,6 +89,11 @@ public sealed class PlexControl : IDisposable
     /// </summary>
     private async Task<(bool Ok, string Body)> Send(HttpMethod method, string url, bool server, string? token, CancellationToken ct)
     {
+        if (!await NetworkGuard.CanConnectAsync(_config.Get(), url, ct))
+        {
+            if (server) throw new PlexError(ServerDown, transient: true);
+            return (false, "");
+        }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(_stall);
         try

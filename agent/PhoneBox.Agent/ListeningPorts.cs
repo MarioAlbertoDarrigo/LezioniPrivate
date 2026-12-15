@@ -240,7 +240,7 @@ internal static class ListeningPorts
         // A launchd PATH often lacks /usr/sbin, where macOS keeps lsof.
         var lsof = ToolProcess.Find("lsof") ?? (File.Exists("/usr/sbin/lsof") ? "/usr/sbin/lsof" : null);
         if (lsof is null) return [];
-        var start = new ProcessStartInfo(lsof);
+        var start = ToolProcess.CreateLocalStartInfo(lsof);
         foreach (var arg in new[] { "-nP", "-a", "-p", pid.ToString(CultureInfo.InvariantCulture), "-iTCP", "-sTCP:LISTEN", "-Ftn" })
             start.ArgumentList.Add(arg);
         // lsof exits with 1 when nothing matches; the output decides, not the exit code.

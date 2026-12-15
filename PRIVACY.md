@@ -532,14 +532,11 @@ remove the agent together with its settings, pushed data and log (without the sw
 the Android app removes everything on the phone.
 
 The Water intake widget stores the current local day's total and the next reminder in panel storage on that device.
-It sends no intake data to the desktop agent or an external service.
-
-WorkBuddy sessions and phone approvals are off by default. When enabled, WorkBuddy session cards use local status files,
+It sends no intake data to the desktop agent or an external service. sessions and phone approvals are off by default. When enabled session cards use local status files,
 the chat transcripts beside them and workspace names. The status files are read first, and a chat whose status row is
 listed wins — a listed row is never replaced by its transcript, but while chat-title sharing is on the row may be
-named from the chat's own title, which is read from the transcript beside it. A chat with no status row at all —
-WorkBuddy 5.12 answers chats without writing them — is looked for in
-`~/.workbuddy/projects/<workspace>/<sessionId>.jsonl`, where a window at the file's end (starting at 64 KiB and
+named from the chat's own title, which is read from the transcript beside it. A chat with no status row at all — 5.12 answers chats without writing them — is looked for in
+`~/./projects/<workspace>/<sessionId>.jsonl`, where a window at the file's end (starting at 64 KiB and
 growing, only while no complete record is in it, up to an 8 MiB tail cap) is decoded into a temporary
 buffer, and only the file's own name, its write time, a workspace record's `cwd`, the
 turn's own end, whether that turn succeeded and, when the window holds one, the chat's
@@ -552,30 +549,25 @@ transcript older than three hours is not opened at all. With chat-title sharing 
 know the chat exists and how its last turn ended — the row keeps the workspace's own name, and no
 title is taken from the transcript: a title found in the tail is still held in that memory
 cache, but with sharing off it is never used as the row's name, and the row is never named
-by it. When an enabled AI sessions widget allows
-WorkBuddy phone approvals, the hook sends pending
+by it. When an enabled AI sessions widget allows phone approvals, the hook sends pending
 prompt details (session ID, workspace, working directory, tool, action details and any description) to the local
 agent. The paired phone receives the prompt and replies over USB or pinned TLS over Wi-Fi. Turn off **Ask on
-the phone** in WorkBuddy's settings section, disable the widget's approval option or remove the hook to stop it.
-
-WorkBuddy's **Always allow** is off by default (Settings › General › WorkBuddy › *Offer Always allow on the phone for
+the phone** in's settings section, disable the widget's approval option or remove the hook to stop it.'s **Always allow** is off by default (Settings › General › › *Offer Always allow on the phone for
 requests that only read files on this computer*). With it on, the card of a request that only reads files here
-(reading, listing or searching them; never fetching or searching the web) gets a third button, and a tap on it is remembered on this computer in `~/.workbuddy/phonebox-always.json`: the workspace path, the
+(reading, listing or searching them; never fetching or searching the web) gets a third button, and a tap on it is remembered on this computer in `~/./phonebox-always.json`: the workspace path, the
 tool name and when it was allowed, for at most 256 pairs, never what the request would read. The next request for the
 same tool in the same workspace is allowed without reaching the phone; the agent's log names the tool and the workspace
 folder. The list is shown under the switch, only on the settings page on this computer (the phone can neither read nor
 clear it), with **Forget** for one pair and **Forget all**, which deletes the file; deleting the file by hand does the
-same. While the switch is off the remembered pairs are not applied and nothing new is remembered.
-
-WorkBuddy task progress and change summaries read two more folders on this computer, and are off by default. Two
+same. While the switch is off the remembered pairs are not applied and nothing new is remembered. task progress and change summaries read two more folders on this computer, and are off by default. Two
 switches guard them, and both start off:
 
-- **Task progress and change summaries** together are turned on by Settings › General › WorkBuddy › *Show task
+- **Task progress and change summaries** together are turned on by Settings › General › › *Show task
   progress and what the last turn changed*, because they answer the same question about the same chat. While it is off,
-  `~/.workbuddy/tasks` and `~/.workbuddy/changes-index` are not read at all.
+  `~/./tasks` and `~/./changes-index` are not read at all.
 - **The words** in those two answers are turned on separately by *Show step, file and chat names (they are read from
   your chat)*, because they are sentences somebody typed into a chat: the subject of the step a chat is on ("Generating the
-  design"), the names of the files a turn touched, and the title WorkBuddy gave the chat itself. While that switch is
+  design"), the names of the files a turn touched, and the title gave the chat itself. While that switch is
   off the counts still arrive — a row reads
   "3/7" and "3 files · +127 −40" — and no subject, no file name and no chat title is sent: a chat is named the way it
   was before titles were read, by the display name you gave its workspace or by that workspace's folder.
@@ -586,34 +578,31 @@ switches guard them, and both start off:
 
 What each of the two folders is read for:
 
-- **Task progress** reads the step files WorkBuddy writes to
-  `~/.workbuddy/tasks/<sessionId>/<n>.json`, and for a chat that runs as a team the list filed under the team's name
-  (found through `leadSessionId` in `~/.workbuddy/teams/<team>/config.json`; the first 200 team folders are looked at,
+- **Task progress** reads the step files writes to
+  `~/./tasks/<sessionId>/<n>.json`, and for a chat that runs as a team the list filed under the team's name
+  (found through `leadSessionId` in `~/./teams/<team>/config.json`; the first 200 team folders are looked at,
   and a config over 64 KB is skipped unread).
   The whole file is read into memory and parsed, so a description field is decoded along with the rest; nothing but
   each step's subject, status and update time is kept, and the parsed document is discarded, never stored or sent. The
   subject is kept, but it is only sent while the titles switch above is on. A running chat's row then shows "Generating
-  the design · 3/7" — or only "3/7" without it. The other steps' subjects go out only as part of the step list above. A status row whose process has exited is dropped; the same chat's fresh transcript can still make the row, and then its task list and change record are read as any other chat's — a chat found only through its transcript has no process to check, and is read for the three hours its transcript keeps moving (a status row that is listed always wins, so a chat is never read twice); turn off **Show
-  WorkBuddy sessions** and none of this is read. A chat with no
+  the design · 3/7" — or only "3/7" without it. The other steps' subjects go out only as part of the step list above. A status row whose process has exited is dropped; the same chat's fresh transcript can still make the row, and then its task list and change record are read as any other chat's — a chat found only through its transcript has no process to check, and is read for the three hours its transcript keeps moving (a status row that is listed always wins, so a chat is never read twice); turn off **Show sessions** and none of this is read. A chat with no
   task list shows no progress line at all rather than a made-up 0/0. A step file over 256 KB is skipped unread and the
   first 200 files of a chat are the ones counted, so a folder that does not look like a task list (or is being written
   unusually large) cannot cost the card its two-second refresh. A chat's list is kept in memory between refreshes and
   read again only when the folder or one of its files changes; nothing is written to disk.
-- **Change summaries** read `~/.workbuddy/changes-index/<conversationId>.json` for the same
+- **Change summaries** read `~/./changes-index/<conversationId>.json` for the same
   chats, and show "changed 3 files · +127 −40" with the list of file names behind a tap. A recorded path is the full
   path on this computer and contains your user name, so **only each file's own name is kept** and the folder is
   discarded before anything leaves this computer — and those names are sent only while the titles switch is on. Diff
   text is parsed but never kept or sent. A record is parsed once and then answered from memory until its own
   write time moves, and a record over 4 MB is skipped unread.
 
-Both are per-chat facts about your own work, so both switches start off. `~/.workbuddy/models.json` is never opened: it
+Both are per-chat facts about your own work, so both switches start off. `~/./models.json` is never opened: it
 holds API keys in plain text, and no part of PhoneBox reads it — not even the model names in it. The model names the
-usage card below shows come from the usage file, not from it.
-
-WorkBuddy usage totals are off by default too. They are turned on by Settings › General › WorkBuddy › *Show token and
+usage card below shows come from the usage file, not from it. usage totals are off by default too. They are turned on by Settings › General › › *Show token and
 credit totals in the session details (today, this month, busiest models)*, and are read only while that switch and
-**Show WorkBuddy sessions** are both on; otherwise `~/.workbuddy/model-usage-transcripts.json` is not opened. With both
-on, the agent reads that file (one over 4 MB is skipped unread) and sends the phone, inside the WorkBuddy "work"
+**Show sessions** are both on; otherwise `~/./model-usage-transcripts.json` is not opened. With both
+on, the agent reads that file (one over 4 MB is skipped unread) and sends the phone, inside the "work"
 frame: today's and this month's calls, tokens and credit (by the computer's local date), and the three most-called
 models, each with its name, calls, tokens and credit. Model names are sent and nothing else that names something: the
 file's per-project section, whose entries name folders on this computer, is parsed with the rest of the file but
@@ -678,7 +667,7 @@ only while a page shows it.
 | Spotify library widget | `api.spotify.com`, only while a Spotify library widget is on an enabled page. Its scopes (`playlist-read-private`, `playlist-read-collaborative`, `user-library-read`) are asked for only then | Your Spotify access token (as with Spotify control) and requests for your playlists, a playlist's tracks (by its id) and your liked songs, a page at a time when the widget asks. The phone gets ids, names, artists and covers, kept in the agent's memory for at most 15 minutes. Removing the widget or turning its page off stops these reads. While these scopes are granted, a Spotify queue widget with **Player buttons** also asks whether the playing song is liked, once per song |
 | Spotify queue covers (phone) | `i.scdn.co`, while a Spotify queue or Spotify library widget shows covers. Turn off with the widget's **Show covers** option | The request for each cover image |
 | Plex control (Caldera Amp) | The Plex server address you enter in Settings (which may be on the internet) and the player address (this computer, `127.0.0.1:32500`, by default). The widget's requests are made only while an enabled page shows a Plex queue or Plex playlists widget; remove the widget or disable its page to stop them. **Check Plex connection** and **Load Plex playlists** in Settings send one request each time you press them, with or without a widget. Opening a Plex playlists widget's options in the layout editor loads the playlist list from the server (with the token) once, when no list is loaded yet for the saved server address, token and player address; its **Refresh** button loads it again. Clearing the server address or the token stops both | To the server: the token you enter, in an `X-Plex-Token` header, and the requests for its identity, the current play queue, the list of audio playlists, and a new play queue when you start a playlist. To the player: timeline polls (what it is playing), the skip command when you tap a queued track, and the play command with the server's address and the new queue when you start a playlist, without the token. The addresses and token stay in `config.json`. |
-| Pairing over Wi-Fi without USB | `ersinkoc.github.io` (the page the QR code opens), then your computer | GitHub Pages serves the page and sees your IP address; the pairing details are after `#` in the link, which browsers never send, and the page removes them from the history. The phone then sends the one-time code only to your computer, over TLS pinned to its certificate |
+| Pairing over Wi-Fi without USB | Your computer only (`phonebox://pair?v=1&...` local URI scheme; no external web page is contacted) | The QR code and pasteable link use the local `phonebox://pair` scheme. No external website or GitHub Pages server is ever contacted. The phone sends the one-time code only to your computer, over TLS pinned to its certificate |
 | Calendars | The iCal addresses you add | The request to that address |
 | Dictation widget | Only while you hold a dictation open (the microphone button is red, at most a minute): the phone's own speech recognizer hears you. On most phones that is Google's, which may send the audio to Google. With the widget's **Recognize on the phone only** option the app uses Android's on-device recognizer, which keeps the audio on the phone; that needs Android 12 or later and the offline language, and on older Android the option refuses to listen rather than fall back. The recognized text goes from the phone to the agent and is typed into the app in front if the widget's **Type the text on the computer** option is on (off by default). The same switch covers the text written in the widget's own field and its keys (**Show a text field and keys**). Neither the audio, the text nor the keys are stored or logged by PhoneBox. Android asks for the microphone the first time the button is tapped; you can take it back in Android's app settings | Google (or your phone's recognizer), only while dictating; nothing with on-device recognition |
 | Home Assistant voice widget | Optional **Tap to talk** widget. Voice requests are disabled by default; add the widget and explicitly enable **Allow voice requests to Home Assistant from the phone** in its settings before it can listen or send. Tapping the enabled microphone button starts the phone's Dictation speech recognizer, including Android's on-device option when selected. Recognition ends after the recognizer finishes or the user stops it. The final recognized transcript is normalized on the phone, sent to the local PhoneBox Agent over the paired phone connection, and forwarded by the Agent to `/api/conversation/process` on the configured Home Assistant server with the saved access token. Home Assistant processes the text and returns its spoken reply. The reply is shown directly inside the Home Assistant voice widget card and cleared after a short period unless Android TTS is speaking it. Optional Android TTS is off by default and is enabled only with **Speak the Home Assistant response on the phone**; it uses the Android TextToSpeech engine selected in the phone settings and receives text only after a successful Home Assistant answer. Turning off this option or removing the widget prevents future TTS and normally stops an utterance owned by the widget. A panel reload may leave an already-started native TTS utterance playing until Android finishes it. This section does not establish whether a third-party speech-recognition provider retains audio or transcripts; PhoneBox does not store or log the audio, recognized text or response itself. | The phone's speech recognition service and, only when TTS is enabled, the Android TextToSpeech engine selected on the phone. The recognized transcript is sent to the local PhoneBox Agent, which forwards it to the configured Home Assistant server with the saved token.|
@@ -714,5 +703,5 @@ Third-party services have their own privacy policies; PhoneBox does not control 
 
 ## Contact
 
-Questions or concerns: open an issue at <https://github.com/ersinkoc/phonebox/issues>, or for anything sensitive see
-[SECURITY.md](SECURITY.md).
+Questions or concerns: open an issue at <https://github.com/MarioAlbertoDarrigo/LezioniPrivate/issues>, or for anything sensitive see
+[SECURITY.md](SECURITY.md) and [docs/SICUREZZA.md](docs/SICUREZZA.md).

@@ -299,7 +299,7 @@ public sealed class PhoneMic : BackgroundService
         {
             server = StartServer(adb, serial, scid, source);
             using var socket = await Connect(port, server, ct);
-            using var stream = new NetworkStream(socket, ownsSocket: false);
+            using var stream = NetworkGuard.WrapNetworkStream(socket, ownsSocket: false);
             var meta = new byte[ScrcpyAudio.MetaLength];
             await ReadExactly(stream, meta, ct);
             var (device, codec) = ScrcpyAudio.ParseMeta(meta);
@@ -375,13 +375,11 @@ public sealed class PhoneMic : BackgroundService
 
     private Process StartServer(string adb, string serial, int scid, string source)
     {
-        var psi = new ProcessStartInfo(adb)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = AppPaths.NeutralCwd,
-        };
+        var psi = ToolProcess.CreateLocalStartInfo(adb,
+            useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true,
+            workingDirectory: AppPaths.NeutralCwd);
         foreach (var a in new[] { "-s", serial, "shell", ScrcpyAudio.ServerCommand(scid, source) }) psi.ArgumentList.Add(a);
-        var p = Process.Start(psi) ?? throw new IOException("could not start adb");
+        var p = ToolProcess.StartLocalProcess(psi) ?? throw new IOException("could not start adb");
         // not in the agent's JobObject (see RunSession's cleanup): if the agent dies, its socket closes, the phone's
         // server stops on its next write and this shell ends by itself
         void Log(string? line)
@@ -409,7 +407,7 @@ public sealed class PhoneMic : BackgroundService
         {
             ct.ThrowIfCancellationRequested();
             if (server.HasExited) throw new IOException("the phone's scrcpy server exited before accepting");
-            var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            var socket = NetworkGuard.CreateRawSocket(AddressFamily.InterNetwork);
             try
             {
                 await socket.ConnectAsync(new IPEndPoint(IPAddress.Loopback, port), ct);
@@ -474,7 +472,7 @@ public sealed class PhoneMic : BackgroundService
         var remote = await AdbReverse.Adb(adb, $"-s {serial} shell sha256sum {ScrcpyAudio.RemotePath}", ct, anyExit: true);
         if (!remote.StartsWith(ScrcpyAudio.ServerSha256, StringComparison.OrdinalIgnoreCase))
         {
-            var psi = new ProcessStartInfo(adb);
+            var psi = ToolProcess.CreateLocalStartInfo(adb);
             foreach (var a in new[] { "-s", serial, "push", path, ScrcpyAudio.RemotePath }) psi.ArgumentList.Add(a);
             var r = await ToolProcess.RunAsync(psi, TimeSpan.FromSeconds(30), ct);
             if (r.ExitCode != 0) throw new IOException("could not copy scrcpy-server to the phone");

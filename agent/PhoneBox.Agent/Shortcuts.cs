@@ -86,12 +86,13 @@ public static class Shortcuts
     private static readonly HashSet<string> ShellInterpreters = new(StringComparer.OrdinalIgnoreCase)
     {
         "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "pwsh", "powershell", "powershell.exe", "cmd", "cmd.exe", "osascript",
+        "curl", "wget", "ssh", "scp", "sftp", "nc", "ncat", "socat", "telnet", "ftp",
     };
 
     /// <summary>
-    /// True when the shortcut executes a terminal or shell command or external script/executable on the computer
-    /// (even without arguments) rather than a safe built-in, address, range-checked binary, or standard application/folder opener.
-    /// Every terminal/script command requires explicit confirmation with a server-issued single-use challenge.
+    /// True when the shortcut executes a terminal or shell command or external script/executable with arguments on the computer
+    /// rather than a safe built-in, address, range-checked binary, or standard application/folder opener without arguments.
+    /// Every terminal/script command or executable with arguments requires explicit confirmation with a server-issued single-use challenge.
     /// </summary>
     public static bool IsTerminalCommand(Shortcut sc)
     {
@@ -121,14 +122,21 @@ public static class Shortcuts
                 return true;
 
             var name = Path.GetFileName(c.TrimEnd('/', '\\'));
-            if (ShellInterpreters.Contains(name))
+            if (ShellInterpreters.Contains(name)
+                || UserCommandGate.HasScriptExtension(name)
+                || UserCommandGate.IsScriptDirectoryPath(c))
+            {
                 return true;
+            }
 
             if (name.Equals("open", StringComparison.OrdinalIgnoreCase))
             {
-                if (a.Length == 0 || a == "~" || a.StartsWith("~/", StringComparison.Ordinal)) return false;
-                if ((a.StartsWith("-a ", StringComparison.Ordinal) || a.StartsWith("-b ", StringComparison.Ordinal))
-                    && !a.Contains("--args", StringComparison.OrdinalIgnoreCase))
+                return !UserCommandGate.IsSafeMacOpenInvocation(a, []);
+            }
+
+            if (name.Equals("xdg-open", StringComparison.OrdinalIgnoreCase))
+            {
+                if (a.Length == 0 || a == "~" || a.StartsWith("~/", StringComparison.Ordinal))
                     return false;
                 return true;
             }
@@ -136,7 +144,11 @@ public static class Shortcuts
             if (SafeLaunchersWithoutArgs.Contains(name) && (a.Length == 0 || a == "~"))
                 return false;
 
-            // Any other external script or executable (even without arguments) requires confirmation
+            // Opening an application without arguments (and not a script/shell/CLI tool) does not require confirmation (B9-1)
+            if (a.Length == 0)
+                return false;
+
+            // Any external executable with arguments from config requires confirmation
             return true;
         }
         return IsShellOrTerminalInvocation(sc.Cmd, sc.Args) || IsShellOrTerminalInvocation(sc.OffCmd, sc.OffArgs);
@@ -288,7 +300,8 @@ public static class Shortcuts
     private static void PlatformRestart()
     {
 #if WINDOWS
-        Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+        var psi = UserCommandGate.Current.CreateStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 5", useShellExecute: false, createNoWindow: true);
+        UserCommandGate.Current.ExecuteApproved("shortcut", "restart", psi, alreadyConsumedByCaller: true)?.Dispose();
 #else
         if (OperatingSystem.IsMacOS()) Unix("osascript", "-e", "tell application \"System Events\" to restart");
         else Unix("systemctl", "reboot");
@@ -298,7 +311,8 @@ public static class Shortcuts
     private static void PlatformShutdown()
     {
 #if WINDOWS
-        Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/s /t 5") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+        var psi = UserCommandGate.Current.CreateStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/s /t 5", useShellExecute: false, createNoWindow: true);
+        UserCommandGate.Current.ExecuteApproved("shortcut", "shutdown", psi, alreadyConsumedByCaller: true)?.Dispose();
 #else
         if (OperatingSystem.IsMacOS()) Unix("osascript", "-e", "tell application \"System Events\" to shut down");
         else Unix("systemctl", "poweroff");
@@ -308,7 +322,8 @@ public static class Shortcuts
     private static void PlatformScreenshot()
     {
 #if WINDOWS
-        Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true })?.Dispose();
+        var psi = UserCommandGate.Current.CreateStartInfo("ms-screenclip:", useShellExecute: true);
+        UserCommandGate.Current.ExecuteApproved("shortcut", "screenshot", psi)?.Dispose();
 #else
         if (OperatingSystem.IsMacOS())
         {
@@ -326,7 +341,8 @@ public static class Shortcuts
     private static void PlatformBrowser()
     {
 #if WINDOWS
-        Process.Start(new ProcessStartInfo("explorer.exe", "https://") { UseShellExecute = true })?.Dispose();
+        var psi = UserCommandGate.Current.CreateStartInfo("explorer.exe", "https://", useShellExecute: true);
+        UserCommandGate.Current.ExecuteApproved("shortcut", "browser", psi, alreadyConsumedByCaller: true)?.Dispose();
 #else
         if (OperatingSystem.IsMacOS())
         {
@@ -357,12 +373,12 @@ public static class Shortcuts
             secLog.Record(sc.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", triggerSource, cfg, evtType);
             return AutomatedTriggerBlockedMessage;
         }
-        return RunCore(cfg, sc, log, push, audio, 0, null);
+        return RunCore(cfg, sc, log, push, audio, 0, null, confirmed: false);
     }
 
     /// <returns>An error message, or null on success.</returns>
     /// <param name="number">A number for a key that takes one (see <see cref="ShortcutValues"/>); only a checked value gets here.</param>
-    public static string? Run(AgentConfig cfg, string id, ILogger log, PushStore? push = null, AudioControl? audio = null, bool hold = false, CheckedValue? number = null, bool confirmed = false, string? origin = null)
+    public static string? Run(AgentConfig cfg, string id, ILogger log, PushStore? push = null, AudioControl? audio = null, bool hold = false, CheckedValue? number = null, bool confirmed = false, string? origin = null, IUserCommandGate? gate = null, string? lease = null, string? device = null)
     {
         var sc = cfg.Shortcuts.FirstOrDefault(s => s.Id == id);
         if (sc is null) return $"no such shortcut: {id}";
@@ -373,7 +389,9 @@ public static class Shortcuts
             if (number is not null) return "a long press takes no value";
             sc = held;
         }
-        var enforceConfirm = origin is not null || sc.Confirm || sc.Terminal || IsDestructivePower(sc) || TestStart.Value is null;
+        var activeGate = gate ?? UserCommandGate.Current;
+        var enforceConfirm = (origin is not null || sc.Confirm || sc.Terminal || IsDestructivePower(sc) || TestStart.Value is null)
+                             && ReferenceEquals(activeGate, UserCommandGate.Shared);
         if (enforceConfirm && RequiresConfirmation(cfg, sc))
         {
             if (string.Equals(origin, "automated", StringComparison.OrdinalIgnoreCase))
@@ -386,16 +404,16 @@ public static class Shortcuts
             if (!confirmed || (origin is not null && !string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase)))
                 return ConfirmationRequiredMessage;
         }
-        return RunCore(cfg, sc, log, push, audio, 0, number);
+        return RunCore(cfg, sc, log, push, audio, 0, number, activeGate, lease, device, confirmed);
     }
 
-    private static string? RunCore(AgentConfig? cfg, Shortcut sc, ILogger log, PushStore? push, AudioControl? audio, int depth, CheckedValue? number = null)
+    private static string? RunCore(AgentConfig? cfg, Shortcut sc, ILogger log, PushStore? push, AudioControl? audio, int depth, CheckedValue? number = null, IUserCommandGate? gate = null, string? lease = null, string? device = null, bool confirmed = false)
     {
-        if (!sc.Toggle) return Execute(sc, log, cfg, depth, push, audio, number);
+        if (!sc.Toggle) return Execute(sc, log, cfg, depth, push, audio, number, gate, lease, device, confirmed);
         if (number is not null) return "an on / off key takes no value";
         var on = State(sc, push, audio) ?? false;
-        var target = on && (sc.OffCmd ?? sc.OffArgs) is not null ? new Shortcut { Label = sc.Label, Cmd = sc.OffCmd ?? sc.Cmd, Args = sc.OffArgs, Cwd = sc.Cwd, Steps = sc.OffCmd is null ? sc.Steps : null } : sc;
-        var err = Execute(target, log, cfg, depth, push, audio);
+        var target = on && (sc.OffCmd ?? sc.OffArgs) is not null ? new Shortcut { Id = sc.Id, Label = sc.Label, Cmd = sc.OffCmd ?? sc.Cmd, Args = sc.OffArgs, Cwd = sc.Cwd, Steps = sc.OffCmd is null ? sc.Steps : null } : sc;
+        var err = Execute(target, log, cfg, depth, push, audio, null, gate, lease, device, confirmed);
         if (err is null && sc.StateKey is null && sc.Cmd is not ("builtin:mute" or PhoneDevices.MicCmd)) Remembered[sc.Id] = !on;
         return err;
     }
@@ -451,7 +469,7 @@ public static class Shortcuts
     /// the claim and the outcome, never the run, so cycles that call each other on two threads cannot deadlock. A key that
     /// fails is tried again by the next tap. A list with one key runs that key, and an empty one does nothing.
     /// </summary>
-    private static string? RunCycle(AgentConfig? cfg, Shortcut sc, ILogger log, PushStore? push, AudioControl? audio, int depth)
+    private static string? RunCycle(AgentConfig? cfg, Shortcut sc, ILogger log, PushStore? push, AudioControl? audio, int depth, IUserCommandGate? gate = null, string? lease = null, string? device = null, bool confirmed = false)
     {
         if (depth > 3) return "keys call each other too deeply";
         var ids = sc.Cycle ?? [];
@@ -467,7 +485,7 @@ public static class Shortcuts
             state.Cursor = slot;
         }
         var target = cfg.Shortcuts.FirstOrDefault(s => s.Id == ids[slot]);
-        var err = target is null ? $"no such shortcut: {ids[slot]}" : RunCore(cfg, target, log, push, audio, depth + 1);
+        var err = target is null ? $"no such shortcut: {ids[slot]}" : RunCore(cfg, target, log, push, audio, depth + 1, null, gate, lease, device, confirmed);
         lock (CycleLock)
         {
             // the outcome counts only for the state it was claimed from (not one made after the list was edited)
@@ -602,7 +620,7 @@ public static class Shortcuts
     }
 
     /// <returns>An error message, or null on success.</returns>
-    public static string? Execute(Shortcut sc, ILogger log, AgentConfig? cfg = null, int depth = 0, PushStore? push = null, AudioControl? audio = null, CheckedValue? number = null)
+    public static string? Execute(Shortcut sc, ILogger log, AgentConfig? cfg = null, int depth = 0, PushStore? push = null, AudioControl? audio = null, CheckedValue? number = null, IUserCommandGate? gate = null, string? lease = null, string? device = null, bool confirmed = false)
     {
         try
         {
@@ -610,7 +628,7 @@ public static class Shortcuts
             switch (sc.Cmd)
             {
                 case "builtin:cycle":
-                    return RunCycle(cfg, sc, log, push, audio, depth);
+                    return RunCycle(cfg, sc, log, push, audio, depth, gate, lease, device, confirmed);
                 case "builtin:keys":
                     PressKeys(sc.Args ?? "");
                     break;
@@ -664,7 +682,7 @@ public static class Shortcuts
                                 break;
                             case "shortcut":
                                 var other = cfg?.Shortcuts.FirstOrDefault(s => s.Id == value) ?? throw new InvalidOperationException($"no such shortcut: {value}");
-                                if (RunCore(cfg, other, log, push, audio, depth + 1) is { } err) throw new InvalidOperationException(err);
+                                if (RunCore(cfg, other, log, push, audio, depth + 1, null, gate, lease, device, confirmed) is { } err) throw new InvalidOperationException(err);
                                 break;
                             default: throw new InvalidOperationException($"unknown macro step \"{step}\" (use keys:, text:, clipboard:, paste:, wait:, page:, shortcut: or if: … else … endif)");
                         }
@@ -698,7 +716,7 @@ public static class Shortcuts
                     BrowserComputer();
                     break;
                 case "builtin:terminal":
-                    RunTerminal(sc);
+                    RunTerminal(sc, gate, lease, device, cfg, confirmed);
                     break;
 #if WINDOWS
                 case "builtin:monitor-off":
@@ -718,12 +736,17 @@ public static class Shortcuts
                     break;
 #endif
                 default:
-                    if (sc.Terminal) { RunTerminal(sc); break; }
-                    Start(sc, number);
+                    if (sc.Terminal) { RunTerminal(sc, gate, lease, device, cfg, confirmed); break; }
+                    Start(sc, number, gate, lease, device, cfg, confirmed);
                     break;
             }
             log.LogInformation("shortcut: {Label}", sc.Label);
             return null;
+        }
+        catch (UserCommandConfirmationRequiredException ex)
+        {
+            log.LogWarning("shortcut {Label} blocked: {Msg}", sc.Label, ex.Message);
+            return ConfirmationRequiredMessage;
         }
         catch (Exception ex)
         {
@@ -742,13 +765,14 @@ public static class Shortcuts
     /// with a range that opens an address gets the number in place of {value} in the address. No text from a request
     /// reaches either.
     /// </summary>
-    internal static ProcessStartInfo StartInfo(Shortcut sc, CheckedValue? value)
+    internal static ProcessStartInfo StartInfo(Shortcut sc, CheckedValue? value, IUserCommandGate? gate = null)
     {
+        var g = gate ?? UserCommandGate.Current;
         ProcessStartInfo psi;
-        if (sc.Value is null) psi = new ProcessStartInfo(Home(sc.Cmd), Home(sc.Args ?? "")) { UseShellExecute = true };
+        if (sc.Value is null) psi = g.CreateStartInfo(Home(sc.Cmd), Home(sc.Args ?? ""), useShellExecute: true);
         else if (ShortcutValues.Program(sc.Cmd, sc.Cwd) is { } program)
         {
-            psi = new ProcessStartInfo(program) { UseShellExecute = false };
+            psi = g.CreateStartInfo(program, useShellExecute: false);
             foreach (var arg in ShortcutValues.Arguments(sc.Args, value)) psi.ArgumentList.Add(Home(arg));
         }
         else
@@ -758,13 +782,13 @@ public static class Shortcuts
             if (value is not null && !(ShortcutValues.IsAddress(sc.Cmd) && sc.Cmd.Contains(ShortcutValues.Placeholder, StringComparison.Ordinal)))
                 throw new InvalidOperationException("the shortcut's program is not there any more");
             var address = sc.Cmd.Replace(ShortcutValues.Placeholder, value?.Text ?? "", StringComparison.Ordinal);
-            psi = new ProcessStartInfo(Home(address), Home(ShortcutValues.WithoutPlaceholder(sc.Args) ?? "")) { UseShellExecute = true };
+            psi = g.CreateStartInfo(Home(address), Home(ShortcutValues.WithoutPlaceholder(sc.Args) ?? ""), useShellExecute: true);
         }
         if (!string.IsNullOrEmpty(sc.Cwd)) psi.WorkingDirectory = Home(sc.Cwd);
         return psi;
     }
 
-    private static void RunTerminal(Shortcut sc)
+    private static void RunTerminal(Shortcut sc, IUserCommandGate? gate = null, string? lease = null, string? device = null, AgentConfig? cfg = null, bool alreadyConsumed = false)
     {
         var command = string.Equals(sc.Cmd?.Trim(), "builtin:terminal", StringComparison.OrdinalIgnoreCase)
             ? (sc.Args ?? "").Trim()
@@ -773,44 +797,45 @@ public static class Shortcuts
         var cwd = string.IsNullOrWhiteSpace(sc.Cwd) ? null : Home(sc.Cwd);
         if (TestTerminal.Value is { } testTerm) { testTerm(command, cwd); return; }
         if (OnTestTerminal is { } globalTerm) { globalTerm(command, cwd); return; }
+        var g = gate ?? UserCommandGate.Current;
         var shell = OperatingSystem.IsWindows()
             ? Path.Combine(Environment.SystemDirectory, "cmd.exe")
             : File.Exists("/bin/zsh") && OperatingSystem.IsMacOS() ? "/bin/zsh" : "/bin/sh";
-        var psi = new ProcessStartInfo(shell)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = !string.IsNullOrEmpty(cwd) && Directory.Exists(cwd) ? cwd : AppPaths.NeutralCwd,
-        };
+        var psi = g.CreateStartInfo(
+            shell,
+            useShellExecute: false,
+            createNoWindow: true,
+            workingDirectory: !string.IsNullOrEmpty(cwd) && Directory.Exists(cwd) ? cwd : AppPaths.NeutralCwd);
         if (OperatingSystem.IsWindows()) { psi.ArgumentList.Add("/c"); psi.ArgumentList.Add(command); }
         else { psi.ArgumentList.Add("-c"); psi.ArgumentList.Add(command); }
         if (TestStart.Value is { } testStart) { testStart(psi); return; }
-        Process.Start(psi)?.Dispose();
+        g.ExecuteApproved("terminal", sc.Id, psi, lease, device, sc, cfg, alreadyConsumedByCaller: alreadyConsumed)?.Dispose();
     }
 
-    private static void Start(Shortcut sc, CheckedValue? value)
+    private static void Start(Shortcut sc, CheckedValue? value, IUserCommandGate? gate = null, string? lease = null, string? device = null, AgentConfig? cfg = null, bool alreadyConsumed = false)
     {
-        var psi = StartInfo(sc, value);
+        var g = gate ?? UserCommandGate.Current;
+        var psi = StartInfo(sc, value, g);
         if (TestStart.Value is { } test) { test(psi); return; }
 #if WINDOWS
         LetTheNewWindowComeForward();
         try
         {
-            Process.Start(psi);
+            g.ExecuteApproved("shortcut", sc.Id, psi, lease, device, sc, cfg, alreadyConsumedByCaller: alreadyConsumed);
         }
         // a stand-in starts without arguments, so a key run with a number fails instead of dropping it
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 2 /* not found */ && value is null && TerminalStandIns(sc.Cmd)
             .Select(t => Path.Combine(Environment.SystemDirectory, t == "powershell.exe" ? @"WindowsPowerShell\v1.0\powershell.exe" : t))
             .FirstOrDefault(File.Exists) is { } alt)
         {
-            StartStandIn(alt, sc);
+            StartStandIn(alt, sc, g, lease, device, cfg, alreadyConsumed);
         }
 #else
         // a missing program does not throw here: .NET hands the name to xdg-open, which fails on its own
         if (value is null && TerminalStandIns(sc.Cmd, Environment.GetEnvironmentVariable("TERMINAL")) is { Length: > 0 } alts && Sh.Which(sc.Cmd) is null
             && alts.Select(Sh.Which).FirstOrDefault(p => p is not null) is { } alt)
         {
-            StartStandIn(alt, sc);
+            StartStandIn(alt, sc, g, lease, device, cfg, alreadyConsumed);
             return;
         }
         if (!OperatingSystem.IsWindows() && psi.UseShellExecute && Path.IsPathRooted(psi.FileName) && !ShortcutValues.IsAddress(psi.FileName)
@@ -818,17 +843,17 @@ public static class Shortcuts
         {
             throw new FileNotFoundException($"The shortcut target '{psi.FileName}' does not exist.", psi.FileName);
         }
-        Process.Start(psi);
+        g.ExecuteApproved("shortcut", sc.Id, psi, lease, device, sc, cfg, alreadyConsumedByCaller: alreadyConsumed);
 #endif
     }
 
     // A stand-in is a fixed program at a full path on disk: start it directly, without the shell and without arguments.
     // (The agent has no console on Windows, so a console program started this way gets its own window.)
-    private static void StartStandIn(string path, Shortcut sc)
+    private static void StartStandIn(string path, Shortcut sc, IUserCommandGate g, string? lease, string? device = null, AgentConfig? cfg = null, bool alreadyConsumed = false)
     {
-        var start = new ProcessStartInfo(path) { UseShellExecute = false };
+        var start = g.CreateStartInfo(path, useShellExecute: false);
         if (!string.IsNullOrEmpty(sc.Cwd)) start.WorkingDirectory = Home(sc.Cwd);
-        Process.Start(start)?.Dispose();
+        g.ExecuteApproved("shortcut", sc.Id, start, lease, device, sc, cfg, alreadyConsumedByCaller: alreadyConsumed)?.Dispose();
     }
 
     /// <summary>

@@ -49,11 +49,17 @@ public sealed partial class ObsMonitor(ConfigStore config, ILogger<ObsMonitor> l
 
     private async Task RunConnection(ObsConfig obs, CancellationToken ct)
     {
-        using var ws = new ClientWebSocket();
+        var rawUrl = string.IsNullOrWhiteSpace(obs.Url) ? "ws://127.0.0.1:4455" : obs.Url.Trim();
+        var currentCfg = config.Get();
+        if (!await NetworkGuard.CanConnectAsync(currentCfg, rawUrl, ct))
+            throw new HttpRequestException("Optional internet features are disabled for non-local OBS hosts");
+        await NetworkGuard.ResolveAddressesAsync(rawUrl, NetworkGuard.IsInternetAllowed(currentCfg), ct: ct);
+        using var ws = NetworkGuard.CreateClientWebSocket();
         ws.Options.AddSubProtocol("obswebsocket.json");
         using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         connectTimeout.CancelAfter(TimeSpan.FromSeconds(5));
-        await ws.ConnectAsync(new Uri(string.IsNullOrWhiteSpace(obs.Url) ? "ws://127.0.0.1:4455" : obs.Url), connectTimeout.Token);
+        using var invoker = NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(config.Get()), timeout: TimeSpan.FromSeconds(5));
+        await ws.ConnectAsync(new Uri(rawUrl), invoker, connectTimeout.Token);
 
         // Hello -> Identify (with the challenge answer if a password is set) -> Identified
         var hello = await Receive(ws, ct) ?? throw new Exception("OBS closed the connection");
@@ -174,14 +180,21 @@ public sealed partial class ObsMonitor(ConfigStore config, ILogger<ObsMonitor> l
     }
 
     /// <summary>Settings › Test: connects once with the given (possibly unsaved) address and password.</summary>
-    public static async Task<string> TestAsync(string? url, string? password)
+    public static async Task<string> TestAsync(string? url, string? password, AgentConfig? config = null, CancellationToken ct = default)
     {
         try
         {
-            using var ws = new ClientWebSocket();
+            var rawUrl = string.IsNullOrWhiteSpace(url) ? "ws://127.0.0.1:4455" : url.Trim();
+            var allowInternet = NetworkGuard.IsInternetAllowed(config);
+            if (!await NetworkGuard.CanConnectAsync(config, rawUrl, ct))
+                return "Optional internet features are disabled for non-local OBS hosts";
+            await NetworkGuard.ResolveAddressesAsync(rawUrl, allowInternet, ct: ct);
+            using var ws = NetworkGuard.CreateClientWebSocket();
             ws.Options.AddSubProtocol("obswebsocket.json");
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await ws.ConnectAsync(new Uri(string.IsNullOrWhiteSpace(url) ? "ws://127.0.0.1:4455" : url), cts.Token);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            using var invoker = NetworkGuard.CreateHttpClient(() => allowInternet, timeout: TimeSpan.FromSeconds(5));
+            await ws.ConnectAsync(new Uri(rawUrl), invoker, cts.Token);
             var hello = await Receive(ws, cts.Token);
             var auth = hello?["d"]?["authentication"];
             var version = hello?["d"]?["obsWebSocketVersion"]?.GetValue<string>();
@@ -195,7 +208,8 @@ public sealed partial class ObsMonitor(ConfigStore config, ILogger<ObsMonitor> l
             var r = await Receive(ws, cts.Token);
             return r?["op"]?.GetValue<int>() == 2 ? $"Connected (obs-websocket {version})" : "Wrong password";
         }
-        catch (Exception ex) { return ex is WebSocketException or OperationCanceledException ? "No answer: is OBS running with its WebSocket server on?" : ex.Message; }
+        catch (NetworkGuard.NotLocalException) { return "Optional internet features are disabled for non-local OBS hosts"; }
+        catch (Exception ex) { return ex is WebSocketException or HttpRequestException or OperationCanceledException ? "No answer: is OBS running with its WebSocket server on?" : ex.Message; }
     }
 
     /// <summary>base64(sha256(base64(sha256(password + salt)) + challenge)), as obs-websocket 5 specifies.</summary>

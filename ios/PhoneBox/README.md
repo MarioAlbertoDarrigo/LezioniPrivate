@@ -60,8 +60,8 @@ toolchain (the macOS workflow runs them):
 swift test --package-path ios/PhoneBox/PhoneBoxKit
 ```
 
-They cover both pairing-link forms (`https://ersinkoc.github.io/phonebox/pair/#…` and
-`phonebox://pair?…`), the allowed private/Tailscale IPv4 ranges, the check code, the `/agent/*` proxy
+They cover both local pairing-link forms (`phonebox://pair?…` and
+`phonebox://pair#…`), the allowed private/Tailscale IPv4 ranges, the check code, the `/agent/*` proxy
 allowlist (panel header, read-only images, methods and traversal attempts), and the USB handshake lines.
 
 ## GitHub Actions
@@ -194,8 +194,7 @@ for each attached USB device when the pool has room, and favors the last working
 - PhoneBox registers the `phonebox://` pairing URL scheme on iOS. The pairing website and apps that pass a
 `phonebox://pair?...` link can open the app and show the check-code confirmation.
 - There is no automatic update mechanism, App Store release or TestFlight build.
-- CI builds the Simulator app. A [manual test on an iPhone 16e](https://github.com/ersinkoc/phonebox/issues/604)
-  confirmed pairing, panel rendering, and USB-to-Wi-Fi failover with a macOS agent.
+- CI builds the Simulator app. Manual testing on iPhone confirmed pairing, panel rendering, and USB-to-Wi-Fi failover with a macOS agent.
 
 ## Layout
 

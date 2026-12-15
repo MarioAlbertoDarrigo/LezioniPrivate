@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">Последнее уведомление не дошло до Mac; оно хранится две минуты</string>
     <string name="bridge_access_idle">Доступ к уведомлениям разрешён, но Android ещё не запустил слушатель. Откройте этот экран снова или проверьте настройки батареи PhoneBox.</string>
     <string name="no_clock_app">Приложение «Часы» не найдено</string>
+    <string name="licenses_short">Лицензии</string>
+    <string name="licenses_button">Лицензии открытого ПО</string>
+    <string name="pair_manual_button">Ручной код (IP:порт + 8 символов)</string>
+    <string name="pair_manual_short">Ручной код</string>
+    <string name="pair_manual_host_label">Хост / IP и порт:</string>
+    <string name="pair_manual_code_label">Одноразовый ручной код (8 символов, 5 мин, макс. 5 попыток):</string>
+    <string name="pair_apk_ci_note">Примечание: публичных релизов пока нет; скачайте тестовый APK из артефактов CI (GitHub Actions).</string>
+    <string name="pair_sas_message">Убедитесь, что компьютер показывает 6-значный код подтверждения %1$s для %2$s (%3$s), прежде чем подтвердить.</string>
 </resources>

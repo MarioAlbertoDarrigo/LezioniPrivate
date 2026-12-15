@@ -148,7 +148,7 @@ internal sealed partial class WindowsDeckNative
     [DllImport("advapi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseServiceHandle(nint handle);
     private static Task<ToolProcess.Result> Run(string exe, string[] args, CancellationToken ct)
     {
-        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), exe));
+        var start = ToolProcess.CreateLocalStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), exe));
         foreach (var arg in args) start.ArgumentList.Add(arg);
         return ToolProcess.RunAsync(start, TimeSpan.FromSeconds(5), ct);
     }

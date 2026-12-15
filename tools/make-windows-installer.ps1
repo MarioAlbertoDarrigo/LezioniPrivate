@@ -26,6 +26,12 @@ if (-not $iscc) { throw 'Inno Setup 6 was not found: winget install JRSoftware.I
 $exePath = (Resolve-Path -LiteralPath $Exe).Path
 $notices = Join-Path (Split-Path $exePath) 'THIRD-PARTY-NOTICES.txt'
 if (-not (Test-Path -LiteralPath $notices)) { throw "THIRD-PARTY-NOTICES.txt is missing next to $exePath" }
+$license = Join-Path (Split-Path $exePath) 'LICENSE'
+if (-not (Test-Path -LiteralPath $license)) { $license = Join-Path $root 'LICENSE' }
+if (-not (Test-Path -LiteralPath $license)) { throw "LICENSE is missing next to $exePath" }
+$notice = Join-Path (Split-Path $exePath) 'NOTICE'
+if (-not (Test-Path -LiteralPath $notice)) { $notice = Join-Path $root 'NOTICE' }
+if (-not (Test-Path -LiteralPath $notice)) { throw "NOTICE is missing next to $exePath" }
 # Microsoft.Data.Sqlite ships SQLite as a loose native library, and the single-file agent loads it from its own folder.
 $sqlite = Join-Path (Split-Path $exePath) 'e_sqlite3.dll'
 if (-not (Test-Path -LiteralPath $sqlite)) { throw "e_sqlite3.dll is missing next to $exePath (Microsoft.Data.Sqlite's native library)" }
@@ -38,7 +44,7 @@ if ($loose) { throw "Native libraries next to $exePath ($($loose.Name -join ', '
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $out = (Resolve-Path -LiteralPath $OutDir).Path
 
-& $iscc "/DAppVersion=$Version" "/DSourceExe=$exePath" "/DSourceNotices=$notices" "/DSourceSqlite=$sqlite" "/DOutDir=$out" /Qp (Join-Path $root 'packaging\windows\PhoneBox.iss')
+& $iscc "/DAppVersion=$Version" "/DSourceExe=$exePath" "/DSourceNotices=$notices" "/DSourceLicense=$license" "/DSourceNotice=$notice" "/DSourceSqlite=$sqlite" "/DOutDir=$out" /Qp (Join-Path $root 'packaging\windows\PhoneBox.iss')
 if ($LASTEXITCODE) { throw "Inno Setup failed ($LASTEXITCODE)" }
 
 $setup = Join-Path $out "PhoneBox-$Version-win-x64-setup.exe"

@@ -59,7 +59,7 @@ public sealed partial class UsbLink(int port, string pin)
     /// <summary>A free loopback port for the tunnel, picked at start.</summary>
     public static int FreeLoopbackPort()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
+        var listener = NetworkGuard.CreateTcpListener(IPAddress.Loopback, 0);
         listener.Start();
         try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
         finally { listener.Stop(); }

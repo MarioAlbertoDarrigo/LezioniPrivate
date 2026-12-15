@@ -45,8 +45,8 @@ public sealed class FeedMonitor(ConfigStore config, ILogger<FeedMonitor> log) : 
     // two clients, so a pooled connection opened for a local host can never serve a request that must stay public
     private HttpClient? _public, _local;
     private HttpClient Client(bool local) => local
-        ? _local ??= new HttpClient(Handler ?? FeedHttp.CreateHandler(allowPrivate: true), disposeHandler: Handler is null) { Timeout = Timeout.InfiniteTimeSpan }
-        : _public ??= new HttpClient(Handler ?? FeedHttp.CreateHandler(allowPrivate: false), disposeHandler: Handler is null) { Timeout = Timeout.InfiniteTimeSpan };
+        ? _local ??= NetworkGuard.WrapHttpClient(Handler ?? FeedHttp.CreateHandler(allowPrivate: true, () => NetworkGuard.IsInternetAllowed(config.Get())), timeout: Timeout.InfiniteTimeSpan, disposeHandler: Handler is null)
+        : _public ??= NetworkGuard.WrapHttpClient(Handler ?? FeedHttp.CreateHandler(allowPrivate: false, () => NetworkGuard.IsInternetAllowed(config.Get())), timeout: Timeout.InfiniteTimeSpan, disposeHandler: Handler is null);
 
     private sealed class FeedState
     {
@@ -108,9 +108,16 @@ public sealed class FeedMonitor(ConfigStore config, ILogger<FeedMonitor> log) : 
     {
         try
         {
+            var cfg = config.Get();
+            var allowInternet = NetworkGuard.IsInternetAllowed(cfg);
+            if (!await NetworkGuard.CanConnectAsync(cfg, src.Url, ct))
+            {
+                lock (_gate) st.Error = "internet disabled";
+                return;
+            }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            var r = await FeedHttp.GetAsync(Client, src.Url, st.ETag, st.LastModified, timeout.Token);
+            var r = await FeedHttp.GetAsync(Client, src.Url, st.ETag, st.LastModified, timeout.Token, allowInternet);
             if (r.NotModified) { lock (_gate) st.Error = null; return; }
             var items = FeedParser.Parse(r.Body!, r.FinalUri!, src.Url, MaxPerFeed);
             lock (_gate) { st.Items = items; st.Error = null; st.ETag = r.ETag; st.LastModified = r.LastModified; }
@@ -165,7 +172,7 @@ public sealed class FeedMonitor(ConfigStore config, ILogger<FeedMonitor> log) : 
     internal static void OpenInBrowser(Uri uri)
     {
         var psi = BrowserStart(uri, OperatingSystem.IsWindows(), OperatingSystem.IsMacOS());
-        var p = Process.Start(psi) ?? throw new InvalidOperationException("the browser launcher did not start");
+        var p = UserCommandGate.Current.ExecuteApproved("feed-monitor", uri.AbsoluteUri, psi) ?? throw new InvalidOperationException("the browser launcher did not start");
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) { p.Dispose(); return; }
         _ = Task.Run(async () =>
         {
@@ -183,8 +190,8 @@ public sealed class FeedMonitor(ConfigStore config, ILogger<FeedMonitor> log) : 
     {
         // explorer.exe opens File Explorer instead of the browser for some addresses (#386, #411); url.dll hands the address
         // to the http(s) handler and rundll32 exits, like explorer did
-        var psi = new ProcessStartInfo(windows ? Path.Combine(Environment.SystemDirectory, "rundll32.exe") : mac ? "/usr/bin/open" : "xdg-open")
-            { UseShellExecute = false, CreateNoWindow = true };
+        var psi = UserCommandGate.Current.CreateStartInfo(windows ? Path.Combine(Environment.SystemDirectory, "rundll32.exe") : mac ? "/usr/bin/open" : "xdg-open",
+            useShellExecute: false, createNoWindow: true);
         if (windows) psi.ArgumentList.Add("url.dll,FileProtocolHandler");
         psi.ArgumentList.Add(windows ? FeedParser.LaunchAddress(uri) : uri.AbsoluteUri);
         return psi;
@@ -213,51 +220,52 @@ internal static class FeedHttp
     internal sealed record Response(byte[]? Body, Uri? FinalUri, bool NotModified, string? ETag, string? LastModified);
 
     /// <summary>A handler whose connections only go to allowed addresses; <paramref name="allowPrivate"/> is fixed per handler, so per pool.</summary>
-    internal static SocketsHttpHandler CreateHandler(bool allowPrivate) => new()
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseProxy = false,
-        AutomaticDecompression = DecompressionMethods.All,
-        ConnectTimeout = TimeSpan.FromSeconds(10),
-        ConnectCallback = async (ctx, token) =>
-        {
-            var addresses = IPAddress.TryParse(ctx.DnsEndPoint.Host, out var literal)
-                ? [literal]
-                : await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, token);
-            var ip = addresses.FirstOrDefault(a => Allowed(a, allowPrivate))
-                ?? throw new HttpRequestException(allowPrivate
-                    ? "refused: the address is this computer or not routable"
-                    : $"refused: {ctx.DnsEndPoint.Host} is not a public address (for a feed on your network, use its IP address or local name)");
-            var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
+    internal static SocketsHttpHandler CreateHandler(bool allowPrivate, Func<bool>? allowInternet = null) =>
+        NetworkGuard.CreateCustomSocketsHttpHandler(
+            connectCallback: async (ctx, token) =>
             {
-                await socket.ConnectAsync(new IPEndPoint(ip, ctx.DnsEndPoint.Port), token);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch
-            {
-                socket.Dispose();
-                throw;
-            }
-        },
-    };
+                var internet = allowInternet?.Invoke() ?? true;
+                if (!internet && !allowPrivate)
+                    throw new HttpRequestException("internet disabled");
+                var addresses = NetworkGuard.TryParseCanonicalIp(ctx.DnsEndPoint.Host, out var literal, out var isAmbiguous) && !isAmbiguous
+                    ? [literal!]
+                    : isAmbiguous ? [] : (!internet && !NetworkGuard.IsLanCandidateHostname(ctx.DnsEndPoint.Host) ? [] : await NetworkGuard.CurrentResolver(ctx.DnsEndPoint.Host, token));
+                if (addresses.Length == 0 || !addresses.All(a => Allowed(a, allowPrivate, internet)))
+                    throw new HttpRequestException(allowPrivate
+                        ? "refused: the address is this computer or not routable"
+                        : $"refused: {ctx.DnsEndPoint.Host} is not a public address (for a feed on your network, use its IP address or local name)");
+                var ip = addresses[0];
+                var ep = new IPEndPoint(ip, ctx.DnsEndPoint.Port);
+                var socket = NetworkGuard.CreateRawSocket(ip.AddressFamily);
+                try
+                {
+                    NetworkGuard.RecordSocketConnect(ep);
+                    await socket.ConnectAsync(ep, token);
+                    return NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            },
+            connectTimeout: TimeSpan.FromSeconds(10));
 
-    /// <summary>Public addresses always; private, CGNAT/Tailscale and unique-local ones only when <paramref name="allowPrivate"/>.</summary>
-    internal static bool Allowed(IPAddress ip, bool allowPrivate)
+    /// <summary>Public addresses when internet is enabled; private addresses only when <paramref name="allowPrivate"/>.</summary>
+    internal static bool Allowed(IPAddress ip, bool allowPrivate, bool allowInternet = true)
     {
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
-        if (WidgetFeedProxy.IsPublicAddress(ip)) return true;
-        return allowPrivate && IsPrivate(ip);
+        if (allowInternet && WidgetFeedProxy.IsPublicAddress(ip)) return true;
+        return allowPrivate && IsPrivate(ip, allowInternet);
     }
 
-    /// <summary>An address of the local network: 10/8, 172.16/12, 192.168/16, the CGNAT range and the IPv6 ULA.</summary>
-    internal static bool IsPrivate(IPAddress ip)
+    /// <summary>An address of the local network: 10/8, 172.16/12, 192.168/16, the IPv6 ULA (and CGNAT only when internet is enabled).</summary>
+    internal static bool IsPrivate(IPAddress ip, bool allowCgnat = true)
     {
         var b = ip.GetAddressBytes();
         if (ip.AddressFamily == AddressFamily.InterNetwork)
             return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168)
-                || (b[0] == 100 && (b[1] & 0xC0) == 64);
+                || (allowCgnat && b[0] == 100 && (b[1] & 0xC0) == 64);
         return ip.AddressFamily == AddressFamily.InterNetworkV6 && (b[0] & 0xFE) == 0xFC;
     }
 
@@ -283,15 +291,23 @@ internal static class FeedHttp
     }
 
     /// <param name="client">The client for a hop: <c>client(true)</c> may reach private addresses, <c>client(false)</c> only public ones.</param>
-    internal static async Task<Response> GetAsync(Func<bool, HttpClient> client, string configured, string? etag, string? lastModified, CancellationToken ct)
+    internal static async Task<Response> GetAsync(Func<bool, HttpClient> client, string configured, string? etag, string? lastModified, CancellationToken ct, bool allowInternet = true)
     {
         var first = ParseTarget(configured) ?? throw new HttpRequestException("the address must start with http:// or https://");
         var uri = first;
         for (var hop = 0; ; hop++)
         {
             var allowPrivate = string.Equals(uri.Host, first.Host, StringComparison.OrdinalIgnoreCase) && IsLocalName(first.Host);
+            if (!allowInternet)
+            {
+                if (!allowPrivate)
+                    throw new HttpRequestException("refused: optional internet features are disabled for non-local feed hosts");
+                var resolved = await NetworkGuard.ResolveAddressesAsync(uri.OriginalString, allowInternet: false, ct: ct);
+                if (resolved.Length == 0 || !resolved.All(a => Allowed(a, allowPrivate: true, allowInternet: false)))
+                    throw new HttpRequestException("refused: feed host resolved to a non-LAN address");
+            }
             // a literal address that is not allowed can be refused before any connection
-            if (IPAddress.TryParse(uri.Host, out var lit) && !Allowed(lit, allowPrivate))
+            if (IPAddress.TryParse(uri.Host, out var lit) && !Allowed(lit, allowPrivate, allowInternet))
                 throw new HttpRequestException($"refused: {uri.Host} is not a public address");
             using var req = new HttpRequestMessage(HttpMethod.Get, uri);
             req.Headers.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version}");

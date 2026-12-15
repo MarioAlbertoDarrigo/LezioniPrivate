@@ -49,16 +49,21 @@ public sealed partial class GitHubStars : BackgroundService
     private Dictionary<string, SortedDictionary<DateOnly, int>>? _history;
     private DateTimeOffset _blockedUntil = DateTimeOffset.MinValue;
 
+    private readonly bool _requireOptionalInternetSwitch = true;
+
     public GitHubStars(ConfigStore config, ILogger<GitHubStars> log)
-        : this(config, log, new HttpClientHandler(), UpdateService.GhTokenAsync, () => DateTimeOffset.Now,
-            Path.Combine(config.DataDir, "github-stars.json")) { }
+        : this(config, log, NetworkGuard.CreateHttpHandler(() => NetworkGuard.IsInternetAllowed(config.Get())), UpdateService.GhTokenAsync, () => DateTimeOffset.Now,
+            Path.Combine(config.DataDir, "github-stars.json"))
+    {
+        _requireOptionalInternetSwitch = true;
+    }
 
     internal GitHubStars(ConfigStore config, ILogger log, HttpMessageHandler handler, Func<CancellationToken, Task<string?>> token,
         Func<DateTimeOffset> now, string historyPath)
     {
         _config = config;
         _log = log;
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+        _http = NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(15));
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version); // GitHub refuses requests without one
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         _token = token;
@@ -134,7 +139,9 @@ public sealed partial class GitHubStars : BackgroundService
     /// <summary>One round: forget repositories no widget lists, then read each one that is due, unless GitHub's limit holds.</summary>
     internal async Task PollAsync(CancellationToken ct)
     {
-        var (wanted, _) = Wanted(_config.Get());
+        var current = _config.Get();
+        if (_requireOptionalInternetSwitch && !current.EnableOptionalInternetFeatures) return;
+        var (wanted, _) = Wanted(current);
         foreach (var key in _repos.Keys)
             if (!wanted.Contains(key, StringComparer.OrdinalIgnoreCase)) _repos.TryRemove(key, out _);
         PruneHistory(DateOnly.FromDateTime(_now().DateTime));

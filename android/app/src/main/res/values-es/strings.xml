@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">La última notificación no llegó al Mac; se conserva dos minutos</string>
     <string name="bridge_access_idle">Se permite el acceso a las notificaciones, pero Android aún no ha iniciado el receptor. Abre esta pantalla de nuevo o revisa el ajuste de batería de PhoneBox.</string>
     <string name="no_clock_app">No se encontró ninguna app de reloj</string>
+    <string name="licenses_short">Licencias</string>
+    <string name="licenses_button">Licencias de código abierto</string>
+    <string name="pair_manual_button">Código manual (IP:puerto + 8 caracteres)</string>
+    <string name="pair_manual_short">Código manual</string>
+    <string name="pair_manual_host_label">Host / IP y puerto:</string>
+    <string name="pair_manual_code_label">Código manual de un solo uso (8 caracteres, 5 min, máx. 5 intentos):</string>
+    <string name="pair_apk_ci_note">Nota: aún no hay versiones públicas; descarga el APK de prueba desde los artefactos CI de GitHub Actions.</string>
+    <string name="pair_sas_message">Comprueba que el ordenador muestre el código de confirmación de 6 dígitos %1$s para %2$s (%3$s) antes de confirmar.</string>
 </resources>

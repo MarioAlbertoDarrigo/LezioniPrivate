@@ -19,6 +19,7 @@ public sealed class DiscordShareTests : IDisposable
     {
         File.WriteAllText(ConfigPath, JsonSerializer.Serialize(new
         {
+            enableOptionalInternetFeatures = true,
             discord = new { enabled = true, clientId = "1", clientSecret = secret, screenShare = share, allowControl },
             // at least one page must stay enabled, so a second page holds no widgets
             pages = new[] { new { id = "p", title = "P", enabled = pageEnabled, widgets = new object[] { new { id = "d", type, x = 0, y = 0, w = 4, h = 5, options = new { control } } } }, new { id = "q", title = "Q", enabled = true, widgets = Array.Empty<object>() } },

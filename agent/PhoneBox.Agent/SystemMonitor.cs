@@ -33,7 +33,7 @@ public sealed record PcSnapshot(double? Cpu, double? CpuTemp, string CpuName, do
 public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStore? config = null) : BackgroundService
 {
     // LibreHardwareMonitor's web server often takes 600 ms or more to answer on a busy machine (#442)
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly HttpClient _http = NetworkGuard.CreateHttpClient(() => false, timeout: TimeSpan.FromSeconds(2));
     private readonly string _cpuName = ReadCpuName();
 
     private volatile PcSnapshot? _snap;
@@ -192,11 +192,11 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
             {
                 var names = Gpus.ParseNvidiaNames(await RunAsync("nvidia-smi", "--query-gpu=index,name,driver_version --format=csv,noheader", ct));
                 if (!Wanted()) continue; // turned off, or nothing reads the GPU any more: the stream is not started
-                var psi = new ProcessStartInfo("nvidia-smi",
+                var psi = ToolProcess.CreateLocalStartInfo("nvidia-smi",
                     "--query-gpu=index,utilization.gpu,temperature.gpu,power.draw,power.limit,memory.used,memory.total,fan.speed,clocks.gr,clocks.mem " +
-                    "--format=csv,noheader,nounits -lms 1000")
-                { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppPaths.NeutralCwd };
-                using var p = Process.Start(psi)!;
+                    "--format=csv,noheader,nounits -lms 1000",
+                    useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, workingDirectory: AppPaths.NeutralCwd);
+                using var p = ToolProcess.StartLocalProcess(psi)!;
                 JobObject.Track(p);
                 using var reg = ct.Register(() => { try { p.Kill(); } catch { } });
                 // turned off in Settings or no longer read: stopped within a second even if nvidia-smi has gone quiet
@@ -386,15 +386,10 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
     /// </summary>
     private static async Task<string> RunIoreg(CancellationToken ct, params string[] args)
     {
-        var psi = new ProcessStartInfo("ioreg")
-        {
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = AppPaths.NeutralCwd,
-        };
+        var psi = ToolProcess.CreateLocalStartInfo("ioreg",
+            useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, workingDirectory: AppPaths.NeutralCwd);
         foreach (var arg in args) psi.ArgumentList.Add(arg);
-        using var p = Process.Start(psi)!;
+        using var p = ToolProcess.StartLocalProcess(psi)!;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(5));
         try
@@ -972,8 +967,8 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
 
     private static async Task<string> RunAsync(string file, string args, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(file, args) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppPaths.NeutralCwd };
-        using var p = Process.Start(psi)!;
+        var psi = ToolProcess.CreateLocalStartInfo(file, args, useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, workingDirectory: AppPaths.NeutralCwd);
+        using var p = ToolProcess.StartLocalProcess(psi)!;
         var output = await p.StandardOutput.ReadToEndAsync(ct);
         await p.WaitForExitAsync(ct);
         return output;

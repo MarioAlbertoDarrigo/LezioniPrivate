@@ -38,7 +38,7 @@ public sealed partial class SpotifyControl : IDisposable
     public string RedirectUri => $"http://127.0.0.1:{_endpoint.Port}/api/controls/spotify/callback";
 
     public SpotifyControl(ConfigStore config, AgentEndpoint endpoint) : this(config, endpoint,
-        new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(8) }) { }
+        NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(config.Get()), timeout: TimeSpan.FromSeconds(8))) { }
     internal SpotifyControl(ConfigStore config, AgentEndpoint endpoint, HttpClient http)
     {
         _config = config; _endpoint = endpoint; _http = http;
@@ -93,6 +93,7 @@ public sealed partial class SpotifyControl : IDisposable
     }
     private async Task<Token> TokenRequest(Dictionary<string, string> fields, string client, string oldRefresh, CancellationToken ct, string? oldScope = null)
     {
+        if (!NetworkGuard.IsInternetAllowed(_config.Get())) throw new IOException("Optional internet features are disabled in desktop settings");
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://accounts.spotify.com/api/token") { Content = new FormUrlEncodedContent(fields) };
         using var response = await _http.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode) throw new IOException("Spotify authorization failed; reconnect from desktop settings");
@@ -162,6 +163,7 @@ public sealed partial class SpotifyControl : IDisposable
     private async Task<JsonNode?> Request(HttpMethod method, string path, JsonNode? body, CancellationToken ct,
         (long Generation, (string, string) Auth)? account = null, bool answer = true)
     {
+        if (!NetworkGuard.IsInternetAllowed(_config.Get())) throw new IOException("Optional internet features are disabled in desktop settings");
         if (Interlocked.Read(ref _retryAt) > Now) throw new IOException("Spotify is rate limited; try again later");
         for (var attempt = 0; attempt < 2; attempt++)
         {

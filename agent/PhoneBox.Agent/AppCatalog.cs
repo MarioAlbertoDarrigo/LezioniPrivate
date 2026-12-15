@@ -255,14 +255,12 @@ public sealed partial class AppCatalog(ConfigStore config, ILogger<AppCatalog> l
         Process? p = null;
         try
         {
-            var psi = new ProcessStartInfo(command[0])
-            {
-                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = AppPaths.NeutralCwd,
-            };
+            var psi = UserCommandGate.Current.CreateStartInfo(command[0],
+                useShellExecute: false, redirectStandardOutput: true, redirectStandardError: true, workingDirectory: AppPaths.NeutralCwd);
             foreach (var a in command[1..]) psi.ArgumentList.Add(a);
             // a request that went away while the launchers were looked up starts nothing
             if (ct.IsCancellationRequested) return false;
-            p = Process.Start(psi);
+            p = UserCommandGate.Current.ExecuteApproved("app-catalog", command[0], psi);
             if (p is null) return false;
             var started = p;
             p = null; // released below, once both the pipes and this method are done with it
@@ -293,9 +291,9 @@ public sealed partial class AppCatalog(ConfigStore config, ILogger<AppCatalog> l
     {
         try
         {
-            var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            var psi = ToolProcess.CreateLocalStartInfo(exe, useShellExecute: false, redirectStandardOutput: true, redirectStandardError: true);
             foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi)!;
+            using var p = ToolProcess.StartLocalProcess(psi)!;
             var output = p.StandardOutput.ReadToEndAsync();
             _ = p.StandardError.ReadToEndAsync();
             if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } return null; }

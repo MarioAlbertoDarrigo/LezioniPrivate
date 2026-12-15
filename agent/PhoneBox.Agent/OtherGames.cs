@@ -67,7 +67,7 @@ public sealed partial class OtherGames(ConfigStore config, ILogger<OtherGames> l
     /// <summary>Overridable for tests: the launchers' games (Windows registry and Epic manifests).</summary>
     internal Func<IEnumerable<Found>> Launchers { get; init; } = DefaultLaunchers;
     /// <summary>Overridable for tests: hands the program or address to the system.</summary>
-    internal Action<ProcessStartInfo> StartProcess { get; init; } = psi => { using var p = Process.Start(psi); };
+    internal Action<ProcessStartInfo> StartProcess { get; init; } = psi => { using var p = UserCommandGate.Current.ExecuteApproved("other-games", psi.FileName, psi); };
 
     /// <summary>A game library widget is on an enabled page.</summary>
     private bool Wanted() => config.Get().Widgets(enabledPagesOnly: true).Any(w => w.Type == "steam-library");
@@ -808,7 +808,7 @@ public sealed partial class OtherGames(ConfigStore config, ILogger<OtherGames> l
         try
         {
             StartProcess(g.Url is not null ? UrlStart(g.Url, g.Source)
-                : new ProcessStartInfo { FileName = exe!, WorkingDirectory = Path.GetDirectoryName(exe!)!, UseShellExecute = true });
+                : UserCommandGate.Current.CreateStartInfo(exe!, useShellExecute: true, workingDirectory: Path.GetDirectoryName(exe!)!));
             log.LogInformation("game started from the phone: {Name} ({Source})", g.Name, g.Source);
             return null;
         }

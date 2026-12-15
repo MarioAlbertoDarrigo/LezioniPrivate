@@ -23,7 +23,7 @@ public sealed record KillResult(int Killed, int Failed, string? Error);
 /// Groups processes by name and measures their CPU (%) and memory use. Sampling only runs
 /// while the phone is actually asking for the list, to avoid needless load.
 /// </summary>
-public sealed class ProcessMonitor(ILogger<ProcessMonitor> log, SessionMonitor sessions) : BackgroundService
+public sealed class ProcessMonitor(ILogger<ProcessMonitor> log) : BackgroundService
 {
     // Processes Windows needs, or whose termination would break the user session.
 #if !WINDOWS
@@ -222,9 +222,6 @@ public sealed class ProcessMonitor(ILogger<ProcessMonitor> log, SessionMonitor s
     public ProcDetail Detail(string name)
     {
         Touch();
-        var claudeByPid = sessions.Snapshot().Where(s => s.Pid is not null)
-            .GroupBy(s => s.Pid!.Value)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.Since).First().Name);
         var cpu = _pidCpu;
         var list = new List<ProcInstance>();
         foreach (var p in ProcessesNamed(name))
@@ -245,7 +242,7 @@ public sealed class ProcessMonitor(ILogger<ProcessMonitor> log, SessionMonitor s
                     try { window = string.IsNullOrWhiteSpace(p.MainWindowTitle) ? null : p.MainWindowTitle; } catch { }
                     var locked = p.Id == 0 || p.Id == _selfPid || Protected.Contains(name) || !Mine(p);
                     list.Add(new ProcInstance(p.Id, Math.Round(cpu.GetValueOrDefault(p.Id), 1), Math.Round(mem / 1048576.0),
-                        started, claudeByPid.GetValueOrDefault(p.Id), window, _args.GetOrAdd(p.Id, ReadArgs), locked));
+                        started, null, window, _args.GetOrAdd(p.Id, ReadArgs), locked));
                 }
                 catch { }
             }

@@ -31,7 +31,6 @@ import './widgets/gitea.js';
 import './widgets/mail.js';
 import './widgets/klipper.js';
 import './widgets/github-stars.js';
-import './widgets/hermes.js';
 import './widgets/bambu.js';
 import './widgets/octoprint.js';
 import './widgets/websites.js';
@@ -87,7 +86,7 @@ export const ROWS = 6;
 export const $ = (id) => document.getElementById(id);
 // The native bridge (window.Android) is in every frame, sandboxed widgets included, so each call carries a key that only
 // the panel's own frames receive (MainActivity.bridgeKey). This wrapper adds it.
-const BRIDGE = ['battery', 'buzz', 'buzzAtStrength', 'haptic', 'is24Hour', 'pcs', 'connectionSettings', 'selectPc', 'forgetPc', 'setPcLook', 'setBrightness', 'setHomeScreen', 'setOrientation',
+const BRIDGE = ['battery', 'buzz', 'buzzAtStrength', 'haptic', 'is24Hour', 'pcs', 'connectionSettings', 'openManualPairing', 'pairManual', 'openLicenses', 'licenses', 'selectPc', 'forgetPc', 'setPcLook', 'setBrightness', 'setHomeScreen', 'setOrientation',
   'setPinned', 'setVolumeKeys', 'setStandby', 'setHostLocked', 'setLanguage', 'transport', 'sensors', 'version', 'canListen', 'listen', 'stopListening', 'cancelListening', 'trackpad', 'canWake', 'wakePc', 'openBridge', 'openPhoneMedia', 'phoneMedia', 'phoneMediaArt', 'phoneMediaControl', 'phoneQueue', 'phoneQueuePlay', 'phoneAudio', 'phoneVolume', 'phoneMute', 'openGitHubPullRequest', 'nextAlarm', 'openAlarms', 'setTorch',
   'phoneApps', 'launchApp', 'updateApp', 'postHaVoice', 'cancelHaVoice', 'speakHaVoice', 'stopHaVoice', 'systemTheme'];
 export const bridge = typeof Android === 'undefined' ? null : Object.fromEntries(BRIDGE.filter((m) => typeof Android[m] === 'function')
@@ -115,8 +114,6 @@ export const DEFAULT_CFG = {
   weather: { city: 'Tallinn', lat: 59.437, lon: 24.745, unit: 'celsius', model: '' },
   night: { enabled: true, start: '00:30', end: '07:30', brightness: 0.02 },
   display: { showSeconds: true, idleReturnSec: 90, vibrate: true, confirmHighRiskSecondTap: true, finishToast: true, finishToastSec: 3, finishSound: false, approvalSound: false, notifySound: false, finishTone: 'rising', approvalTone: 'beeps', notifyTone: 'beeps', finishSoundVolume: 70, volumeKeys: true, nightWhenUnreachable: false, unreachableNightDelayMin: 5, controlsSide: 'none', pageBar: 'dots', pageBarSide: 'bottom' },
-  opencode: { alwaysCountdownSec: 10 },
-  workBuddy: { alwaysCountdownSec: 10 },
   pages: FALLBACK_PAGES,
   shortcuts: [],
 };
@@ -185,8 +182,30 @@ let histSeq = null;
 let histRunId = null;
 
 // ---------------------------------------------------------------- helpers
+/** True when the optional internet feature for `url` is enabled (weather vs other feeds). */
+export function isOptionalInternetAllowed(url = '') {
+  const isWx = /open-meteo\.com/i.test(String(url));
+  if (isWx) {
+    if (cfg.weather?.enabled === false) return false;
+    return !!(window.PhoneBoxDemo || cfg.weather?.enabled === true);
+  }
+  if (cfg.enableOptionalInternetFeatures === false) return false;
+  return !!(window.PhoneBoxDemo || cfg.enableOptionalInternetFeatures === true);
+}
+
 /** fetch() to the panel's local/USB feed proxy when the phone cannot reach an allowed public HTTPS feed directly. */
 export async function safeFetch(url, opts = {}) {
+  if (!isOptionalInternetAllowed(url)) throw new Error('Optional internet features are disabled');
+  if (!window.PhoneBoxDemo && typeof url === 'string' && url.startsWith('https://')) {
+    return await fetch(`${API}/proxy?url=${encodeURIComponent(url)}`, {
+      ...opts,
+      headers: {
+        ...(opts.headers || {}), ...PANEL_HEADERS,
+        ...(/^https:\/\/(?:www\.cbr\.ru|api\.bcra\.gob\.ar|totoro\.banrep\.gov\.co)\//i.test(url)
+          ? { 'X-PhoneBox-Timeout': '20000' } : {}),
+      },
+    });
+  }
   try {
     return await fetch(url, opts);
   } catch (e) {
@@ -704,52 +723,6 @@ function finishToastSeconds() {
   return Number.isFinite(s) ? Math.min(30, Math.max(3, s)) : 3;
 }
 
-/**
- * Opens a finish toast into the files its turn changed. The line the toast already showed becomes the list's header, so
- * a tap adds detail rather than replacing the summary the user just read (#852).
- * `total` is the turn's own file count, which can be larger than the names that came with it: a long turn records more
- * files than the agent keeps names for, and the list has to say so rather than quietly showing a short list as if it
- * were everything.
- */
-function toastChanges(line, files, total) {
-  const t = $('toast');
-  if (!t || !files?.length) return;
-  if (foldSummary) foldSummary();
-  clearTimeout(toastTimer);
-  const away = (ev) => { if (!t.contains(ev.target)) fold(); };
-  // hoisted so the listeners below can name it before this line runs. Folding dismisses the toast outright rather than
-  // collapsing it back to one line: the summary has already been read (it is what the tap was on), the plain toast
-  // would clear itself within seconds anyway, and leaving the rows in the element would let a later reader of #toast
-  // find a list nobody has open.
-  function fold() {
-    foldSummary = null;
-    clearTimeout(toastTimer);
-    toastInert(t);
-    document.removeEventListener('pointerdown', away, true);
-    t.replaceChildren();
-    t.className = 'toast ok';
-  }
-  // the marker is a glyph, not a word: it says what happened to the file without carrying a translation of its own
-  // the name is cut back to its last segment here as well, because a folder would name this computer's user and the
-  // record comes from another program: the agent already cuts it, and a row must not depend on that alone
-  const row = (f) => h('div', 'tchg-row',
-    h('i', 'tchg-a ' + (f.action || 'modify'), f.action === 'create' ? '+' : f.action === 'delete' ? '×' : '●'),
-    h('span', 'tchg-n', String(f.name).split(/[\\/]/).pop() || String(f.name)),
-    h('span', 'tchg-c', h('b', 'add', '+' + f.additions), h('b', 'del', '−' + f.deletions)));
-  const shown = files.slice(0, CHANGE_LIST_MAX);
-  const rest = Math.max(files.length, Number(total) || 0) - shown.length;
-  t.replaceChildren(
-    h('span', 'tmsg-row', icon('check', 'm'), h('span', 'tmsg', line), icon('chevron-down', 'tchev')),
-    h('div', 'tchg', shown.map(row),
-      rest > 0 ? h('div', 'tchg-row more', tpv('{n} more files', { n: rest })) : null));
-  t.className = 'toast on ok open tap';
-  foldSummary = fold;
-  t.onclick = () => { haptic(); fold(); };
-  // capture, because the panel's own widgets stop their taps from reaching anything else
-  document.addEventListener('pointerdown', away, true);
-  toastTimer = setTimeout(fold, CHANGE_LIST_SECONDS * 1000);
-}
-
 // ---------------------------------------------------------------- charts
 export function sizeCanvas(c) {
   const dpr = window.devicePixelRatio || 1;
@@ -942,6 +915,10 @@ const weatherKey = () => { const { lat, lon } = cfg.weather || DEFAULT_CFG.weath
 // the agent passes only known model names; this guard keeps a hand-edited cached config out of the URL as well
 const wxModel = () => (/^[a-z0-9_]{1,40}$/.test(cfg.weather?.model || '') ? cfg.weather.model : '');
 export async function loadWeather(force = false) {
+  if (!isOptionalInternetAllowed('https://api.open-meteo.com/v1/forecast')) {
+    if (D.weather !== false) { D.weather = false; emit('weather'); }
+    return;
+  }
   const { lat, lon, unit } = cfg.weather || DEFAULT_CFG.weather;
   const key = weatherKey();
   const cached = store.get('wx', null);
@@ -1032,18 +1009,11 @@ export function phoneBattery() {
   try { const b = JSON.parse(bridge.battery()); return rich(`📱 ${b.level}%${b.plugged ? ' ⚡' : ''}`); } catch (_) { return ''; }
 }
 
-export function quotaProviders() { return D.quotas?.providers || []; }
-// An extra account's card is `claude@<label>`: a widget set to `claude` shows every Claude account, or it names one.
+export function quotaProviders() { return []; }
 export const quotaWanted = (want, id) => want.includes(id) || want.includes(String(id).split('@')[0]);
-// The default shared list. Ollama stays out of it: it is off until ticked (the agent's default list leaves it out too).
-export const ALL_PROVIDERS = ['claude', 'codex', 'antigravity', 'grok', 'vibe'];
-/**
- * The providers a widget shows (#351): its own Providers list, or else the shared one in Settings › AI quotas ("Tracked
- * AI services"), which is all five by default. A widget without a list (new ones, and templates) follows the shared one.
- */
+export const ALL_PROVIDERS = [];
 export function providersFor(o = {}) {
-  if (Array.isArray(o.providers)) return o.providers;
-  return Array.isArray(cfg.codexBar?.providers) ? cfg.codexBar.providers : ALL_PROVIDERS;
+  return Array.isArray(o.providers) ? o.providers : ALL_PROVIDERS;
 }
 
 // The app's own update over the paired link (#1274): what the phone is doing, shown in place of the notice while it lasts.
@@ -1079,15 +1049,6 @@ export function renderStatus(el, o = {}) {
   const kids = [h('span', 'dot ' + (online ? 'on' : online === false ? 'off' : '')), h('span', null, name)];
   const bat = phoneBattery();
   if (bat) kids.push(h('span', 'sep', '·'), h('span', null, bat));
-  for (const p of quotaProviders()) {
-    const l = p.limits?.[0];
-    if (!l || !quotaWanted(providersFor(o), p.id)) continue;
-    const s = h('span', 'qm', h('span', 'sep', '·'), p.name + ' ', h('b', null, Math.round(l.percent) + '%'));
-    if (l.percent >= 95) s.style.color = '#f87171'; else if (l.percent >= 80) s.style.color = '#fbbf24';
-    kids.push(s);
-  }
-  const waiting = (D.work?.sessions || []).filter((s) => s.status === 'waiting').length;
-  if (waiting) kids.push(h('span', 'sep', '·'), h('span', 'smini', t('status.waitingCount', { n: waiting })));
   const u = D.state?.update;
   // u.app follows whichever phone spoke to the agent last: this phone decides by its own version where it can tell
   let mine = '';
@@ -1121,6 +1082,9 @@ export function renderStatus(el, o = {}) {
     }
   }
   // the rebuild replaces the update notice: a keyboard that was on it stays on it
+  const sig = kids.map((k) => k.outerHTML || k.textContent).join('');
+  if (el._pbStatusSig === sig) return;
+  el._pbStatusSig = sig;
   const hadFocus = el.contains(document.activeElement) && document.activeElement.matches('[data-app-update]');
   el.replaceChildren(...kids);
   if (hadFocus) el.querySelector('[data-app-update]')?.focus();
@@ -1680,17 +1644,7 @@ export const mediaHtml = () => `
 
 // ---------------------------------------------------------------- quotas
 export const Q_STYLE = {
-  antigravity: { color: '#38bdf8', light: '#245c98', logo: '✦' },
-  claude: { color: '#d97757', light: '#8f432d', logo: '✳' },
-  codex: { color: '#e5e7eb', light: '#161616', logo: '◎' },
-  commandcode: { color: '#fbbf24', light: '#92400e', logo: '⌘' },
   cursor: { color: '#67e8f9', light: '#176473', logo: '◆' },
-  grok: { color: '#f8fafc', light: '#333333', logo: '✶' },
-  ollama: { color: '#a5b4fc', light: '#4338ca', logo: '◉' },
-  zai: { color: '#4ade80', light: '#166534', logo: '◇' },
-  minimax: { color: '#f472b6', light: '#831843', logo: '◆' },
-  cline: { color: '#7dd3fc', light: '#075985', logo: '⬡' },
-  vibe: { color: '#9b59b6', light: '#6c3483', logo: '◇' },
 };
 
 export function fmtReset(ts) {
@@ -1718,86 +1672,27 @@ export function paceInfo(l) {
   return { elapsed, cls: '', text: t('pace.onPace') };
 }
 
-// ---------------------------------------------------------------- sessions & GitHub
+// ---------------------------------------------------------------- GitHub & activity
 export const S_ORDER = { waiting: 0, failed: 1, busy: 2, shell: 3, completed: 4, stopped: 4, idle: 5, unknown: 6 };
 export const prevStatus = new Map();
 export let workLoaded = false;
-let workBuddyBusyAt = new Map();
-const codexCompletedAt = new Map();
-let workStartedAt = 0;
-const validAgentTime = (ms) => Number.isFinite(ms) && ms > 0;
 
 /** Vibrates and shows a toast when a session finishes or starts waiting for input; the finish toast can be turned off. */
-export function notifyTransitions(sessions, changes = null) {
-  if (!workLoaded) workStartedAt = agentClock();
+export function notifyTransitions(sessions) {
   let finished = 0;
-  const nextBusyAt = new Map();
   for (const s of sessions) {
     const before = prevStatus.get(s.id);
-    let codexFinished = false;
     const becameIdle = (before === 'busy' || before === 'shell') && s.status === 'idle';
-    if (s.tool === 'codex') {
-      // Older agents report the latest outcome and activity time only. Remember an
-      // announced completion so an agent update cannot announce it again.
-      const legacyFinish = s.codexCompletedAt == null && becameIdle && s.outcome === 'completed';
-      const at = s.codexCompletedAt ?? (legacyFinish ? s.since : null);
-      if (validAgentTime(at)) {
-        // A session can first appear after a short turn is already over.
-        const last = codexCompletedAt.get(s.id) ?? workStartedAt;
-        codexFinished = workLoaded && at > last;
-        if (!workLoaded || at > last) codexCompletedAt.set(s.id, at);
-      } else if (at === 0 && !codexCompletedAt.has(s.id)) {
-        codexCompletedAt.set(s.id, 0);
-      } else {
-        codexFinished = legacyFinish;
-      }
-    }
-    if (s.tool === 'workbuddy' && s.id && s.status === 'busy') {
-      // Keep the first busy frame's agent time, even if it is missing: later heartbeats can advance `since`.
-      const at = workBuddyBusyAt.has(s.id) ? workBuddyBusyAt.get(s.id)
-        : validAgentTime(s.turnStartedAt) ? s.turnStartedAt : s.since;
-      nextBusyAt.set(s.id, at);
-    }
-    if (workLoaded && (codexFinished || (s.tool !== 'codex' && becameIdle))) {
+    if (workLoaded && becameIdle) {
       buzzCompletion();
       if (cfg.display?.finishToast !== false) toast(t('panel.sessionFinished', { name: s.name }), 'ok', '', finishToastSeconds());
       finished++;
-    } else if (workLoaded && before && before !== s.status) {
-      if (s.status === 'waiting') {
-        buzz('0,90,90,90,90,160');
-        toast(s.waitingFor || t('panel.needsInput'), 'err', s.name);
-      }
-      // WorkBuddy has no idle: its busy turn ends as completed, stopped or failed. A failed turn
-      // reads as a failure (the error buzz and toast, shown like a waiting prompt even with the
-      // finish toast off), and a feed that went quiet (unknown) says nothing: the row's STALE badge
-      // shows it, and a lost feed is not a finished turn.
-      else if (s.tool === 'workbuddy' && before === 'busy' && s.status === 'failed') {
-        buzz('0,90,90,90,90,160');
-        toast(t('sess.failed'), 'err', s.name);
-      } else if (s.tool === 'workbuddy' && before === 'busy' && (s.status === 'completed' || s.status === 'stopped')) {
-        buzzCompletion();
-        // the turn's own record of what it touched: "changed 3 files · +127 −40" says whether it is worth a look,
-        // which "finished" alone cannot. The agent sends it only while that chat's steps are shared. Both facts go
-        // into one toast: toast() draws into a single element, so a second call would replace the first outright and
-        // the session's name would never be seen — and the summary would show even with the finish toast turned off.
-        if (cfg.display?.finishToast !== false) {
-          const busyAt = workBuddyBusyAt.get(s.id);
-          const change = s.id ? changes?.[s.id] : null;
-          const c = validAgentTime(busyAt) && validAgentTime(change?.at) && change.at >= busyAt ? change : null;
-          const detail = c ? tpv('changed {n} files · +{add} −{del}', { n: c.files, add: c.additions, del: c.deletions }) : '';
-          const done = t('panel.sessionFinished', { name: s.name });
-          const line = detail ? done + ' · ' + detail : done;
-          // the names the agent sent ride along unwrapped in the greeting: the tap is offered only when there is
-          // something to open, and the file list is a second reading of the same record, not a second toast
-          const files = (c?.names || []).filter((f) => f && f.name);
-          toast(line, 'ok', '', finishToastSeconds(), files.length ? () => toastChanges(line, files, c.files) : null);
-        }
-        finished++;
-      }
+    } else if (workLoaded && before && before !== s.status && s.status === 'waiting') {
+      buzz('0,90,90,90,90,160');
+      toast(s.waitingFor || t('panel.needsInput'), 'err', s.name);
     }
     prevStatus.set(s.id, s.status);
   }
-  workBuddyBusyAt = nextBusyAt;
   if (finished > 0 && cfg.display?.finishSound) playConfiguredSound('finish', cfg.display.finishSoundVolume ?? 70);
   workLoaded = true;
 }
@@ -2176,32 +2071,18 @@ export function renderApproval() {
     $('apAllow').disabled = $('apDeny').disabled = $('apAlways').disabled = $('apSkip').disabled = $('apCustomSend').disabled = submitting.has(a.id);
     $('apCustomText').value = '';
     renderChoices(a);
-    // Allow always saves for the whole project: give the thumb ten seconds (as configured) before
-    // it can be pressed by accident. OpenCode saves a pattern, WorkBuddy a workspace + tool — each
-    // reads its own agent's countdown.
-    const wbSource = /workbuddy/i.test(a.source || '');
-    const countdown = Math.max(0, Math.min(60, wbSource ? cfg.workBuddy?.alwaysCountdownSec ?? 10 : cfg.opencode?.alwaysCountdownSec ?? 10));
-    // a card without a countdown must not keep the previous card's "· 9" (OpenCode and WorkBuddy count separately)
+    const countdown = 10;
     if (countdown > 0 && a.kind !== 'question' && a.always) startAlwaysCountdown(countdown);
     else { stopAlwaysCountdown(); $('apAlways').textContent = t('panel.allowAlways'); }
   }
-  // A question that carries its answers (OpenCode's, or Claude Code's with "Answer Claude Code's questions on the phone"
-  // on) lets the phone send the pick — or a typed answer when allowed. Any other question is answered at the PC; the phone
-  // only tells you it is waiting.
   const asking = a.kind === 'question';
   const options = asking && Array.isArray(a.options) ? a.options : [];
   $('apAllow').hidden = $('apDeny').hidden = asking;
-  // "Got it" is for questions answered at the PC (Claude's, or OpenCode forms with nothing to tap); a card that
-  // carries its own answers answers them right here, so the extra button would only crowd the row.
-  // A reply card (a finished Claude Code turn) keeps its text field and offers Done next to it, which ends the turn
-  // at once instead of at the end of the countdown.
   const reply = asking && !!a.reply;
   $('apSkip').hidden = !asking || (!reply && (options.length > 0 || !!a.custom));
   // the key too, so a language change while the card is up keeps the right label
   $('apSkip').dataset.i18n = reply ? 'panel.done' : 'panel.gotIt';
   $('apSkip').textContent = t($('apSkip').dataset.i18n);
-  // "Always allow" comes with OpenCode prompts (OpenCode saves the pattern for the project); the other agents have no
-  // such answer and keep their two buttons. Three buttons are tighter: the countdown steps aside while the third shows.
   $('apAlways').hidden = asking || !a.always;
   box.classList.toggle('with-always', !asking && !!a.always);
   // only answer buttons push the question aside: a card with just a text field (a reply card, a typed answer) keeps the
@@ -2211,10 +2092,8 @@ export function renderApproval() {
   $('apCustom').hidden = !(asking && a.custom);
   if (asking && a.custom) $('apCustomText').placeholder = t('panel.answerCustom');
   const source = a.source || 'AI agent';
-  const sourceKind = /opencode/i.test(source) ? 'opencode' : /codex/i.test(source) ? 'codex' : /claude/i.test(source) ? 'claude' : /vibe/i.test(source) ? 'vibe' : /workbuddy/i.test(source) ? 'workbuddy' : 'agent';
-  // the card wears the agent's own glyph: OpenCode's diamond (as on the sessions widget), Codex's circle, Claude's asterisk, Vibe's star
-  $('apLogo').textContent = sourceKind === 'opencode' ? '◈' : sourceKind === 'codex' ? '◎' : sourceKind === 'claude' ? '✳' : sourceKind === 'vibe' ? '✦' : sourceKind === 'workbuddy' ? '❖' : '◆';
-  $('apLogo').className = `ap-logo ${sourceKind}`;
+  $('apLogo').textContent = '◆';
+  $('apLogo').className = 'ap-logo agent';
   $('apSource').textContent = source;
   $('apProject').textContent = a.project || a.session || '';
   // a long path keeps its end, which tells projects apart; the whole path is in the title
@@ -2535,10 +2414,10 @@ export function handleEvent(e) {
   else if (e.kind === 'reload') location.reload();
 }
 
-export const WIDGET_ICONS = { equalizer: '🎚️', phoneapps: '📱', camera: '📹', dictate: '🎙️', spectrum: '📶', 'app-console': '🎛️', discord: '💬', 'discord-bar': '🔊', 'discord-chat': '🗨️', 'discord-pings': '📣', steam: '👥', 'steam-activity': '🔔', slack: '💼', bambu: '🖨️', klipper: '🖨️', octoprint: '🖨️', websites: '🌐', trello: '🗂️', mail: '✉️', jellyfin: '🎬', rules: '⚡', chargecare: '🔋', nextup: '⏭️', moon: '🌙', wordclock: '🔤', clock: '🕒', weather: '⛅', forecast: '🌦️', media: '🎵', clipboard: '📋', 'computer-time': '⌛', lyrics: '🎤', stat: '📈', gauge: '⏲️', chart: '📊', meters: '💾', gpu: '🎮', quotas: '✳️', sessions: '🤖', 'llama-swap': '🦙', 'hermes-office': '☿',
+export const WIDGET_ICONS = { equalizer: '🎚️', phoneapps: '📱', camera: '📹', dictate: '🎙️', spectrum: '📶', 'app-console': '🎛️', discord: '💬', 'discord-bar': '🔊', 'discord-chat': '🗨️', 'discord-pings': '📣', steam: '👥', 'steam-activity': '🔔', slack: '💼', bambu: '🖨️', klipper: '🖨️', octoprint: '🖨️', websites: '🌐', trello: '🗂️', mail: '✉️', jellyfin: '🎬', rules: '⚡', chargecare: '🔋', nextup: '⏭️', moon: '🌙', wordclock: '🔤', clock: '🕒', weather: '⛅', forecast: '🌦️', media: '🎵', clipboard: '📋', 'computer-time': '⌛', lyrics: '🎤', stat: '📈', gauge: '⏲️', chart: '📊', meters: '💾', gpu: '🎮', 'llama-swap': '🦙',
   github: '🐙', gitea: '🍵', 'github-stars': '⭐', processes: '⚙️', shortcuts: '🎛️', button: '🔘', worldclock: '🌍', calendar: '📅', pomodoro: '🍅', focushistory: '📈', countdown: '⏳', note: '📝', command: '💻', 'ha-voice': '🎙️',
   push: '📡', mqtt: '🛰️', inbox: '📬', label: '🔤', analog: '🕰️', progress: '📆', stopwatch: '⏱️', timer: '⏲️', alarm: '⏰', counter: '🔢', pet: '💧', breathe: '🫁', quote: '💬',
-  checklist: '✅', battery: '🔋', topprocs: '🔥', quotaring: '🎯', volume: '🔊', sun: '🌅', air: '🍃', 'prayer-times': '🕌', hackernews: '📰', hadash: '🏡', feeds: '🗞️', photos: '🖼️', exchange: '💱', crypto: '🪙', image: '🖼️', pcswitch: '🖥️', pagebuttons: '🧭', 'plex-queue': '🎛️', 'phone-queue': '🎛️', 'plex-playlists': '🎶', 'spotify-library': '🎶' };
+  checklist: '✅', battery: '🔋', topprocs: '🔥', volume: '🔊', sun: '🌅', air: '🍃', 'prayer-times': '🕌', hackernews: '📰', hadash: '🏡', feeds: '🗞️', photos: '🖼️', exchange: '💱', crypto: '🪙', image: '🖼️', pcswitch: '🖥️', pagebuttons: '🧭', 'plex-queue': '🎛️', 'phone-queue': '🎛️', 'plex-playlists': '🎶', 'spotify-library': '🎶' };
 
 // ================================================================= pages
 export const pager = $('pager');
@@ -2580,9 +2459,8 @@ export function buildLayout() {
   const h12 = hour12();
   // the active language belongs in the key: the widgets render their texts once, when they are created; so does the
   // Home Assistant address, which the dashboard widget reads once (of the address only the URL itself: the other
-  // addresses to try, looked up again on the computer every few minutes, are read on each check), and the two
-  // WorkBuddy switches that decide whether the sessions widget builds its light.
-  const key = JSON.stringify([next, cfg.display?.theme, cfg.shortcuts, cfg.homeAssistant?.url, cfg.display?.showSeconds, cfg.display?.hour12, h12, cfg.display?.appearance, cfg.workBuddy?.sessions, cfg.workBuddy?.showProgress, viewport.cols, viewport.rows, designed.cols, designed.rows, portrait, I18n?.getLang()]);
+  // addresses to try, looked up again on the computer every few minutes, are read on each check).
+  const key = JSON.stringify([next, cfg.display?.theme, cfg.shortcuts, cfg.homeAssistant?.url, cfg.display?.showSeconds, cfg.display?.hour12, h12, cfg.display?.appearance, viewport.cols, viewport.rows, designed.cols, designed.rows, portrait, I18n?.getLang()]);
   if (key === layoutKey) { repaintWidgets(theme); return; }
   layoutKey = key;
   paintedTheme = theme;
@@ -2698,64 +2576,9 @@ export function setActive(all = false) {
   }
 }
 
-// ---------------------------------------------------------------- the WorkBuddy light (C6)
-// One small dot in the AI sessions widget's own header that answers "does WorkBuddy need me?" without a number to
-// read: red for a chat that wants a decision or has already gone wrong, amber for work in motion (or that just ended),
-// green for nothing to do. It is judged from the frames the panel already gets — the sessions list and WorkBuddy's own
-// recent flag — so it needs no request of its own and nothing new from the agent.
-//
-// Only WorkBuddy's rows and WorkBuddy's own approval prompts count. Claude, Codex and the rest draw their own row
-// badges a line below, and a light inside this widget going red over another tool's prompt would blame the wrong chat
-// in the wrong place. The app's session rows are easy to tell apart (a `tool` field); an approval is not, so it is
-// matched on the display name the agent writes into `source` — and a name that does not match is treated as "some other
-// agent's", because a missed red is repaired by the row below while a wrong red has no way to be taken back.
-//
-// It never animates: a pulsing or blinking dot is a second thing to look at, and a dot that moves cannot be read at a
-// glance. The colour changes only when the verdict changes, which is what makes the change itself mean something.
-/** How long a finished turn still counts as news. The panel cannot know what has been looked at, and a read-flag kept
- *  on the phone would lie the moment another phone is paired, so a finish stays amber for a while and then fades. */
 export const LIGHT_FRESH_MS = 10 * 60_000;
-
-/**
- * Whether an approval prompt came from WorkBuddy. `source` is the only field that names the agent: an approval carries
- * the session id but not its `workbuddy:` prefix, and `tool` is the tool's title. Compared folded, so the name's
- * capitalisation in an older hook cannot silently turn the light off.
- */
-export const isWorkBuddyApproval = (ap) => String(ap?.source ?? '').trim().toLowerCase() === 'workbuddy';
-
-/**
- * "red", "amber" or "green" for WorkBuddy's rows and its pending prompts; rows of any other tool are ignored. A session
- * whose feed went quiet reads red: silence is the one case the phone cannot judge, and it must never pass for calm.
- * @param sessions the rows of the latest "work" frame
- * @param pending how many WorkBuddy approval prompts are waiting, not the size of the whole approval list
- * @param now the computer's clock, as `agentClock()` gives it (a status time is on that clock, not the phone's)
- */
-export function lightOf(sessions, pending = 0, now = agentClock()) {
-  let amber = false;
-  for (const s of sessions || []) {
-    if (s.tool !== 'workbuddy') continue;
-    if (s.status === 'waiting' || s.status === 'failed' || s.outcome === 'failed') return 'red';
-    // a feed that stopped: the row's own badge says why, the dot says it needs looking at
-    if (s.status === 'unknown') return 'red';
-    if (s.status === 'busy' || s.status === 'shell') { amber = true; continue; }
-    if (s.status === 'completed' || s.status === 'stopped' || s.status === 'idle') {
-      // a row with no usable time cannot be judged fresh, and one whose clock is ahead of ours is not news either
-      const age = s.since > 0 ? now - s.since : -1;
-      if (age >= 0 && age < LIGHT_FRESH_MS) { amber = true; continue; }
-      // A heartbeat that stopped is a feed that went quiet, not a finished turn: the agent judged it not recent, and
-      // reaching green would let silence pass for calm. This check must come *after* the window above and never
-      // before it: a turn that just finished is still `recent === false` once its heartbeat is 90 s old, and judging
-      // that first would paint the finish red well inside the ten minutes it is meant to be amber.
-      // The flag belongs to the status files only: a row built from a transcript carries no
-      // process and no flag (its freshness is its own write time, carried in `since`),
-      // so it can never read stale here.
-      if (s.pid != null && s.recent === false) return 'red';
-    }
-  }
-  // An unanswered prompt is the one thing that keeps the work from going on: a WorkBuddy chat sitting on a question is
-  // exactly what this dot exists to say, and the row itself still reads `busy` while it waits.
-  if (pending > 0) return 'red';
-  return amber ? 'amber' : 'green';
+export function lightOf(_sessions, pending = 0) {
+  return pending > 0 ? 'red' : 'green';
 }
 
 // ---------------------------------------------------------------- a page's photo background (Settings › Pages)
@@ -3456,6 +3279,16 @@ export function openOverview() {
   const oc = $('ovConn');
   oc.hidden = PREVIEW || !bridge?.connectionSettings;
   oc.replaceChildren(icon('wifi', 'm'), t('status.wiFi'));
+  const omp = $('ovManualPair');
+  if (omp) {
+    omp.hidden = PREVIEW;
+    omp.replaceChildren(icon('key', 'm'), 'Codice manuale');
+  }
+  const ol = $('ovLicenses');
+  if (ol) {
+    ol.hidden = PREVIEW;
+    ol.replaceChildren(icon('scroll-text', 'm'), t('panel.licenses'));
+  }
   renderOverviewPcs();
   $('ovGrid').style.setProperty('--n', Math.min(4, Math.ceil(Math.sqrt(pages.length * 1.6))));
   ov.hidden = false;
@@ -3565,6 +3398,222 @@ document.body.classList.toggle('aod', aodOn);
 $('ovBridge').addEventListener('click', (e) => { e.stopPropagation(); haptic(); closeOverview(); bridge?.openBridge?.(); });
 if ($('ovPhoneMedia')) $('ovPhoneMedia').addEventListener('click', (e) => { e.stopPropagation(); haptic(); closeOverview(); bridge?.openPhoneMedia?.(); });
 $('ovConn').addEventListener('click', (e) => { e.stopPropagation(); haptic(); closeOverview(); bridge?.connectionSettings?.(); });
+if ($('ovManualPair')) $('ovManualPair').addEventListener('click', (e) => { e.stopPropagation(); haptic(); closeOverview(); openManualPairingModal(); });
+if ($('ovLicenses')) $('ovLicenses').addEventListener('click', (e) => { e.stopPropagation(); haptic(); closeOverview(); openLicensesModal(); });
+
+const PBKDF2_ITERATIONS = 100_000;
+
+function toHexLower(bytes) {
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function pbkdf2Sha256(code, saltText) {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: enc.encode(saltText), iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    baseKey,
+    256
+  );
+  return new Uint8Array(bits);
+}
+
+async function hmacSha256Bytes(keyBytes, messageText) {
+  const enc = new TextEncoder();
+  const hmacKey = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', hmacKey, enc.encode(messageText));
+  return new Uint8Array(sig);
+}
+
+export async function computeManualClientProof(manualCode, certSha256, clientNonce) {
+  const code = String(manualCode || '').replace(/[\s-]/g, '').toUpperCase();
+  const cert = String(certSha256 || '').trim().toLowerCase();
+  const nonce = String(clientNonce || '').trim();
+  const step1Key = await pbkdf2Sha256(code, `PhoneBox-ManualPair-Step1-v1|${cert}|${nonce}`);
+  const mac = await hmacSha256Bytes(step1Key, `client|${cert}|${nonce}`);
+  return toHexLower(mac);
+}
+
+export async function deriveManualStep2Artifacts(manualCode, certSha256, clientNonce, serverNonce) {
+  const code = String(manualCode || '').replace(/[\s-]/g, '').toUpperCase();
+  const cert = String(certSha256 || '').trim().toLowerCase();
+  const cNonce = String(clientNonce || '').trim();
+  const sNonce = String(serverNonce || '').trim();
+  const step2Key = await pbkdf2Sha256(code, `PhoneBox-ManualPair-KDF-v1|${cert}|${cNonce}|${sNonce}`);
+  const serverProof = toHexLower(await hmacSha256Bytes(step2Key, `server|${cert}|${cNonce}|${sNonce}`));
+  const confirmProof = toHexLower(await hmacSha256Bytes(step2Key, `confirm|${cert}|${cNonce}|${sNonce}`));
+  const sasMac = await hmacSha256Bytes(step2Key, `sas|${cert}|${cNonce}|${sNonce}`);
+  const sasNum = (((sasMac[0] & 0x7f) << 24) | (sasMac[1] << 16) | (sasMac[2] << 8) | sasMac[3]) >>> 0;
+  const sasCode = String(sasNum % 1_000_000).padStart(6, '0');
+  return { serverProof, confirmProof, sasCode };
+}
+
+export async function computeManualSasCode(manualCode, certSha256, clientNonce, serverNonce) {
+  const { sasCode } = await deriveManualStep2Artifacts(manualCode, certSha256, clientNonce, serverNonce);
+  return sasCode;
+}
+
+export function openManualPairingModal(defaultHostPort = '10.0.2.2:51820') {
+  if (bridge?.openManualPairing) {
+    bridge.openManualPairing();
+    return;
+  }
+  const M = {
+    title: t('panel.manualPair.title'),
+    hostLabel: t('panel.manualPair.hostLabel'),
+    codeLabel: t('panel.manualPair.codeLabel'),
+    ciNote: t('panel.manualPair.ciNote'),
+    submit: t('panel.manualPair.submit'),
+    sasTitle: t('panel.manualPair.sasTitle'),
+    confirm: t('panel.manualPair.confirm'),
+    invalid: t('panel.manualPair.invalid'),
+    rejected: t('panel.manualPair.rejected'),
+    done: t('panel.manualPair.done'),
+    unreachable: t('panel.manualPair.unreachable'),
+  };
+  const back = h('div', 'session-backdrop');
+  const hostInput = h('input', null);
+  hostInput.id = 'manualPairHost';
+  hostInput.type = 'text';
+  hostInput.value = defaultHostPort;
+  hostInput.setAttribute('placeholder', '10.0.2.2:51820 / 192.168.1.10:8766');
+  hostInput.autocomplete = 'off';
+  const codeInput = h('input', null);
+  codeInput.id = 'manualPairCode';
+  codeInput.type = 'text';
+  codeInput.maxLength = 9;
+  codeInput.setAttribute('placeholder', 'ABCD-EFGH');
+  codeInput.autocomplete = 'off';
+  const statusEl = h('p', 'hint');
+  statusEl.id = 'manualPairStatus';
+  const sasCodeEl = h('code', null, '');
+  sasCodeEl.id = 'manualPairSasCode';
+  sasCodeEl.style.cssText = 'font-size:1.35rem;font-weight:700;letter-spacing:0.18em;padding:4px 8px';
+  const sasBox = h('div', 'row', h('span', null, M.sasTitle), sasCodeEl);
+  sasBox.id = 'manualPairSasBox';
+  sasBox.hidden = true;
+  const submitBtn = h('button', 'ps-btn', M.submit);
+  submitBtn.id = 'manualPairSubmit';
+  const confirmBtn = h('button', 'ps-btn', M.confirm);
+  confirmBtn.id = 'manualPairConfirm';
+  confirmBtn.hidden = true;
+  let pendingConfirmProof = null;
+  const closeBtn = h('button', 'ps-btn', t('panel.close'));
+  closeBtn.addEventListener('click', () => back.remove());
+  submitBtn.addEventListener('click', async () => {
+    const hp = hostInput.value.trim();
+    const code = codeInput.value.replace(/[\s-]/g, '').toUpperCase();
+    if (!hp || code.length !== 8) {
+      statusEl.replaceChildren(M.invalid);
+      return;
+    }
+    if (bridge?.pairManual) {
+      bridge.pairManual(hp, code);
+      back.remove();
+      return;
+    }
+    try {
+      const stRes = await fetch(`${API}/pair/status`, { headers: PANEL_HEADERS });
+      const stJson = stRes.ok ? await stRes.json() : {};
+      const certSha256 = String(stJson.fingerprint || '').toLowerCase();
+      if (!certSha256 || certSha256.length !== 64) {
+        statusEl.replaceChildren(M.unreachable);
+        return;
+      }
+      const nonceBytes = new Uint8Array(16);
+      crypto.getRandomValues(nonceBytes);
+      const clientNonce = toHexLower(nonceBytes);
+      const clientProof = await computeManualClientProof(code, certSha256, clientNonce);
+      const r = await fetch(`${API}/pair/exchange`, {
+        method: 'POST',
+        headers: { ...PANEL_HEADERS, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientNonce, clientProof }),
+      });
+      if (!r.ok) {
+        statusEl.replaceChildren(M.rejected);
+        return;
+      }
+      const ex = await r.json();
+      const verified = await deriveManualStep2Artifacts(code, certSha256, clientNonce, ex.serverNonce);
+      if (verified.serverProof !== String(ex.serverProof || '').toLowerCase()) {
+        statusEl.replaceChildren(M.rejected);
+        return;
+      }
+      pendingConfirmProof = verified.confirmProof;
+      sasCodeEl.textContent = verified.sasCode;
+      sasBox.hidden = false;
+      submitBtn.hidden = true;
+      confirmBtn.hidden = false;
+      statusEl.replaceChildren();
+    } catch (_) {
+      statusEl.replaceChildren(M.unreachable);
+    }
+  });
+  confirmBtn.addEventListener('click', async () => {
+    if (!pendingConfirmProof) return;
+    try {
+      const r = await fetch(`${API}/pair/confirm`, {
+        method: 'POST',
+        headers: { ...PANEL_HEADERS, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmProof: pendingConfirmProof }),
+      });
+      if (!r.ok) {
+        statusEl.replaceChildren(M.rejected);
+        return;
+      }
+      back.remove();
+      toast(M.done, 'ok');
+    } catch (_) {
+      statusEl.replaceChildren(M.unreachable);
+    }
+  });
+  const panel = h('div', 'session-panel',
+    h('div', 'row', h('h2', null, M.title), closeBtn),
+    h('label', null, M.hostLabel, hostInput),
+    h('label', null, M.codeLabel, codeInput),
+    h('p', 'hint', M.ciNote),
+    sasBox,
+    statusEl,
+    h('div', 'row', submitBtn, confirmBtn));
+  panel.id = 'manualPairModal';
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+  back.append(panel);
+  document.body.append(back);
+}
+window.openManualPairingModal = openManualPairingModal;
+window.computeManualSasCode = computeManualSasCode;
+
+const DEFAULT_LICENSE_TEXT = `MIT License\n\nCopyright (c) 2026 Ersin KOÇ\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software.`;
+const DEFAULT_NOTICE_TEXT = `PhoneBox\n========\n\nCopyright (c) Ersin KOÇ (https://github.com/ersinkoc/phonebox)\nCopyright (c) 2026 Ersin KOÇ\nCopyright (c) 2026 Mario Alberto D'Arrigo\n\nQuesto progetto è un fork e lavoro derivato di PhoneBox (v0.11.2), originariamente sviluppato da Ersin KOÇ e rilasciato sotto licenza MIT.`;
+
+export async function openLicensesModal() {
+  let license = DEFAULT_LICENSE_TEXT;
+  let notice = DEFAULT_NOTICE_TEXT;
+  try {
+    if (bridge?.licenses) {
+      const parsed = JSON.parse(bridge.licenses());
+      if (parsed?.license) license = parsed.license;
+      if (parsed?.notice) notice = parsed.notice;
+    } else {
+      const r = await api('/licenses', 'GET', 2500);
+      if (r?.license) license = r.license;
+      if (r?.notice) notice = r.notice;
+    }
+  } catch (_) {}
+  const back = h('div', 'session-backdrop');
+  const panel = h('div', 'session-panel',
+    h('div', 'row', h('h2', null, t('panel.licenses')), h('button', 'ps-btn', t('panel.close'))),
+    h('pre', 'ap-detail', `${notice}\n\n--------------------------------------------------------------------------------\n\n${license}`));
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  panel.querySelector('button').addEventListener('click', () => back.remove());
+  back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+  back.append(panel);
+  document.body.append(back);
+}
+window.openLicensesModal = openLicensesModal;
 
 let dotsHoldTimer = 0, dotsHoldStart = null, heldDots = false;
 // ---- the page bar: the dots shown as buttons with each page's icon and name (Settings › Display › Page navigation)
@@ -4620,9 +4669,7 @@ export async function loadCalendar() {
   } catch (_) {}
 }
 
-export async function loadQuotas() {
-  try { D.quotas = await api('/quotas'); emit('quotas'); } catch (_) {}
-}
+export async function loadQuotas() {}
 
 let llamaSwapEpoch = 0;
 export async function loadLlamaSwap() {

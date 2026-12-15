@@ -14,11 +14,11 @@ using Windows.Management.Deployment;
 
 namespace PhoneBox.Agent;
 
-internal sealed partial class WindowsDeckNative(MediaMonitor? mediaMonitor = null, ILogger? log = null) : IDeckNative
+internal sealed partial class WindowsDeckNative(MediaMonitor? mediaMonitor = null, ILogger? log = null, Func<bool>? allowInternet = null) : IDeckNative
 {
     private static readonly ConcurrentDictionary<(int Pid, long Started), (string Raw, string Friendly)> ProcessNames = new();
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, (WasapiPlayer Output, WaveStream Reader, MMDevice Device)> _sounds = [];
+    private readonly Dictionary<string, (WasapiPlayer Output, WaveStream Reader, MMDevice Device, IDisposable? Proxy)> _sounds = [];
     private readonly Dictionary<string, IDisposable> _hls = [];
     private GlobalSystemMediaTransportControlsSessionManager? _media;
 
@@ -291,32 +291,39 @@ internal sealed partial class WindowsDeckNative(MediaMonitor? mediaMonitor = nul
                 throw new InvalidOperationException("Selected audio output device is unavailable");
         }
         WaveStream? reader = null;
+        HlsLoopbackProxy? streamProxy = null;
         HlsPlayer.Handle? hls = null;
         HlsPlayer.Handle? ownHls = null;
         try
         {
             if (Uri.TryCreate(file, UriKind.Absolute, out var url) && url.Scheme is "http" or "https")
             {
+                var allow = allowInternet?.Invoke() ?? NetworkGuard.IsInternetAllowed(null);
                 void OnHlsStopped() { lock (_gate) if (_hls.TryGetValue(id, out var cur) && ReferenceEquals(cur, ownHls)) StopSound(id); }
                 if (HlsPlaylist.IsHlsUrl(url))
-                    hls = ownHls = HlsPlayer.Open(url, device, volume, OnHlsStopped, log);
+                {
+                    hls = ownHls = HlsPlayer.Open(url, device, volume, OnHlsStopped, log, () => allow);
+                }
                 else
                 {
                     try
                     {
-                        var mf = new MediaFoundationReader(file);
+                        streamProxy = HlsLoopbackProxy.StartForAudioStreamAsync(file, () => allow).GetAwaiter().GetResult();
+                        var mf = new MediaFoundationReader(streamProxy.LocalStreamUri.AbsoluteUri);
                         try { reader = new WaveChannel32(mf, Math.Clamp(volume, 0, 100) / 100f, 0) { PadWithZeroes = false }; }
                         catch { mf.Dispose(); throw; }
                     }
-                    catch when (HlsPlaylist.ProbeManifest(url))
+                    catch when (HlsPlaylist.ProbeManifest(url, allowInternet: allow))
                     {
-                        hls = ownHls = HlsPlayer.Open(url, device, volume, OnHlsStopped, log);
+                        streamProxy?.Dispose();
+                        streamProxy = null;
+                        hls = ownHls = HlsPlayer.Open(url, device, volume, OnHlsStopped, log, () => allow);
                     }
                 }
             }
             else reader = new AudioFileReader(file) { Volume = Math.Clamp(volume, 0, 100) / 100f };
         }
-        catch { hls?.Dispose(); reader?.Dispose(); throw; }
+        catch { hls?.Dispose(); reader?.Dispose(); streamProxy?.Dispose(); throw; }
 
         lock (_gate)
         {
@@ -341,7 +348,7 @@ internal sealed partial class WindowsDeckNative(MediaMonitor? mediaMonitor = nul
                     ? en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
                     : en.GetDevice(device);
                 player = new WasapiPlayerBuilder().WithDevice(output).WithSharedMode().WithLatency(100).Build();
-                player.Init(reader!); _sounds[id] = (player, reader!, output);
+                player.Init(reader!); _sounds[id] = (player, reader!, output, streamProxy);
                 var own = player;
                 player.PlaybackStopped += (_, _) => _ = Task.Run(() =>
                 {
@@ -356,7 +363,7 @@ internal sealed partial class WindowsDeckNative(MediaMonitor? mediaMonitor = nul
                 });
                 player.Play();
             }
-            catch { _sounds.Remove(id); player?.Dispose(); reader?.Dispose(); output?.Dispose(); throw; }
+            catch { _sounds.Remove(id); player?.Dispose(); reader?.Dispose(); output?.Dispose(); streamProxy?.Dispose(); throw; }
         }
     }
     public void StopSound(string? id)
@@ -366,7 +373,7 @@ internal sealed partial class WindowsDeckNative(MediaMonitor? mediaMonitor = nul
             foreach (var key in _sounds.Keys.Where(k => id is null || k == id).ToArray())
             {
                 var sound = _sounds[key]; _sounds.Remove(key);
-                sound.Output.Stop(); sound.Output.Dispose(); sound.Reader.Dispose(); sound.Device.Dispose();
+                sound.Output.Stop(); sound.Output.Dispose(); sound.Reader.Dispose(); sound.Device.Dispose(); sound.Proxy?.Dispose();
             }
             foreach (var key in _hls.Keys.Where(k => id is null || k == id).ToArray())
             {

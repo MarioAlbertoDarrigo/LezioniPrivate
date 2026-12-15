@@ -41,7 +41,7 @@ public static class Sh
         if (path is null) return null;
         try
         {
-            var psi = new ProcessStartInfo(path);
+            var psi = ToolProcess.CreateLocalStartInfo(path);
             foreach (var a in args) psi.ArgumentList.Add(a);
             // The subprocess and its output pipes share one deadline. Run off the caller's context
             // because this API waits synchronously for the asynchronous process helper.

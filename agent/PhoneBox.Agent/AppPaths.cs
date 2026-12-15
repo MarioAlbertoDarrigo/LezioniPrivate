@@ -169,6 +169,30 @@ public static class AppPaths
 
     public static Stream? Resource(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
 
+    public static string ReadResourceOrFile(string name)
+    {
+        if (Resource(name) is { } stream)
+        {
+            using (stream)
+            using (var reader = new StreamReader(stream, System.Text.Encoding.UTF8))
+                return reader.ReadToEnd();
+        }
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, name),
+            Path.Combine(AppContext.BaseDirectory, "..", "Resources", name),
+        };
+        foreach (var path in candidates)
+        {
+            try { if (File.Exists(path)) return File.ReadAllText(path); } catch { }
+        }
+        return "";
+    }
+
+    public static string ReadLicenseText() => ReadResourceOrFile("LICENSE");
+    public static string ReadNoticeText() => ReadResourceOrFile("NOTICE");
+    public static string ReadThirdPartyNoticesText() => ReadResourceOrFile("THIRD-PARTY-NOTICES.txt");
+
     /// <summary>Neutral working directory for child processes, so they never lock the install folder.</summary>
     public static string NeutralCwd => Path.GetTempPath();
 }

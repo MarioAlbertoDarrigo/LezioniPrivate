@@ -31,10 +31,15 @@ case "$mode" in
       exit 1
     fi
     cp "$src/PhoneBoxAgent" "$app/Contents/MacOS/PhoneBoxAgent"
-    icon="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/packaging/macos/PhoneBox.icns"
+    repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    icon="$repo_root/packaging/macos/PhoneBox.icns"
     [ -f "$icon" ] || { echo "the app icon is missing: $icon (made by tools/make-macos-icon.swift)" >&2; exit 1; }
     cp "$icon" "$app/Contents/Resources/PhoneBox.icns"
+    [ -f "$repo_root/LICENSE" ] && cp "$repo_root/LICENSE" "$app/Contents/Resources/LICENSE"
+    [ -f "$repo_root/NOTICE" ] && cp "$repo_root/NOTICE" "$app/Contents/Resources/NOTICE"
     find "$src" -maxdepth 1 -type f ! -name PhoneBoxAgent ! -name '*.pdb' -exec cp {} "$app/Contents/Resources/" \;
+    [ -f "$app/Contents/Resources/LICENSE" ] || { echo "LICENSE is missing in $app/Contents/Resources" >&2; exit 1; }
+    [ -f "$app/Contents/Resources/NOTICE" ] || { echo "NOTICE is missing in $app/Contents/Resources" >&2; exit 1; }
     [ -x "$app/Contents/MacOS/PhoneBoxAgent" ] || { echo "copying the agent into the app failed" >&2; exit 1; }
     cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

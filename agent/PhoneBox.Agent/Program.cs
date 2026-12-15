@@ -44,8 +44,8 @@ if (!firstInstance)
 {
     // the installed agent listens on the port it started on: a port saved since then waits for its restart (#682)
     var running = endpoint.FromArgument ? endpoint
-        : endpoint with { Port = HookPorts.ReadPort(Path.Combine(configDir, HookPorts.RunningPortFile)) ?? endpoint.Port };
-    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(running.SettingsUrl) { UseShellExecute = true }); } catch { }
+        : endpoint with { Port = AgentEndpoint.ReadRunningPort(Path.Combine(configDir, AgentEndpoint.RunningPortFile)) ?? endpoint.Port };
+    try { UserCommandGate.Current.ExecuteApproved("program-startup", running.SettingsUrl, UserCommandGate.Current.CreateStartInfo(running.SettingsUrl, useShellExecute: true)); } catch { }
     return;
 }
 
@@ -122,7 +122,7 @@ builder.Services.AddSingleton<JellyfinMonitor>();
 builder.Services.AddSingleton<ControlDeck>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ControlDeck>());
 builder.Services.AddSingleton<PushStore>();
-builder.Services.AddSingleton<StockService>();
+builder.Services.AddSingleton(sp => new StockService(sp.GetRequiredService<ConfigStore>(), sp.GetRequiredService<ILogger<StockService>>()) { RequireOptionalInternetSwitch = true });
 // Phone bridge (macOS only): clipboard sharing with the paired phone. Every switch is off until Settings turns it on.
 builder.Services.AddSingleton<BridgeStream>();
 #if !WINDOWS
@@ -157,19 +157,14 @@ if (OperatingSystem.IsLinux())
 #endif
 builder.Services.AddSingleton<CommandRunner>();
 builder.Services.AddSingleton<ApprovalStore>();
-builder.Services.AddSingleton<CopilotApprovals>();
 builder.Services.AddSingleton<HomeAssistant>();
 builder.Services.AddSingleton<AppConsole>();
 builder.Services.AddSingleton<Dictation>();
 builder.Services.AddSingleton<SpectrumAnalyzer>();
 AddMonitor<SystemMonitor>(builder.Services);
 AddMonitor<MediaMonitor>(builder.Services);
-AddMonitor<QuotaMonitor>(builder.Services);
 AddMonitor<LlamaSwapMonitor>(builder.Services);
 AddMonitor<ProcessMonitor>(builder.Services);
-AddMonitor<SessionMonitor>(builder.Services);
-AddMonitor<OpenCodeApprovals>(builder.Services);
-AddMonitor<VibeApprovals>(builder.Services);
 AddMonitor<FeedMonitor>(builder.Services);
 builder.Services.AddSingleton<PhotoFrame>();
 builder.Services.AddSingleton<CameraFeeds>();
@@ -203,7 +198,7 @@ builder.Services.AddSingleton<SteamLibrary>();
 builder.Services.AddSingleton(sp => new GameCovers(sp.GetRequiredService<ILogger<GameCovers>>(),
     wanted: () => GameCovers.WantedBy(sp.GetRequiredService<ConfigStore>().Get())));
 builder.Services.AddSingleton<OtherGames>();
-builder.Services.AddSingleton(sp => new LyricsService(sp.GetRequiredService<ConfigStore>(), sp.GetRequiredService<ILogger<LyricsService>>()));
+builder.Services.AddSingleton(sp => new LyricsService(sp.GetRequiredService<ConfigStore>(), sp.GetRequiredService<ILogger<LyricsService>>()) { RequireOptionalInternetSwitch = true });
 AddMonitor<BatteryMonitor>(builder.Services);
 AddMonitor<RuleEngine>(builder.Services);
 AddMonitor<ChargeGuard>(builder.Services);
@@ -275,9 +270,11 @@ app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, stri
     var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, device, origin: "phone");
     if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
         return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
-    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
-        || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
+    if (!res.Ok && res.Reason == SecurityRejectionLog.AutomatedTriggerBlocked)
         return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation
+        || res.Error == Shortcuts.ConfirmationRequiredMessage))
+        return Results.Json(res, statusCode: StatusCodes.Status428PreconditionRequired);
     return Results.Json(res);
 });
 app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, string? lease, HttpContext ctx, ConfigStore cfg, ControlDeck deck, CancellationToken ct) =>
@@ -295,9 +292,11 @@ app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, 
     var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, device, origin: "phone");
     if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
         return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
-    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
-        || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
+    if (!res.Ok && res.Reason == SecurityRejectionLog.AutomatedTriggerBlocked)
         return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation
+        || res.Error == Shortcuts.ConfirmationRequiredMessage))
+        return Results.Json(res, statusCode: StatusCodes.Status428PreconditionRequired);
     return Results.Json(res);
 });
 app.MapGet("/api/controls/listen", async (HttpRequest req, HttpResponse response, string? widget, ControlDeck deck, CancellationToken ct) =>
@@ -363,22 +362,22 @@ app.MapGet("/api/controls/spotify/callback", async (string? state, string? code,
 app.MapGet("/api/controls/obs", async (ObsMonitor obs, CancellationToken ct) => Results.Json(await obs.DeckSnapshot(ct)));
 app.MapPost("/api/controls/obs/{action}", async (string action, string? id, int? value, bool? enabled, ObsMonitor obs, CancellationToken ct) =>
     Results.Json(await obs.DeckAct(action, id, value, enabled, ct)));
-app.MapGet("/api/controls/radio-directory/countries", async (CancellationToken ct) =>
+app.MapGet("/api/controls/radio-directory/countries", async (ConfigStore cfg, CancellationToken ct) =>
 {
-    try { return Results.Json(new { countries = await RadioBrowserDirectory.GetCountriesAsync(ct) }); }
+    try { return Results.Json(new { countries = await RadioBrowserDirectory.GetCountriesIfAllowedAsync(cfg.Get(), ct) }); }
     catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
     catch (Exception ex) { return Results.Json(new { ok = false, error = ex is RadioDirectoryUnavailableException ? ex.Message : "Radio directory is temporarily unavailable." }, statusCode: StatusCodes.Status502BadGateway); }
 });
-app.MapGet("/api/controls/radio-directory/stations", async (string? country, int? limit, CancellationToken ct) =>
+app.MapGet("/api/controls/radio-directory/stations", async (string? country, int? limit, ConfigStore cfg, CancellationToken ct) =>
 {
-    try { return Results.Json(new { stations = await RadioBrowserDirectory.GetStationsByCountryAsync(country ?? "", limit ?? 40, ct) }); }
+    try { return Results.Json(new { stations = await RadioBrowserDirectory.GetStationsByCountryIfAllowedAsync(cfg.Get(), country ?? "", limit ?? 40, ct) }); }
     catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
     catch (Exception ex) { return Results.Json(new { ok = false, error = ex is RadioDirectoryUnavailableException ? ex.Message : "Radio directory is temporarily unavailable." }, statusCode: StatusCodes.Status502BadGateway); }
 });
-app.MapPost("/api/controls/radio-directory/check", async (HttpRequest req, CancellationToken ct) =>
+app.MapPost("/api/controls/radio-directory/check", async (HttpRequest req, ConfigStore cfg, CancellationToken ct) =>
 {
     var body = await req.ReadFromJsonAsync<RadioCheckRequest>(new JsonSerializerOptions(JsonSerializerDefaults.Web), ct);
-    var results = await RadioBrowserDirectory.CheckStreamsAsync(body?.Stations ?? [], ct);
+    var results = await RadioBrowserDirectory.CheckStreamsIfAllowedAsync(cfg.Get(), body?.Stations ?? [], ct);
     return Results.Json(new { results });
 });
 
@@ -496,10 +495,11 @@ app.MapPost("/api/pair/start", (ConfigStore cfg, PairingCodes codes) =>
     if (!lan.Enabled || lanCert is null)
         return Results.Json(new { enabled = false, configured = lan.Enabled });
     var (code, expiresAt, attempt) = codes.Start(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    var manualCode = codes.ManualCode ?? "";
     var hosts = Lan.Addresses(lan.ExtraHosts);
     var fingerprint = Lan.Fingerprint(lanCert);
     var link = PairingCodes.Link(Environment.MachineName, fingerprint, lanCfg.Port, hosts, code);
-    var apk = $"https://github.com/ersinkoc/phonebox/releases/download/v{AppPaths.Version}/PhoneBox-{AppPaths.Version}.apk";
+    var apk = PairingCodes.ReleasesUrl;
     return Results.Json(new
     {
         enabled = true,
@@ -509,17 +509,46 @@ app.MapPost("/api/pair/start", (ConfigStore cfg, PairingCodes codes) =>
         expiresAt,
         claims = codes.Claims,
         attempt,
+        manualCode,
+        displayManualCode = PairingCodes.FormatManualCode(manualCode),
         check = PairingCodes.Check(fingerprint),
         link,
         qr = PairingCodes.Svg(link),
         app = apk,
         appQr = PairingCodes.Svg(apk),
+        apkNote = "No public releases are published yet; download the test APK from the GitHub Actions CI artifacts.",
     });
 });
 app.MapPost("/api/pair/cancel", (long attempt, PairingCodes codes) => { codes.Cancel(attempt); return Results.Ok(); });
-app.MapGet("/api/pair/status", (PairingCodes codes) => Results.Json(new { claims = codes.Claims }));
+app.MapGet("/api/pair/status", (ConfigStore cfg, PairingCodes codes) =>
+{
+    var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    var lan = cfg.Get().Lan;
+    var manualCode = codes.ManualCode;
+    return Results.Json(new
+    {
+        claims = codes.Claims,
+        qrClaims = codes.QrClaims,
+        manualClaims = codes.ManualClaims,
+        lastClaimMethod = codes.LastClaimMethod,
+        manualCode,
+        displayManualCode = PairingCodes.FormatManualCode(manualCode),
+        sasCode = codes.PendingSasCode,
+        fingerprint = lanCert is null ? null : Lan.Fingerprint(lanCert),
+        expiresAt = codes.ExpiresAt,
+        lockedOut = codes.IsLockedOut(nowMs),
+        hosts = Lan.Addresses(lan.ExtraHosts),
+        port = lanCfg.Port,
+    });
+});
 app.MapPost("/api/pair/claim", (HttpRequest req, ConfigStore cfg, PairingCodes codes) =>
-    ClaimPairingAsync(req, cfg, codes, lanCert, lanCfg.Port, app.Logger));
+    ClaimPairingAsync(req, cfg, codes, lanCert, lanCfg.Port, app.Logger, mode: "qr"));
+app.MapPost("/api/pair/exchange", (HttpRequest req, ConfigStore cfg, PairingCodes codes) =>
+    ClaimPairingAsync(req, cfg, codes, lanCert, lanCfg.Port, app.Logger, mode: "exchange"));
+app.MapPost("/api/pair/manual", (HttpRequest req, ConfigStore cfg, PairingCodes codes) =>
+    ClaimPairingAsync(req, cfg, codes, lanCert, lanCfg.Port, app.Logger, mode: "exchange"));
+app.MapPost("/api/pair/confirm", (HttpRequest req, ConfigStore cfg, PairingCodes codes) =>
+    ClaimPairingAsync(req, cfg, codes, lanCert, lanCfg.Port, app.Logger, mode: "confirm"));
 
 // ---------------------------------------------------------------- browser panel (#41, see BrowserPanel.cs)
 // Settings › Wi-Fi & Tailscale › Add a browser: a short one-time code and the addresses to open (local only: not on any
@@ -637,9 +666,6 @@ app.MapGet("/api/settings", (HttpRequest req, ConfigStore cfg, HttpResponse res)
     // the MQTT password is write-only for everyone, the desktop settings page included: it gets "passwordSet" instead
     MqttConfig.Redact(settings);
     SlackConfig.Redact(settings); // the Slack token too: "tokenSet" instead
-    OllamaConfig.Redact(settings); // and the Ollama API key: "apiKeySet" instead
-    ZaiConfig.Redact(settings); // and the Z.ai API key: "apiKeySet" instead
-    MiniMaxConfig.Redact(settings); // and the MiniMax subscription key: "apiKeySet" instead
     KlipperConfig.Redact(settings); // and each Klipper printer's API key: "apiKeySet" instead
     BambuConfig.Redact(settings); // and each Bambu printer's access code: "accessCodeSet" instead
     OctoPrintConfig.Redact(settings); // and each OctoPrint printer's API key: "apiKeySet" instead
@@ -821,17 +847,26 @@ app.MapGet("/api/info", (AdbReverse adb, ConfigStore cfg, SystemMonitor monitor,
     bridgeRefused = app.Services.GetService<ClipboardBridge>()?.Refused ?? false,
 }));
 
+app.MapGet("/api/licenses", () => Results.Json(new
+{
+    license = AppPaths.ReadLicenseText(),
+    notice = AppPaths.ReadNoticeText(),
+    thirdParty = AppPaths.ReadThirdPartyNoticesText(),
+}));
+
 // Quotes for the Stocks widget: the watchlist comes from Config.Stocks.
 app.MapGet("/api/stocks", (StockService stocks, ConfigStore cfg) =>
 {
-    if (!cfg.Get().Widgets(enabledPagesOnly: true).Any(w => w.Type == "stocks")) return Results.NotFound();
+    var current = cfg.Get();
+    if (!current.EnableOptionalInternetFeatures || !current.Widgets(enabledPagesOnly: true).Any(w => w.Type == "stocks")) return Results.NotFound();
     var (quotes, updated, error) = stocks.Snapshot();
     return Results.Json(new { quotes, updated, error });
 });
 // Intraday minute prices for one symbol (the Stocks widget's chart mode).
 app.MapGet("/api/stocks/minutes", async (StockService stocks, ConfigStore cfg, string? code) =>
 {
-    if (!cfg.Get().Widgets(enabledPagesOnly: true).Any(w => w.Type == "stocks" && w.Str("mode") == "chart")) return Results.NotFound();
+    var current = cfg.Get();
+    if (!current.EnableOptionalInternetFeatures || !current.Widgets(enabledPagesOnly: true).Any(w => w.Type == "stocks" && w.Str("mode") == "chart")) return Results.NotFound();
     var (points, prev, date, updated, error) = await stocks.MinutesAsync(code ?? "");
     return points is null
         ? Results.Json(new { error = error ?? "no data" }, statusCode: 404)
@@ -841,9 +876,10 @@ app.MapGet("/api/stocks/minutes", async (StockService stocks, ConfigStore cfg, s
 // Guba (East Money stock forum) latest posts for one stock code, e.g. "002317".
 app.MapGet("/api/guba", async (ConfigStore cfg, string? code, int? count) =>
 {
-    if (code is null || !cfg.Get().Widgets(enabledPagesOnly: true).Any(w => w.Type == "guba"
+    var current = cfg.Get();
+    if (!current.EnableOptionalInternetFeatures || code is null || !current.Widgets(enabledPagesOnly: true).Any(w => w.Type == "guba"
         && (w.Str("code") ?? "002317").Trim() == code)) return Results.NotFound();
-    var (posts, updated, error) = await GubaFeed.LatestAsync(code, count ?? 10);
+    var (posts, updated, error) = await GubaFeed.LatestAsync(code, current, count ?? 10);
     return posts is null
         ? Results.Json(new { error = error ?? "no data" }, statusCode: 404)
         : Results.Json(new { posts, updated, error });
@@ -860,8 +896,12 @@ app.MapPost("/api/phone-mic/mute", (bool? muted, PhoneMic mic) =>
 app.MapPost("/api/phone-mic/setup", async (ConfigStore cfg, CancellationToken ct) =>
 {
     if (!OperatingSystem.IsWindows()) return Results.Json(new PhoneDeviceSetup.Result(false, "The phone mic needs Windows."));
-    using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1) };
-    var r = await PhoneDeviceSetup.SetupMicAsync(cfg, PhoneDeviceSetup.PlaybackDevices, (url, t) => PhoneDeviceSetup.DownloadAsync(http, url, t), ct);
+    using var http = NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(cfg.Get()), timeout: TimeSpan.FromMinutes(1));
+    var r = await PhoneDeviceSetup.SetupMicAsync(cfg, PhoneDeviceSetup.PlaybackDevices,
+        (url, t) => cfg.Get().EnableOptionalInternetFeatures
+            ? PhoneDeviceSetup.DownloadAsync(http, url, t)
+            : Task.FromException<byte[]>(new InvalidOperationException("Optional internet features are disabled.")),
+        ct);
     return Results.Json(r);
 });
 app.MapPost("/api/phone/open", async (AdbReverse adb) => { await adb.OpenPanelAsync(); return Results.Ok(); });
@@ -1058,8 +1098,10 @@ app.MapGet("/api/ha/entities", async (HomeAssistant ha) => Results.Json(await ha
 // Settings › widget › Home Assistant dashboard: the dashboards and views to pick from (local only, like the entities)
 app.MapGet("/api/ha/dashboards", async (HomeAssistant ha) => Results.Json(await ha.ListDashboardsAsync()));
 // Settings › General › Home Assistant › Test (local only)
-app.MapPost("/api/ha/test", async (HomeAssistantConfig body) =>
-    Results.Json(new { result = await HomeAssistant.TestAsync(body.Url ?? "", body.Token ?? "") }));
+app.MapPost("/api/ha/test", async (HomeAssistantConfig body, ConfigStore cfg, CancellationToken ct) =>
+    !await NetworkGuard.CanConnectAsync(cfg.Get(), body.Url, ct)
+        ? Results.Json(new { result = "Optional internet features are disabled for non-local Home Assistant hosts" })
+        : Results.Json(new { result = await HomeAssistant.TestAsync(body.Url ?? "", body.Token ?? "") }));
 
 // MQTT (Settings › General › MQTT): the connection's state, and a one-off test with the settings on the page. Both are
 // local only (not on the Wi-Fi allow-list in Lan.cs): no phone widget reads the state yet. Neither answers with the broker's
@@ -1143,9 +1185,20 @@ app.MapGet("/api/mail", (MailMonitor mail, ConfigStore cfg, HttpResponse res) =>
     return Results.Json(new { enabled = m.Enabled, accounts = mail.Snapshot(m) });
 });
 app.MapPost("/api/mail/test", async (MailAccount body, ConfigStore cfg, CancellationToken ct) =>
-    Results.Json(await MailMonitor.TestAsync(MailConfig.ForTest(body, cfg.Get().Mail), ct)));
-app.MapPost("/api/websites/test", async (WebsiteSite body, CancellationToken ct) =>
-    Results.Json(await WebsiteMonitor.TestAsync(body, ct)));
+{
+    var all = cfg.Get();
+    var acct = MailConfig.ForTest(body, all.Mail);
+    if (acct is not null && !await NetworkGuard.CanConnectAsync(all, acct.Host, ct))
+        return Results.Json(new MailTestResult(false, "disabled", []));
+    return Results.Json(await MailMonitor.TestAsync(acct, ct));
+});
+app.MapPost("/api/websites/test", async (WebsiteSite body, ConfigStore cfg, CancellationToken ct) =>
+{
+    var all = cfg.Get();
+    if (!await NetworkGuard.CanConnectAsync(all, body.Url, ct))
+        return Results.Json(new WebsiteTestResult(false, null, null, "disabled", null));
+    return Results.Json(await WebsiteMonitor.TestAsync(body, ct, all));
+});
 // Jellyfin widget: titles, progress, who is playing on what, and poster ids; never the address, the key or a user's id.
 // The server is asked only while an enabled page shows the widget (JellyfinMonitor). The test, which asks the server typed
 // in Settings for its users, stays local.
@@ -1175,7 +1228,13 @@ app.MapPost("/api/computer-time/clear", (ComputerTime time) => time.Clear()
     ? Results.Json(new { ok = true })
     : Results.Json(new { error = "The recorded times could not be deleted from the disk yet; it tries again" }, statusCode: 503));
 app.MapPost("/api/mqtt/test", async (MqttConfig body, ConfigStore cfg, CancellationToken ct) =>
-    Results.Json(await MqttConnection.TestAsync(MqttConfig.ForTest(body, cfg.Get().Mqtt), ct)));
+{
+    var all = cfg.Get();
+    var m = MqttConfig.ForTest(body, all.Mqtt);
+    if (MqttConfig.CleanHost(m.Host) is { } cleanHost && !await NetworkGuard.CanConnectAsync(all, cleanHost, ct))
+        return Results.Json(new MqttTestResult(false, "disabled"));
+    return Results.Json(await MqttConnection.TestAsync(m, ct, all));
+});
 
 // Settings › General › Photo frame › Immich › Load albums (local only: not on the Wi-Fi allow-list). The key in the body
 // is used for this request only; the saved one stands in when the address is unchanged and the field was left empty.
@@ -1235,7 +1294,10 @@ app.MapGet("/api/obs", (ObsMonitor obs, ConfigStore cfg) => Results.Json(new
 app.MapPost("/api/obs/{action}", async (string action, string? scene, ObsMonitor obs) =>
     await obs.ActAsync(action, scene) is { } error ? Results.BadRequest(new { error }) : Results.Ok(new { ok = true }));
 // Settings › General › OBS › Test (local only: deliberately not under /api/obs, which the phone may reach over Wi-Fi)
-app.MapPost("/api/obs-test", async (ObsConfig body) => Results.Json(new { result = await ObsMonitor.TestAsync(body.Url, body.Password) }));
+app.MapPost("/api/obs-test", async (ObsConfig body, ConfigStore cfg, CancellationToken ct) =>
+    !await NetworkGuard.CanConnectAsync(cfg.Get(), string.IsNullOrWhiteSpace(body.Url) ? "ws://127.0.0.1:4455" : body.Url, ct)
+        ? Results.Json(new { result = "Optional internet features are disabled for non-local OBS hosts" })
+        : Results.Json(new { result = await ObsMonitor.TestAsync(body.Url, body.Password, cfg.Get(), ct) }));
 
 // Discord (widget): voice channel, mute / deafen, joinable voice channels, notifications; buttons only if a widget allows control.
 app.MapGet("/api/discord", (DiscordMonitor dc, ConfigStore cfg) => Results.Json(new
@@ -1451,7 +1513,7 @@ app.MapGet("/api/state", (long? ev, HttpContext ctx) =>
 // Everything State() reads is a singleton, so the root provider will do.
 var stateFrames = new StateFrameCache(() => State(app.Services, null), new JsonSerializerOptions(JsonSerializerDefaults.Web));
 var iosStateFrames = new StateFrameCache(() => State(app.Services, null, includeAndroid: false), new JsonSerializerOptions(JsonSerializerDefaults.Web));
-app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor sessions, GitHubMonitor gh, SpectrumAnalyzer spectrum,
+app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, GitHubMonitor gh, SpectrumAnalyzer spectrum,
     IHostApplicationLifetime life, ILogger<Program> log) =>
 {
     // Ends when the agent begins to stop, too: the server otherwise waits up to 30 s for this never-ending response
@@ -1524,8 +1586,7 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
             {
                 if (tick++ % 2 == 0)
                 {
-                    var cfg = configStore.Get();
-                    var work = WorkFeed.Build(sessions, gh, cfg.WorkBuddy, WorkBuddyHook.InstalledCached(), hermes: cfg.Hermes);
+                    var work = new { github = gh.Snapshot() };
                     var json = JsonSerializer.Serialize(work, opts);
                     if (json != lastWork) { lastWork = json; await Send("work", work); }
                 }
@@ -1560,164 +1621,8 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
     }
 });
 
-// Claude Code PermissionRequest hook (local only): waits for Allow / Deny from the phone, prints nothing otherwise.
-app.MapPost(ClaudeHook.Endpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
-{
-    JsonElement input;
-    try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
-    catch (JsonException) { return Results.Text(""); }
-    var output = await ClaudeHook.HandleAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
-    return output is null ? Results.Text("") : Results.Json(output);
-});
-// Claude Code Stop hook (local only): with Reply from the phone on, waits for a typed reply, prints nothing otherwise.
-app.MapPost(ClaudeHook.StopEndpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
-{
-    JsonElement input;
-    try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
-    catch (JsonException) { return Results.Text(""); }
-    var output = await ClaudeHook.HandleStopAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
-    return output is null ? Results.Text("") : Results.Json(output);
-});
-// Claude Code went on without the phone (answered in its own window): withdraw that card (local only)
-app.MapPost(ClaudeHook.ContinuedEndpoint, async (HttpRequest req, ApprovalStore approvals) =>
-{
-    try
-    {
-        using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted);
-        ClaudeHook.Continued(doc.RootElement, approvals);
-    }
-    catch (JsonException) { }
-    return Results.Text("");
-});
-app.MapAiActivity(Port); // Claude Code's tool calls, for the Pet widget (its own hook, off until installed)
 app.MapPetSprites(configDir); // the Pet widget's characters from PNG frames
-app.MapGet("/api/claude/hook", (ConfigStore cfg) =>
-{
-    // full paths are fine here: this endpoint answers the settings page on this computer only
-    var targets = ClaudeHook.AllTargets(cfg.Get().Claude);
-    // installed while any file has it, so Remove stays reachable when another file couldn't be written
-    return Results.Json(new { installed = targets.Any(t => t.Installed), path = ClaudeHook.SettingsPath, paths = targets });
-});
-app.MapPost("/api/claude/hook", (ConfigStore cfg) => ClaudeHook.ConfigureAll(true, Port, cfg.Get().Claude) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-app.MapDelete("/api/claude/hook", (ConfigStore cfg) => ClaudeHook.ConfigureAll(false, Port, cfg.Get().Claude) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
 
-// The recent messages and steps of one running Claude Code session, for the phone's session details. Off until the user
-// turns on Settings › Claude Code › "Show the conversation on the phone"; only a session the monitor currently sees.
-app.MapGet("/api/work/conversation", (string id, ConfigStore cfg, SessionMonitor sessions) =>
-{
-    // a session inside WSL keeps its chat file in the distro's home; a distro that stopped is not read (that would start it)
-    var home = sessions.ConversationHome(id, out var usable);
-    var (rows, claudeDir) = sessions.ConversationSource(id);
-    // a native extra-folder session is read from its own folder (ForPhone prefers claudeDir), so the WSL check doesn't apply
-    usable |= claudeDir is not null;
-    return Results.Json(ClaudeTranscript.ForPhone(cfg.Get().Claude.ShareConversation, usable ? rows : [], id, home, claudeDir));
-});
-
-// Codex uses the same PermissionRequest decision contract, through ~/.codex/hooks.json.
-app.MapPost(CodexHook.Endpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
-{
-    JsonElement input;
-    try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
-    catch (JsonException) { return Results.Text(""); }
-    var output = await CodexHook.HandleAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
-    return output is null ? Results.Text("") : Results.Json(output);
-});
-app.MapGet("/api/codex/hook", () => Results.Json(new { installed = CodexHook.Installed(), path = CodexHook.HooksPath }));
-app.MapPost("/api/codex/hook", (ConfigStore cfg) => CodexHook.Configure(true, Port, cfg.Get().Claude.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-app.MapDelete("/api/codex/hook", (ConfigStore cfg) => CodexHook.Configure(false, Port, cfg.Get().Claude.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-
-// Cursor beforeShellExecution / beforeMCPExecution hooks (local only): the same phone decision in Cursor's own shape.
-app.MapPost(CursorHook.Endpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
-{
-    JsonElement input;
-    try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
-    catch (JsonException) { return Results.Text(""); }
-    var output = await CursorHook.HandleAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
-    return output is null ? Results.Text("") : Results.Json(output);
-});
-// installing in the distros (projects opened over Remote - WSL run their hooks there) follows "Also watch Cursor in
-// WSL"; the distros installed to are recorded, so status and removal still find a hook there after turning it off
-app.MapGet("/api/cursor/hook", (ConfigStore cfg) => Results.Json(CursorHook.Status(cfg.Get().Cursor.WatchWsl)));
-app.MapPost("/api/cursor/hook", (ConfigStore cfg) => CursorHook.ConfigureAll(true, Port, cfg.Get().Claude.TimeoutSec, cfg.Get().Cursor.WatchWsl) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-app.MapDelete("/api/cursor/hook", (ConfigStore cfg) => CursorHook.ConfigureAll(false, Port, cfg.Get().Claude.TimeoutSec, cfg.Get().Cursor.WatchWsl) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-
-// WorkBuddy answers the same Claude-protocol PermissionRequest hook; its settings file is ~/.workbuddy/settings.json
-// and the endpoint is its own one, so WorkBuddy's prompts follow WorkBuddy's switches, not Claude's.
-app.MapPost(WorkBuddyHook.Endpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
-{
-    JsonElement input;
-    try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
-    catch (JsonException) { return Results.Text(""); }
-    var output = await ClaudeHook.HandleWorkBuddyAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
-    return output is null ? Results.Text("") : Results.Json(output);
-});
-// WorkBuddy's Elicitation hook (local only): a form or question while the user is away, which
-// otherwise just hangs the chat. Only the question text and the option labels are shown on the
-// phone; no answer in time leaves the form to WorkBuddy's own UI. The hook entry in the
-// settings file is set up by hand (see docs/WORKBUDDY.md).
-app.MapPost(WorkBuddyHook.ElicitationEndpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
-{
-    JsonElement input;
-    try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
-    catch (JsonException) { return Results.Text(""); }
-    var output = await WorkBuddyElicitation.HandleAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
-    return output is null ? Results.Text("") : Results.Json(output);
-});
-// The phone-safe facts (installed flag, approval switch) reach the phone inside the "work"
-// feed instead: this read would need the settings path in it (the local page names the file),
-// and that path carries the user's home folder — it never goes out, so the endpoint stays local.
-app.MapGet("/api/workbuddy/hook", () => Results.Json(new { installed = WorkBuddyHook.Installed(), path = WorkBuddyHook.SettingsPath }));
-app.MapPost("/api/workbuddy/hook", (ConfigStore cfg) => WorkBuddyHook.Configure(true, Port, cfg.Get().WorkBuddy.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-app.MapDelete("/api/workbuddy/hook", (ConfigStore cfg) => WorkBuddyHook.Configure(false, Port, cfg.Get().WorkBuddy.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-// What WorkBuddy's Allow always remembered, for the settings page's list, and Forget / Forget all. Settings page only:
-// not in Lan.AllowedOverLan or UsbLink's list, so the phone can neither read the workspace paths nor clear them.
-app.MapGet("/api/workbuddy/always", () => WorkBuddyAlways.ForSettings() is { } list
-    ? Results.Json(list) : Results.StatusCode(StatusCodes.Status500InternalServerError));
-app.MapDelete("/api/workbuddy/always", (string? key) => WorkBuddyAlways.ForgetFromSettings(key)
-    ? Results.Ok() : Results.StatusCode(StatusCodes.Status500InternalServerError));
-
-// GitHub Copilot CLI remote approval: the bridge registers a permissionRequest, polls it and may cancel it. These are webhook
-// paths (the webhook key reaches them over the Wi-Fi port); the decision itself only comes from the phone, below.
-app.MapPost(CopilotApprovals.Endpoint, async (HttpRequest req, CopilotApprovals copilot) =>
-{
-    if (await CopilotApprovals.ReadBody(req) is not { } body) return Results.BadRequest(new { error = "the body must be JSON of at most 64 KB" });
-    var (status, result) = copilot.Create(body);
-    return Results.Json(result, statusCode: status);
-});
-app.MapGet(CopilotApprovals.Endpoint + "/history", (CopilotApprovals copilot) => Results.Json(new { items = copilot.History() }));
-app.MapGet(CopilotApprovals.Endpoint + "/{id}", (string id, string? session, CopilotApprovals copilot) =>
-    copilot.Get(id, session) is { } state ? Results.Json(state) : Results.NotFound());
-app.MapDelete(CopilotApprovals.Endpoint + "/{id}", (string id, string? session, CopilotApprovals copilot) =>
-    copilot.Cancel(id, session) ? Results.Ok() : Results.NotFound());
-// Pi and Gentle Shell approve through a Pi extension PhoneBox writes into the agent's extensions folder: a tool call
-// that changes something waits for the phone, and only a Deny blocks it (no phone, no answer or PhoneBox closed leaves
-// the call alone, so the extension can stop a tool but never run one).
-app.MapPost(PiHook.Endpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
-{
-    JsonElement input;
-    try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
-    catch (JsonException) { return Results.Text(""); }
-    var output = await PiHook.HandleAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
-    return output is null ? Results.Text("") : Results.Json(output);
-});
-// installed while any agent folder has the file, so Remove stays reachable when one of them couldn't be written
-app.MapGet("/api/pi/hook", () =>
-{
-    var targets = PiHook.Targets();
-    return Results.Json(new
-    {
-        installed = targets.Any(t => t.Installed),
-        path = (targets.FirstOrDefault(t => t.Installed) ?? targets[0]).Path,
-        paths = targets,
-    });
-});
-app.MapPost("/api/pi/hook", (ConfigStore cfg) => PiHook.ConfigureAll(true, Port, cfg.Get().Claude.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-app.MapDelete("/api/pi/hook", (ConfigStore cfg) => PiHook.ConfigureAll(false, Port, cfg.Get().Claude.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-
-// Permission prompts waiting for the phone (posted by an AI coding agent hook).
-// now is this agent's clock in epoch ms: the phone's countdown and lock check compare the
-// cards' expiresAt against the agent's now (via its own clock plus the offset), so a phone
-// whose clock drifts neither locks a card early nor rings one back after it is gone.
 app.MapGet("/api/approvals", (ApprovalStore a) =>
     Results.Json(new { items = a.Snapshot(), now = a.AgentNow() }));
 app.MapPost("/api/approvals/{id}", (string id, string decision, string? value, ApprovalStore a) =>
@@ -1732,9 +1637,15 @@ app.MapGet("/api/spectrum", (SpectrumAnalyzer spectrum) =>
     return Results.Json(new { shown, active = spectrum.Active, fps = SpectrumAnalyzer.Fps, b = shown ? spectrum.Frame() : null });
 });
 
-// Output of a command widget (the command itself stays here).
+// Output of a command widget (the command itself stays here). HTTP GET never starts a process (B8-1 / B9-1).
 app.MapGet("/api/widget/{page}/{widget}", (string page, string widget, bool? force, CommandRunner runner) =>
-    runner.Get(page, widget, force == true) is { } r ? Results.Json(r) : Results.NotFound());
+    runner.GetSnapshot(page, widget) is { } r ? Results.Json(r) : Results.NotFound());
+
+app.MapPost("/api/widget/{page}/{widget}", (string page, string widget, bool? arm, string? op, string? lease, HttpContext ctx, ConfigStore cfg, CommandRunner runner) =>
+    RunCommandWidgetForPhoneAsync(cfg.Get(), runner, page, widget, arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase), lease, ctx));
+
+app.MapPost("/api/deck/command/{page}/{widget}", (string page, string widget, bool? arm, string? op, string? lease, HttpContext ctx, ConfigStore cfg, CommandRunner runner) =>
+    RunCommandWidgetForPhoneAsync(cfg.Get(), runner, page, widget, arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase), lease, ctx));
 
 app.MapGet("/api/config", (ConfigStore cfg, HttpRequest req, ShortcutIconUploads icons, SoundUploads sounds, WallpaperStore wallpaper, PagePictures pagePictures, FontStore font) =>
 {
@@ -1912,7 +1823,6 @@ app.MapPost("/api/volume", (int? level, string? op, AudioControl audio) =>
     return ok ? Results.Json(audio.Current()) : Results.BadRequest();
 });
 
-app.MapGet("/api/quotas", (QuotaMonitor q) => Results.Json(new { providers = q.Snapshot(), overview = q.Overview() }));
 app.MapGet("/api/llamaswap", (LlamaSwapMonitor m) =>
 {
     // the snapshot is taken on the refresh timer, but the in-flight list and its elapsed times come straight from
@@ -1942,13 +1852,10 @@ app.MapGet("/api/llamaswap", (LlamaSwapMonitor m) =>
     });
 });
 
-app.MapGet("/api/work", (SessionMonitor s, GitHubMonitor gh, ConfigStore cfg) =>
-{
-    var c = cfg.Get();
-    return Results.Json(WorkFeed.Build(s, gh, c.WorkBuddy, WorkBuddyHook.InstalledCached(), hermes: c.Hermes));
-});
+app.MapGet("/api/work", (GitHubMonitor gh) => Results.Json(new { github = gh.Snapshot() }));
 
-app.MapGet("/api/proxy", (string? url, CancellationToken ct) => WidgetFeedProxy.FetchAsync(url, ct));
+app.MapGet("/api/proxy", (string? url, ConfigStore cfg, CancellationToken ct) =>
+    WidgetFeedProxy.FetchAsync(url, cfg.Get(), ct));
 
 app.MapGet("/api/procs", (ProcessMonitor procs, int? top) =>
 {
@@ -2077,9 +1984,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
 // move them (#682). A development agent does neither.
 if (!endpoint.FromArgument)
 {
-    app.Lifetime.ApplicationStarted.Register(() => HookPorts.NoteRunningPort(configDir, Port, app.Logger));
-    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
-        HookPorts.Move(configDir, Port, HookPorts.Kinds(configStore.Get()), app.Logger)));
+    app.Lifetime.ApplicationStarted.Register(() => AgentEndpoint.NoteRunningPort(configDir, Port));
 }
 if (lanPortProblem is not null)
     app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogWarning(
@@ -2108,7 +2013,7 @@ var restartUnderServiceManager = false;
 if (AppRestart.Requested && (AppRestart.Executable ?? Environment.ProcessPath) is { } exe)
 {
     if (AppRestart.ServiceManaged(Environment.GetEnvironmentVariable, Environment.ProcessId, AppRestart.ParentName)) restartUnderServiceManager = true;
-    else System.Diagnostics.Process.Start(AppRestart.StartInfo(exe, args));
+    else ToolProcess.StartLocalProcess(AppRestart.StartInfo(exe, args));
 }
 Environment.ExitCode = HostFailure.ExitCodeFor(restartUnderServiceManager, hostFailure.Failures.Count > 0);
 
@@ -2118,8 +2023,13 @@ static void AddMonitor<T>(IServiceCollection s) where T : class, IHostedService
     s.AddHostedService(sp => sp.GetRequiredService<T>());
 }
 
-/// <summary>Body of POST /api/pair/claim.</summary>
-internal sealed record PairClaim(string? Code);
+/// <summary>Body of POST /api/pair/claim, POST /api/pair/exchange, POST /api/pair/confirm.</summary>
+internal sealed record PairClaim(
+    string? Code = null,
+    string? ClientNonce = null,
+    string? ClientProof = null,
+    string? ConfirmProof = null,
+    string? ObservedFingerprint = null);
 
 /// <summary>Body of POST /api/conversation/process.</summary>
 internal sealed record HomeAssistantVoiceRequest(string? Text);
@@ -2388,24 +2298,96 @@ public partial class Program
     /// a claim still waiting for its body when Wi-Fi is turned off is refused and does not use up the code.
     /// </summary>
     internal static async Task<IResult> ClaimPairingAsync(HttpRequest req, ConfigStore cfg, PairingCodes codes,
-        System.Security.Cryptography.X509Certificates.X509Certificate2? lanCert, int lanPort, ILogger log)
+        System.Security.Cryptography.X509Certificates.X509Certificate2? lanCert, int lanPort, ILogger log, bool manualOnly = false, string? mode = null)
     {
         if (!cfg.Get().Lan.Enabled || lanCert is null || req.ContentLength is > 1024) return Results.StatusCode(StatusCodes.Status403Forbidden);
-        var code = await PairingCodes.ReadClaimCodeAsync(req);
-        var lan = cfg.Get().Lan;
-        if (!lan.Enabled || code is null || !codes.Claim(code, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        log.LogInformation("phone paired over Wi-Fi ({Model})", req.Headers["X-PhoneBox-Model"].ToString());
-        return Results.Json(new
+        var remoteIp = req.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
+        var effectiveMode = mode ?? (manualOnly ? "manual" : "qr");
+        if (effectiveMode == "qr")
         {
-            enabled = true,
-            pc = Environment.MachineName,
-            port = lanPort,
-            token = lan.Token,
-            fingerprint = Lan.Fingerprint(lanCert),
-            hosts = Lan.Addresses(lan.ExtraHosts),
-            macs = WakeOnLan.LocalMacs(),
-        });
+            var code = await PairingCodes.ReadClaimCodeAsync(req);
+            var lan = cfg.Get().Lan;
+            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (!lan.Enabled || code is null || !codes.Claim(code, nowMs))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            log.LogInformation("phone paired over Wi-Fi via QR ({Model})", req.Headers["X-PhoneBox-Model"].ToString());
+            return Results.Json(new
+            {
+                enabled = true,
+                method = "QR",
+                pc = Environment.MachineName,
+                port = lanPort,
+                token = lan.Token,
+                fingerprint = Lan.Fingerprint(lanCert),
+                hosts = Lan.Addresses(lan.ExtraHosts),
+                macs = WakeOnLan.LocalMacs(),
+            });
+        }
+
+        var body = await PairingCodes.ReadClaimBodyAsync(req);
+        var lanCfg = cfg.Get().Lan;
+        if (!lanCfg.Enabled || body is null)
+            return Results.StatusCode(StatusCodes.Status400BadRequest);
+
+        var backoffMs = codes.GetManualBackoffMs();
+        if (backoffMs > 0)
+            await Task.Delay(backoffMs, req.HttpContext.RequestAborted);
+
+        var serverFp = Lan.Fingerprint(lanCert);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        // B-S1b: legacy requests containing only { code } (without clientNonce + clientProof or confirmProof)
+        // are unconditionally rejected and NEVER issue a session token.
+        if (!string.IsNullOrWhiteSpace(body.Code)
+            && (string.IsNullOrWhiteSpace(body.ClientNonce) || string.IsNullOrWhiteSpace(body.ClientProof)))
+        {
+            codes.RejectLegacyManualCodeAttempt(now, remoteIp);
+            return Results.Json(new { error = "Manual pairing requires PBKDF2-HMAC-SHA256 certificate proof and SAS confirmation" }, statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (effectiveMode is "confirm" or "manual" && !string.IsNullOrWhiteSpace(body.ConfirmProof))
+        {
+            if (effectiveMode == "exchange")
+                return Results.StatusCode(StatusCodes.Status400BadRequest);
+            if (!codes.ConfirmManual(body.ConfirmProof, now, remoteIp))
+                return Results.StatusCode(StatusCodes.Status401Unauthorized);
+            log.LogInformation("phone paired over Wi-Fi via manual code + SAS ({Model})", req.Headers["X-PhoneBox-Model"].ToString());
+            return Results.Json(new
+            {
+                enabled = true,
+                method = "manual code + SAS",
+                pc = Environment.MachineName,
+                port = lanPort,
+                token = lanCfg.Token,
+                fingerprint = serverFp,
+                hosts = Lan.Addresses(lanCfg.ExtraHosts),
+                macs = WakeOnLan.LocalMacs(),
+            });
+        }
+
+        if (effectiveMode is "exchange" or "manual"
+            && !string.IsNullOrWhiteSpace(body.ClientNonce)
+            && !string.IsNullOrWhiteSpace(body.ClientProof))
+        {
+            var outcome = codes.ExchangeManual(body.ClientNonce, body.ClientProof, serverFp, now, remoteIp);
+            if (!outcome.Ok)
+                return Results.StatusCode(StatusCodes.Status401Unauthorized);
+            return Results.Json(new
+            {
+                enabled = true,
+                requiresConfirmation = true,
+                serverNonce = outcome.ServerNonce,
+                serverProof = outcome.ServerProof,
+                pc = Environment.MachineName,
+                port = lanPort,
+                fingerprint = serverFp,
+                hosts = Lan.Addresses(lanCfg.ExtraHosts),
+                macs = WakeOnLan.LocalMacs(),
+            });
+        }
+
+        codes.RejectLegacyManualCodeAttempt(now, remoteIp);
+        return Results.StatusCode(StatusCodes.Status400BadRequest);
     }
 
     internal static bool IsInvalidActionId(string? id) =>
@@ -2498,10 +2480,64 @@ public partial class Program
     /// one key in a second answer 429. Destructive actions and terminal commands require a single-use server-issued
     /// challenge lease (<paramref name="arm"/> then <paramref name="lease"/>).
     /// </summary>
+    internal static async Task<IResult> RunCommandWidgetForPhoneAsync(
+        AgentConfig cfg,
+        CommandRunner runner,
+        string page,
+        string widget,
+        bool arm = false,
+        string? lease = null,
+        HttpContext? ctx = null,
+        SecurityRejectionLog? securityLog = null,
+        ActionConfirmations? confirmations = null,
+        string? clientIp = null,
+        string? device = null)
+    {
+        var (ip, dev) = ctx is not null ? SecurityRejectionLog.CallerOf(ctx) : (clientIp ?? "127.0.0.1", device ?? "local");
+        var callerDevice = string.IsNullOrWhiteSpace(device) ? dev : device;
+        var callerIp = string.IsNullOrWhiteSpace(clientIp) ? ip : clientIp;
+        var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : (ctx?.Request.Headers["X-PhoneBox-Lease"].ToString().Trim() ?? "");
+        var conf = confirmations ?? ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+        var secLog = securityLog ?? SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
+        var targetId = $"{page}/{widget}";
+        var leaseKey = UserCommandGate.FormatLeaseTarget("command-widget", targetId);
+
+        if (runner.GetSnapshot(page, widget) is null)
+            return Results.NotFound();
+
+        if (arm)
+        {
+            var issued = conf.Arm(leaseKey, callerDevice);
+            return Results.Ok(new { ok = true, armed = true, lease = issued, challenge = issued, targetId, ttlMs = ActionConfirmations.DefaultTtlMs });
+        }
+
+        var (decision, res) = await runner.RunConfirmedAsync(page, widget, leaseToken, callerDevice, callerIp, conf, secLog);
+        if (!decision.Approved)
+        {
+            var issuedChallenge = decision.ErrorCode == SecurityRejectionLog.MissingConfirmation
+                ? conf.Arm(leaseKey, callerDevice)
+                : null;
+            return Results.Json(new
+            {
+                ok = false,
+                error = decision.Message,
+                reason = decision.ErrorCode,
+                confirmRequired = true,
+                confirmationRequired = true,
+                lease = issuedChallenge,
+                challenge = issuedChallenge,
+                targetId,
+                ttlMs = ActionConfirmations.DefaultTtlMs,
+            }, statusCode: StatusCodes.Status428PreconditionRequired);
+        }
+        return res is not null ? Results.Json(res) : Results.NotFound();
+    }
+
     internal static IResult RunShortcutForPhone(AgentConfig cfg, string id, ILogger log, PushStore push, AudioControl audio, bool hold = false,
         string? value = null, ValueRateGate? gate = null, string? lease = null, bool arm = false,
         SecurityRejectionLog? securityLog = null, ActionConfirmations? confirmations = null,
-        string? clientIp = null, string? device = null, bool rawCommandAttempt = false)
+        string? clientIp = null, string? device = null, bool rawCommandAttempt = false,
+        IUserCommandGate? userGate = null)
     {
         var secLog = securityLog ?? SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
         var conf = confirmations ?? ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
@@ -2560,20 +2596,36 @@ public partial class Program
         if (arm)
         {
             var issued = conf.Arm(leaseKey, callerDevice);
-            return Results.Ok(new { armed = true, lease = issued, targetId = target.Id, ttlMs = ActionConfirmations.DefaultTtlMs });
+            return Results.Ok(new { armed = true, lease = issued, challenge = issued, targetId = target.Id, ttlMs = ActionConfirmations.DefaultTtlMs });
         }
-        if (Shortcuts.RequiresConfirmation(cfg, target))
+        var activeGate = userGate ?? UserCommandGate.Current;
+        if (Shortcuts.RequiresConfirmation(cfg, target) && ReferenceEquals(activeGate, UserCommandGate.Shared))
         {
             if (!conf.TryConsume(lease, leaseKey, callerDevice, out var runReason))
             {
                 var evtType = Shortcuts.EventTypeFor(target);
                 secLog.Record(target.Id, runReason, clientIp, callerDevice, cfg, evtType);
-                return Results.Json(new { error = Shortcuts.ConfirmationRequiredMessage, reason = runReason, confirmRequired = true }, statusCode: StatusCodes.Status403Forbidden);
+                var issuedChallenge = runReason == SecurityRejectionLog.MissingConfirmation
+                    ? conf.Arm(leaseKey, callerDevice)
+                    : null;
+                return Results.Json(new
+                {
+                    error = Shortcuts.ConfirmationRequiredMessage,
+                    reason = runReason,
+                    confirmRequired = true,
+                    confirmationRequired = true,
+                    lease = issuedChallenge,
+                    challenge = issuedChallenge,
+                    targetId = target.Id,
+                    ttlMs = ActionConfirmations.DefaultTtlMs,
+                }, statusCode: StatusCodes.Status428PreconditionRequired);
             }
         }
         if (value is not null && !(gate ?? ValueRateGate.Shared).TryTake(id))
             return Results.Json(new { error = $"At most {ValueRateGate.PerSecond} values a second for one shortcut." }, statusCode: StatusCodes.Status429TooManyRequests);
-        return Shortcuts.Run(cfg, id, log, push, audio, hold, number, confirmed: true, origin: "phone") is { } error ? Results.Problem(HintOrGeneric(error)) : Results.Ok();
+        return Shortcuts.Run(cfg, id, log, push, audio, hold, number, confirmed: true, origin: "phone", gate: activeGate, lease: lease, device: callerDevice) is { } error
+            ? Results.Problem(HintOrGeneric(error))
+            : Results.Ok();
     }
 
     /// <summary>

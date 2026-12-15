@@ -284,12 +284,12 @@ public sealed partial class DiscordMonitor
                     // one (Discord stays single-instance). A fixed path; nothing from the request.
                     var update = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), folder, "Update.exe");
                     if (!File.Exists(update)) return;
-                    var start = new ProcessStartInfo(update) { UseShellExecute = false, CreateNoWindow = true };
+                    var start = ToolProcess.CreateLocalStartInfo(update, useShellExecute: false, createNoWindow: true);
                     start.ArgumentList.Add("--processStart");
                     start.ArgumentList.Add(process + ".exe");
                     // It hands over to the running Discord and exits at once. One that hangs is ended after 15 s, or
                     // when the agent stops, so it is never left behind.
-                    using var updater = Process.Start(start);
+                    using var updater = ToolProcess.StartLocalProcess(start);
                     if (updater is null) return;
                     using var wait = CancellationTokenSource.CreateLinkedTokenSource(_life);
                     wait.CancelAfter(TimeSpan.FromSeconds(15));

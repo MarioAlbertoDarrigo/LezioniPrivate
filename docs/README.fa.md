@@ -36,8 +36,8 @@
 وضعیت رایانه و نشست‌های کدنویسی هوش مصنوعی را پایش کنید، موسیقی را کنترل کنید و با لمس از طریق USB یا Wi-Fi فرمان بدهید.</p>
 
 <p align="center">
-  <a href="https://ersinkoc.github.io/phonebox/"><b>آزمایش پیش‌نمایش زنده</b></a> ·
-  <a href="https://github.com/ersinkoc/phonebox/releases/latest"><b>دانلود</b></a>
+  <a href="https://github.com/MarioAlbertoDarrigo/LezioniPrivate"><b>آزمایش پیش‌نمایش زنده</b></a> ·
+  <a href="https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/latest"><b>دانلود</b></a>
 </p>
 
 <p align="center"><img src="hero-0.6.png" width="900" alt="سه گوشی اندروید در حال نمایش صفحات خودکارسازی، خانه و برنامه‌ریز PhoneBox"></p>
@@ -62,13 +62,13 @@
 در Windows 10 یا 11 نسخه x64، این دستور را در PowerShell اجرا کنید.
 
 ```powershell
-irm https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.ps1 | iex
+irm https://raw.githubusercontent.com/MarioAlbertoDarrigo/LezioniPrivate/main/setup.ps1 | iex
 ```
 
 در Linux یا macOS، این دستور را با حساب کاربری عادی خود اجرا کنید.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MarioAlbertoDarrigo/LezioniPrivate/main/setup.sh | bash
 ```
 
 نصب‌کننده چک‌سام نسخه را بررسی کرده و صفحه تنظیمات را باز می‌کند. همچنین می‌تواند برنامه گوشی را از طریق USB نصب کند. برای به‌روزرسانی یا تعمیر با حفظ تنظیمات و دستگاه‌های جفت‌شده، دوباره اجرا کنید.

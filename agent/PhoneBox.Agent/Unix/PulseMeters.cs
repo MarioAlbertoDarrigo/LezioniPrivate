@@ -68,13 +68,11 @@ internal sealed class PulseMeters : IDisposable
         Process? process = null;
         try
         {
-            var psi = new ProcessStartInfo(path)
-            {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                WorkingDirectory = AppPaths.NeutralCwd,
-            };
+            var psi = ToolProcess.CreateLocalStartInfo(path,
+                useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true,
+                workingDirectory: AppPaths.NeutralCwd);
             foreach (var a in args) psi.ArgumentList.Add(a);
-            process = Process.Start(psi);
+            process = ToolProcess.StartLocalProcess(psi);
             if (process is null) return null;
             _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
             return new(process.StandardOutput.BaseStream, () =>

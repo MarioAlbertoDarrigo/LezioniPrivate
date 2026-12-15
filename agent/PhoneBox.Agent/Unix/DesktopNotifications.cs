@@ -99,16 +99,13 @@ internal sealed partial class DesktopNotifications : IDisposable
     /// <summary>dbus-monitor on the session bus with the Notify match; lines to <paramref name="line"/>.</summary>
     private static IDisposable? Watch(string tool, Action<string> line, Action ended)
     {
-        var psi = new ProcessStartInfo(tool)
-        {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true,
-            WorkingDirectory = AppPaths.NeutralCwd,
-            ArgumentList = { "--session", NotifyMatch }
-        };
+        var psi = ToolProcess.CreateLocalStartInfo(tool,
+            useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true,
+            workingDirectory: AppPaths.NeutralCwd, argumentList: ["--session", NotifyMatch]);
         Process? process = null;
         try
         {
-            process = Process.Start(psi);
+            process = ToolProcess.StartLocalProcess(psi);
             if (process is null) return null;
             var p = process;
             _ = p.StandardError.ReadToEndAsync();

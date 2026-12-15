@@ -50,10 +50,11 @@ internal sealed class RealEqualizerSystem : IEqualizerSystem
         var pid = 0; // read once: the exit handler may dispose the process at any moment after it starts
         try
         {
-            var psi = new ProcessStartInfo(path) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
-                RedirectStandardError = true, WorkingDirectory = AppPaths.NeutralCwd };
+            var psi = ToolProcess.CreateLocalStartInfo(path,
+                useShellExecute: false, redirectStandardInput: true, redirectStandardOutput: true,
+                redirectStandardError: true, workingDirectory: AppPaths.NeutralCwd);
             foreach (var a in args) psi.ArgumentList.Add(a);
-            process = Process.Start(psi);
+            process = ToolProcess.StartLocalProcess(psi);
             if (process is null) return null;
             var id = pid = process.Id;
             _children[id] = process; // before the exit handler can look for it

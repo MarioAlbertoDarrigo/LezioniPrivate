@@ -461,7 +461,6 @@ public sealed class BrowserPanelUnitTests
     [InlineData("/api/media/play")]
     [InlineData("/api/volume")]
     [InlineData("/api/approvals/abc")]
-    [InlineData("/api/quotas")]
     [InlineData("/api/art")]
     [InlineData("/api/controls/state")]
     [InlineData("/api/controls/command/volume")]

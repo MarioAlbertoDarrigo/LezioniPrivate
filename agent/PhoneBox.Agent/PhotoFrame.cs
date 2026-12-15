@@ -107,6 +107,7 @@ public sealed partial class PhotoFrame(ConfigStore config, ILogger<PhotoFrame> l
     {
         if (cfg.Source == PhotoFrameConfig.SourceImmich)
             return ImmichClient.ParseServer(cfg.ImmichUrl) is { } server && cfg.ImmichKey.Length > 0 && cfg.ImmichAlbum.Length > 0
+                && NetworkGuard.IsAllowed(config.Get(), cfg.ImmichUrl)
                 ? new ImmichSource(this, server, cfg.ImmichKey, cfg.ImmichAlbum) : null;
         return string.IsNullOrWhiteSpace(cfg.Folder) ? null : new FolderSource(this, log, cfg.Folder.Trim(), cfg.Subfolders);
     }
@@ -543,10 +544,10 @@ public sealed partial class PhotoFrame(ConfigStore config, ILogger<PhotoFrame> l
         var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "phonebox-photo-" + Guid.NewGuid().ToString("N") + ".jpg");
         try
         {
-            var psi = new ProcessStartInfo("/usr/bin/sips") { UseShellExecute = false };
+            var psi = ToolProcess.CreateLocalStartInfo("/usr/bin/sips", useShellExecute: false);
             foreach (var a in new[] { "-Z", LongEdge.ToString(System.Globalization.CultureInfo.InvariantCulture), "-s", "format", "jpeg", "-s", "formatOptions", "85", path, "--out", tmp })
                 psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi);
+            using var p = ToolProcess.StartLocalProcess(psi);
             if (p is null) return null;
             // killed when the request goes away or after 20 s, so an abandoned conversion doesn't hold the queue
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);

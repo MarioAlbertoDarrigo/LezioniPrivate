@@ -40,7 +40,7 @@ public sealed class PlexControlTests
         }
         public void Write(string? url, string? token, string? extra = null, string? pages = null)
         {
-            File.WriteAllText(ConfigPath, "{\"controls\":" + JsonSerializer.Serialize(new { plexUrl = url, plexToken = token }).TrimEnd('}') + (extra ?? "") + "},\"pages\":" + (pages ?? BothWidgets) + "}");
+            File.WriteAllText(ConfigPath, "{\"enableOptionalInternetFeatures\":true,\"controls\":" + JsonSerializer.Serialize(new { plexUrl = url, plexToken = token }).TrimEnd('}') + (extra ?? "") + "},\"pages\":" + (pages ?? BothWidgets) + "}");
             File.SetLastWriteTimeUtc(ConfigPath, DateTime.UtcNow.AddSeconds(Interlocked.Increment(ref _writes)));
         }
         private static int _writes;
@@ -884,6 +884,7 @@ public sealed class PlexControlTests
         using var fixture = new Fixture(extra: Actions("""{"id":"pl1","label":"Chill","kind":"plex-playlist","target":"12"}"""));
         File.WriteAllText(fixture.ConfigPath, JsonSerializer.Serialize(new
         {
+            enableOptionalInternetFeatures = true,
             controls = new { plexUrl = "https://plex.example.test:8443", plexToken = Token, actions = new[] { new { id = "pl1", label = "Chill", kind = "plex-playlist", target = "12", enabled = true } } },
             pages = new[] { new { id = "p1", enabled = true, widgets = new[] { new { id = "w1", type = "plex-playlists", x = 0, y = 0, w = 2, h = 2 } } } },
         }));

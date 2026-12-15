@@ -432,7 +432,7 @@ body.night #navCard, body.night #navChip { display: none; }
 .w-clock { display: flex; flex-direction: column; justify-content: center; padding-inline-start: 2px; text-align: start; }
 .w-clock.clock-centered { padding-inline: 2px; text-align: center; }
 .w-clock.clock-centered > .status, .w-clock.clock-centered > .wx { align-self: center; width: fit-content; max-width: 100%; }
-.status { font-size: 11.5px; font-size: clamp(10px, 5cqh, 12.5px); color: var(--muted); display: flex; align-items: center; gap: 5px; letter-spacing: .02em; white-space: nowrap; overflow: hidden; }
+.status { position: relative; z-index: 1; font-size: 11.5px; font-size: clamp(10px, 5cqh, 12.5px); color: var(--muted); display: flex; align-items: center; gap: 5px; letter-spacing: .02em; white-space: nowrap; overflow: hidden; }
 .status .sep { color: var(--dim); }
 .status .qm b { font-weight: 600; }
 .status .qm .sep { margin-right: 5px; }
@@ -757,7 +757,7 @@ body.offline .w-media.phone-song .offline-msg { display: none; }
 /* ---------- sessions & GitHub ---------- */
 .w-sessions, .w-github, .w-gitea { padding: 10px 12px; display: flex; flex-direction: column; }
 .w-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; min-width: 0; }
-/* The WorkBuddy light: one dot in this widget's own header instead of a band across every screen. It has no transition
+/* The status light: one dot in this widget's own header instead of a band across every screen. It has no transition
    and no animation on purpose — a colour that moves is a second thing to look at, and the point is to be read from the
    edge of the eye. It takes the theme's own green and red plus one amber step, so a theme that redefines --ok / --err
    carries the dot with it, and the script keeps it out of the DOM entirely while the switch behind it is off. */
@@ -792,7 +792,7 @@ html.beat-3 .sess.busy .st, html.beat-4 .sess.shell .st, html.beat-2 .sess.waiti
 .sess-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sess .nm { min-width: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sess-meta { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The row's own step rendering (workBuddy.progressDetail): compact is one segment bar, full is the
+/* The row's own step rendering (progressDetail): compact is one segment bar, full is the
    checklist itself. Both live inside sess-main so they wrap with it, and the grid row grows only
    when a switch actually puts steps there — a row with no list stays 44px. Colours reuse the dot's
    own palette: the finished step is the completed dot's green, the running one the busy amber, the
@@ -1331,7 +1331,7 @@ html.beat-4 .obs-pill.on .obs-led { box-shadow: 0 0 34px rgba(239, 68, 68, .9); 
 .obs-scene { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--muted); }
 .obs-scene b { color: var(--text); font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* WorkBuddy step list in session details panel */
+/* Step list in session details panel */
 .session-section { margin: 12px 0 4px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .session-steps { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 0; }
 .step-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12px; }
@@ -2238,7 +2238,6 @@ body[data-theme="white"] .cpt-bar { background: var(--line); }
 .ap-logo.opencode { color: #a78bfa; }
 .ap-logo.codex { color: #67e8f9; }
 .ap-logo.claude { color: #d97757; }
-.ap-logo.workbuddy { color: #34d399; }
 .ap-logo.agent { color: #a78bfa; }
 .ap-sep { color: var(--dim); }
 .ap-context { min-width: 0; display: flex; align-items: baseline; gap: 7px; font-size: 12px; color: var(--muted); }

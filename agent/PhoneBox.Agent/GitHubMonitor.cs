@@ -52,17 +52,23 @@ public sealed class GitHubMonitor(ILogger<GitHubMonitor> log, ConfigStore? confi
     internal static bool NotesWantedBy(AgentConfig? c) =>
         c?.Widgets(enabledPagesOnly: true).Any(w => w.Type == "github" && w.Bool("notifications") == true) == true;
 
+    internal static bool EnabledBy(AgentConfig? c) =>
+        c is { EnableOptionalInternetFeatures: true } && c.Widgets(enabledPagesOnly: true).Any(w => w.Type == "github");
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         await Task.Delay(3000, ct);
         while (!ct.IsCancellationRequested)
         {
-            try { _snap = await Fetch(NotesWanted, ct); }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-            catch (Exception ex)
+            if (EnabledBy(config?.Get()))
             {
-                log.LogDebug("github: {Msg}", ex.Message);
-                _snap = (_snap ?? new GhSnapshot(null, 0, [], [], null, null)) with { Error = ex.Message };
+                try { _snap = await Fetch(NotesWanted, ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception ex)
+                {
+                    log.LogDebug("github: {Msg}", ex.Message);
+                    _snap = (_snap ?? new GhSnapshot(null, 0, [], [], null, null)) with { Error = ex.Message };
+                }
             }
             await Wake.Delay(TimeSpan.FromMinutes(3), ct);
         }
@@ -133,7 +139,7 @@ public sealed class GitHubMonitor(ILogger<GitHubMonitor> log, ConfigStore? confi
 
     internal static Task<string> Gh(string[] args, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo("gh");
+        var psi = ToolProcess.CreateLocalStartInfo("gh");
         foreach (var a in args) psi.ArgumentList.Add(a);
         return RunGh(psi, ct);
     }

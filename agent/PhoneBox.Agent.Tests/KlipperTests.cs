@@ -329,7 +329,7 @@ public sealed class KlipperTests : IDisposable
         Task<IPAddress[]> Public(string _, CancellationToken __) => Task.FromResult(new[] { IPAddress.Parse("8.8.8.8"), IPAddress.Parse("64:ff9b::808:808") });
         await Assert.ThrowsAsync<KlipperMonitor.NotLocalException>(() => KlipperMonitor.LocalAddressesAsync("printer.test", Public, CancellationToken.None));
         Task<IPAddress[]> Mixed(string _, CancellationToken __) => Task.FromResult(new[] { IPAddress.Parse("8.8.8.8"), IPAddress.Parse("192.168.1.40") });
-        Assert.Equal([IPAddress.Parse("192.168.1.40")], await KlipperMonitor.LocalAddressesAsync("printer.test", Mixed, CancellationToken.None));
+        await Assert.ThrowsAsync<KlipperMonitor.NotLocalException>(() => KlipperMonitor.LocalAddressesAsync("printer.test", Mixed, CancellationToken.None));
     }
 
     [Fact]

@@ -124,4 +124,26 @@ public sealed record AgentEndpoint(int Port = AgentEndpoint.DefaultPort, bool Fr
         }
         return ok;
     }
+
+    internal const string RunningPortFile = "running-port";
+
+    internal static int? ReadRunningPort(string path)
+    {
+        try
+        {
+            return int.TryParse(File.ReadAllText(path).Trim(), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var p) && Valid(p) ? p : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal static void NoteRunningPort(string configDir, int port)
+    {
+        try
+        {
+            Directory.CreateDirectory(configDir);
+            File.WriteAllText(Path.Combine(configDir, RunningPortFile), port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 }

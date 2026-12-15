@@ -195,13 +195,16 @@ public sealed class MailMonitor(ConfigStore config, ILogger<MailMonitor> log) : 
     /// <summary>One count of <paramref name="a"/>: sign in, STATUS (UNSEEN) for each folder, sign out.</summary>
     internal async Task<MailAccountStatus> CountAsync(MailAccount a, CancellationToken ct)
     {
-        var (ok, kind, folders) = await CountFoldersAsync(a, CertificateCheck, ct);
+        var cfg = config.Get();
+        if (!await NetworkGuard.CanConnectAsync(cfg, a.Host, ct))
+            return new(a.Name!, Error, "disabled", 0, [], DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var (ok, kind, folders) = await CountFoldersAsync(a, CertificateCheck, ct, NetworkGuard.IsInternetAllowed(cfg));
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         return new(a.Name!, ok ? Ok : Error, kind, folders.Sum(f => f.Unread), folders, now);
     }
 
     private static async Task<(bool Ok, string? Kind, List<MailFolderCount> Folders)> CountFoldersAsync(MailAccount a,
-        RemoteCertificateValidationCallback? check, CancellationToken ct)
+        RemoteCertificateValidationCallback? check, CancellationToken ct, bool allowInternet = true)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(CountLimit);
@@ -211,8 +214,9 @@ public sealed class MailMonitor(ConfigStore config, ILogger<MailMonitor> log) : 
         try
         {
             if (string.IsNullOrEmpty(a.Password)) return (false, "auth", folders);
-            // TLS from the start, or STARTTLS that must succeed: never a plain connection
-            await client.ConnectAsync(a.Host!, a.Port, a.StartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect, deadline.Token);
+            // Connect socket via NetworkGuard to the verified IP, then pass the connected socket + hostname for TLS SNI
+            using var socket = await NetworkGuard.ConnectSocketAsync(a.Host!, a.Port, allowInternet, ct: deadline.Token);
+            await client.ConnectAsync(socket, a.Host!, a.Port, a.StartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect, deadline.Token);
             // one sign-in attempt: given a user name and a password, MailKit tries each SASL mechanism the server offers and
             // then LOGIN, so one wrong password could count as three failures towards the server's lockout
             if (OneMechanism(client.AuthenticationMechanisms) is { } mechanism)
