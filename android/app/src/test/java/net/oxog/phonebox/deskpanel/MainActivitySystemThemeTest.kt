@@ -35,6 +35,13 @@ class MainActivitySystemThemeTest {
         return method.invoke(bridge, key ?: field.get(activity) as String) as String
     }
 
+    private fun setSystemFontScale(activity: MainActivity, web: WebView, enabled: Boolean, key: String? = null) {
+        val bridge: Any = shadowOf(web).getJavascriptInterface("Android")
+        val field = MainActivity::class.java.getDeclaredField("bridgeKey").apply { isAccessible = true }
+        val method = bridge.javaClass.getMethod("setSystemFontScale", String::class.java, Boolean::class.javaPrimitiveType)
+        method.invoke(bridge, key ?: field.get(activity) as String, enabled)
+    }
+
     @Test
     fun reportsALightPhone() = withPanel("notnight") { activity, web ->
         assertEquals("light", systemTheme(activity, web))
@@ -56,5 +63,24 @@ class MainActivitySystemThemeTest {
         activity.onConfigurationChanged(Configuration(activity.resources.configuration))
         assertEquals("window.onAndroidTheme && window.onAndroidTheme()", shadowOf(web).lastEvaluatedJavascript)
         assertEquals("dark", systemTheme(activity, web))
+    }
+
+    @Test
+    fun textZoomFollowsSystemFontScaleUnlessPinnedTo100() = withPanel("notnight") { activity, web ->
+        assertEquals(100, web.settings.textZoom)
+        val scaledConfig = Configuration(activity.resources.configuration).apply { fontScale = 1.3f }
+        activity.resources.updateConfiguration(scaledConfig, activity.resources.displayMetrics)
+        activity.onConfigurationChanged(scaledConfig)
+        assertEquals(130, web.settings.textZoom)
+
+        // Pinning to 100 disables system font scaling
+        setSystemFontScale(activity, web, false)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(100, web.settings.textZoom)
+
+        // Re-enabling restores system fontScale
+        setSystemFontScale(activity, web, true)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(130, web.settings.textZoom)
     }
 }

@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- **Fork UX/UI v1.2 & Accessibility (WCAG AA, Android `textZoom` 125–130%, `>= 48×48 px` touch targets)**: enforces a `12px` minimum font floor, `>= 4.5:1` contrast for `--dim`, `>= 48×48 px` real touch areas (`AC-A11Y-3`), a long-press / right-click / keyboard action menu (`role="button"`, `aria-haspopup="menu"`) for secondary controls hidden in compact cards, dynamic multi-digit `fit-to-width` scaling on `Counter`, and an **Old phone preset (low resource usage)**. Documented layout trade-offs on ultra-compact `3×1`/`2×2` tiles (`computer-time` `3×1`, `counter` `3×1`, `media` `3×1`/`2×2`): long localized titles use `text-overflow: ellipsis` at `130%` system `textZoom` so primary values (`>= df016649`) and `>= 48×48 px` touch targets never clip or overflow. See [`docs/APPEARANCE.md`](docs/APPEARANCE.md#compact-widget-layout-trade-offs-31--22-at-125130-scale).
 - **Pairing without a camera (#988)**: in the app, the **Wi-Fi** screen (the red **PC not connected** label, or Wi-Fi
   in the page overview) has a new **Paste a pairing link** button (also on the "not paired yet" message). Copy the
   link with **Copy the pairing link** in the computer's **Pair a phone over Wi-Fi** window, send it to the phone and

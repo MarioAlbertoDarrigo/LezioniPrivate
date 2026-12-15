@@ -339,6 +339,8 @@ W.exchange = {
           : h('span', 'chg', '—');
         const values = pairPoints;
         const canvas = h('canvas', 'fx-sp');
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', `${symbol} ${fmtNum(last)}`);
         const row = h('div', 'fx-i', h('b', null, symbol), h('span', 'fx-v', fmtNum(last)), change, canvas);
         const pairSources = [base, symbol].filter((currency) => sourceFor.has(currency) && sourceFor.get(currency) !== 'USD')
           .map((currency) => `${sourceFor.get(currency)} · ${observationDateFor.get(currency) || ''}`);
@@ -469,6 +471,8 @@ W.crypto = {
         const d = await cached(`cg:${cur}:${coins}`, `https://api.coingecko.com/api/v3/coins/markets?vs_currency=${cur}&ids=${coins.join(',')}&sparkline=true&price_change_percentage=24h`, 5 * 60_000);
         list.replaceChildren(...d.map((c) => {
           const cv = h('canvas', 'fx-sp');
+          cv.setAttribute('role', 'img');
+          cv.setAttribute('aria-label', `${(c.symbol || '').toUpperCase()} ${fmtNum(c.current_price)}`);
           const series = c.sparkline_in_7d?.price || [];
           requestAnimationFrame(() => sparkLine(cv, series, (c.price_change_percentage_24h ?? 0) >= 0 ? '#22c55e' : '#ef4444'));
           return h('div', 'fx-i', h('b', null, (c.symbol || '').toUpperCase()), h('span', 'fx-v', fmtNum(c.current_price)), pctSpan(c.price_change_percentage_24h ?? 0), cv);
@@ -638,6 +642,8 @@ W.stocks = {
             const head = h('div', 'sc-h');
             head.style.cssText = 'display:flex;justify-content:space-between;padding:4px 6px 0;font-size:11px;white-space:nowrap;overflow:hidden';
             const canvas = h('canvas');
+            canvas.setAttribute('role', 'img');
+            canvas.setAttribute('aria-label', `${stockName(q)} ${quotePercent(q.changePct)}`);
             canvas.style.cssText = 'flex:1;width:100%;height:100%;min-height:0;display:block';
             const name = h('b', 'sc-name', stockName(q));
             name.style.cssText = 'overflow:hidden;text-overflow:ellipsis';

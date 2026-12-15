@@ -1,6 +1,6 @@
 import { $, API, BROWSER, D, curPage, pages, PANEL_HEADERS, PREVIEW, LOCALE, Q_STYLE, agentClock, ago, api, bridge, cfg, cfgVersion, configMark, configReadSince, localWriteStored, loadConfig, noteFrameTouch, frameSwipe, color, cssVar, rulesPaused, toggleRulesPause, fillIcon, fmtDur, fmtHM, fmtMem, fmtReset, gotoPageRef, gpuMem, gpusOf, h, en, haptic, icon, openSheet, paceInfo, pad, pairedPcs, quotaProviders, r1, shortDur, shortGpu, store, switchPc, t, tick, toast, transport, emo, labelled, rich, tp, tpv, quotaText } from '../main.js';
 import { W } from '../registry.js';
-import { canKillAnywhere, dialEl, every } from './helpers.js';
+import { bindHiddenActionsMenu, canKillAnywhere, dialEl, every } from './helpers.js';
 import { sameOriginFrame } from '../browser.js';
 
 // ---------------------------------------------------------------- phone & PC
@@ -2526,6 +2526,18 @@ W.volume = {
     mute.addEventListener('click', op('op=mute'));
     down.addEventListener('click', op('op=down'));
     up.addEventListener('click', op('op=up'));
+    bindHiddenActionsMenu(box, pct, () => [
+      {
+        control: down,
+        label: () => down.getAttribute('aria-label') || '−',
+        run: op('op=down'),
+      },
+      {
+        control: up,
+        label: () => up.getAttribute('aria-label') || '+',
+        run: op('op=up'),
+      },
+    ]);
     return { update() {
       const a = D.state?.audio;
       box.classList.toggle('unavailable', (!a || a.canControl === false));
@@ -2544,6 +2556,7 @@ W.rules = {
   needs: ['state'],
   create(box, { o }) {
     const list = h('div', 'ru-list'), btn = h('button', 'ru-pause');
+    btn.setAttribute('aria-label', tp('Pause'));
     box.append(h('div', 'w-title', o.title || t('s.nav.rules'), btn), list);
     btn.addEventListener('click', (e) => { e.stopPropagation(); toggleRulesPause(); });
     let key = '';
@@ -2555,7 +2568,9 @@ W.rules = {
         const k = JSON.stringify([rules, active, paused]);
         if (k === key) return;
         key = k;
-        btn.replaceChildren(icon(paused ? 'play' : 'pause', 'm'), paused ? tp('Resume') : tp('Pause'));
+        const lbl = paused ? tp('Resume') : tp('Pause');
+        btn.setAttribute('aria-label', lbl);
+        btn.replaceChildren(icon(paused ? 'play' : 'pause', 'm'), lbl);
         btn.hidden = !D.state;
         box.classList.toggle('paused', !!paused);
         if (!rules.length) { list.replaceChildren(h('div', 'empty', tp('Add rules in Settings › Rules'))); return; }

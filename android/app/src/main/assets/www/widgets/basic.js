@@ -3,7 +3,7 @@ import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
 import { invalidateDeckState, deckState, listenToggleButton } from './controls.js';
 import { parseWidgets } from './stack.js';
-import { every } from './helpers.js';
+import { bindHiddenActionsMenu, every } from './helpers.js';
 
 function bindProcessLink(box, sortTarget) {
   if (!hasProcessesPage()) return;
@@ -586,6 +586,8 @@ W.stat = {
     let c = color(m.color);
     box.style.setProperty('--c', c);
     const canvas = h('canvas');
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', tp(m.label));
     const lbl = h('div', 't-label', tp(m.label));
     const val = h('b', null, '—'), unit = h('small'), sub = h('div', 't-sub', ' ');
     box.append(canvas, lbl, h('div', 't-val', val, unit), sub);
@@ -602,6 +604,7 @@ W.stat = {
         unit.textContent = u;
         if (o.metric === 'swap') lbl.textContent = load == null ? tp(m.label) : `${tp(m.label)} (${Math.round(load)}%)`;
         sub.replaceChildren(h('bdi', null, m.sub?.(s) || ' '));
+        canvas.setAttribute('aria-label', `${lbl.textContent}: ${v}${u ? ' ' + u : ''}`);
         chart(canvas, [{ data: hist[m.hist || o.metric] || hist.cpu, color: c, max: Math.max(floor, m.max(s)) }]);
       },
     };
@@ -660,6 +663,8 @@ W.chart = {
     const head = h('div', 's-head', h('span', 's-label', label), h('span', 's-name', ''));
     const main = h('div', 's-main');
     const canvas = h('canvas');
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', label);
     box.append(head, main, canvas);
     if (missing) {
       const message = t('w.chartUnknownMetrics', { metrics: missing });
@@ -678,11 +683,14 @@ W.chart = {
           const [v, u] = metricText(single, s);
           main.replaceChildren(h('b', null, v), h('small', null, u), h('span', 'chips', single.sub?.(s) ? h('span', 'chip', h('bdi', null, single.sub(s))) : ''));
           head.lastChild.textContent = single.title?.(s) || '';
+          canvas.setAttribute('aria-label', `${label}: ${v}${u ? ' ' + u : ''}`);
         } else {
           const white = document.body.dataset.theme === 'white';
+          const summaryParts = [];
           main.replaceChildren(...keys.map((k, i) => {
             const mm = METRICS[k];
             const [v, u] = metricText(mm, s);
+            summaryParts.push(`${tp(mm.label)} ${v}${u ? ' ' + u : ''}`);
             const e = h('span', 'multi', (k === 'down' ? '↓ ' : k === 'up' ? '↑ ' : tp(mm.label) + ' '), h('b', null, v + ' ' + u));
             if (white) {
               const dash = whiteChartDash(i);
@@ -704,6 +712,7 @@ W.chart = {
             return e;
           }));
           head.lastChild.textContent = isNet && s.ping ? tpv('Ping {ms} · loss {loss}%', { ms: s.ping.ms != null ? Math.round(s.ping.ms) + ' ' + tp('ms') : '—', loss: s.ping.lossPct }) : '';
+          canvas.setAttribute('aria-label', `${label}: ${summaryParts.join(', ')}`);
         }
         chart(canvas, keys.map((k) => {
           const m = METRICS[k];
@@ -1402,6 +1411,24 @@ W.pomodoro = {
       st.endsAt = null; st.left = total(); save(); render();
     });
     skip.addEventListener('click', () => { haptic(); advance(true); render(); });
+    bindHiddenActionsMenu(box, time, () => [
+      {
+        control: skip,
+        label: () => t('w.a.skip'),
+        iconEl: () => icon('skip-forward'),
+        run: () => { haptic(); advance(true); render(); },
+      },
+      {
+        control: reset,
+        label: () => t('w.a.restart'),
+        iconEl: () => icon('rotate-ccw'),
+        run: () => {
+          haptic();
+          if (!st.endsAt && st.left === total()) { st.step = 0; st.round = 0; }
+          st.endsAt = null; st.left = total(); save(); render();
+        },
+      },
+    ]);
     return {
       update: render,
       destroy() {
@@ -1915,7 +1942,8 @@ W.mqtt = {
           const input = h('input', 'mq-range');
           Object.assign(input, { type: 'range', min: r.min, max: r.max, step: r.step });
           input.setAttribute('aria-label', a.name);
-          const val = h('b', 'mq-sv'), go = h('button', 'mq-go');
+          const val = h('b', 'mq-sv'), go = h('button', 'mq-go', tpv('Send {value}', { value: shown(r.min) }));
+          go.setAttribute('aria-label', go.textContent);
           const row = h('div', 'mq-slider', h('span', 'mq-an', a.name), input, val, go);
           const p = { row, input, val, go, dragging: false, pending: null, shown };
           input.addEventListener('pointerdown', () => { p.dragging = true; });

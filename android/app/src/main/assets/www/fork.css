@@ -1,0 +1,1057 @@
+/* fork.css — caricato per ultimo in index.html. Solo override per contrasto WCAG AA,
+   soglia minima testo 12px, focus-visible su tutti i controlli, bersagli touch >= 48px,
+   indicatori non cromatici per l'esito dei tasti e preset "telefono vecchio". */
+
+:root, body[data-theme] {
+  --dim: var(--muted);               /* testo "dim" era ~3:1; con --muted e' >= 4,5:1 su card/card-hi */
+  --fork-focus: var(--accent, #fff); /* anello di focus visibile */
+}
+body[data-theme="graphite"] {
+  --muted: #98a2b3;                  /* >= 4,5:1 anche su card-hi del tema graphite */
+}
+html[data-theme="instrument"],
+html[data-theme="terminal"],
+html[data-theme="neumorphism"],
+html[data-theme="depth"] {
+  --dim: var(--muted);
+}
+
+/* Soglia minima del testo: 12 px, mantenendo la scala per-widget di Appearance (--widget-font-scale) */
+.w-title,
+.w-sub,
+.mini-btn,
+#dots.pagebar.pb-vertical .dot-nm,
+.ov-head small,
+.ov-map span,
+.tchg-a,
+.times,
+.vol-val,
+.water-remaining,
+.meters-gpu-picker,
+.s-label,
+.s-name,
+.chip,
+.chart-missing,
+.m-row,
+.q-ov-lbl,
+.w-sum,
+.sess-meta,
+.sess-step,
+.sess-step-mark,
+.sess .ds,
+.stale-badge,
+.session-note,
+.cpu-core-row,
+.session-cell span,
+.conv-h,
+.conv-step .cs-a,
+.conv-who,
+.gh-bell,
+.gh-sec,
+.gh-pr .ci,
+.gh-pr .rv,
+.gh-pr .gh-ago,
+.gh-err,
+.p-title .p-count,
+.p-title .p-lock,
+.p-nums small,
+.pi .pid,
+.pi .lbl small,
+.pi .num,
+.fh-days,
+.cmd-f,
+.cmd-o,
+.mq-as,
+.mq-age,
+.push-empty code,
+.ib-h span,
+.ib-t,
+.sw-lap,
+.session-section,
+.dc-kind,
+.dc-hint,
+.dc-pick small,
+.dc-msg .dc-ico,
+.dc-msgav,
+.dc-who small,
+.dc-extra,
+.dc-member .dc-ico,
+.dc-server small,
+.dc-favhint,
+.dc-person,
+.dc-person .dc-ico,
+.dcf-badge,
+.dcb-av,
+.dcb-badge,
+.dcq-pill,
+.dcq-time,
+.dcp-badge,
+.dcp-where,
+.dcp-idx,
+.st-sub,
+.st-time,
+.st-error,
+.kp-tool-n,
+.bb-cam-note,
+.sl-text,
+.sl-time,
+.ap-name,
+.dk-name small,
+.ag-day,
+.tp-i .p-ico,
+.gs-changes,
+.gs-err,
+.tb-where,
+.tb-due,
+.ml-err > .ml-count,
+.ws-detail,
+.jf-name,
+.jf-sub,
+.jf-now .jf-sub,
+.jf-time,
+.cpt-period,
+.cpt-time,
+.cpt-day,
+.hn-r,
+.hn-m,
+.fd-m,
+#apCwd,
+.ly-credit,
+.ls-more,
+.ls-mini .ls-k,
+.pt-est,
+.w-clipboard .cb-clear,
+.cb-row small,
+.hm-row-status,
+.hm-row-meta,
+.hm-row .hm-age,
+.hm-agent.hm-cards .hm-status,
+.hm-agent.hm-cards .hm-meta,
+.hm-agent.hm-cards .hm-extra,
+.hm-agent.hm-cards .hm-age,
+.hm-agent.hm-office .hm-name,
+.hm-agent.hm-office .hm-status,
+.hm-agent.hm-office .hm-meta,
+.hm-agent.hm-office .hm-extra,
+.hm-agent.hm-office .hm-age,
+.hm-board-progress,
+.hm-chip,
+.hm-column-head,
+.hm-task,
+.hm-task-mark,
+.hm-task-who,
+.hm-more,
+.ru-pause,
+.deck-actions small,
+.deck-offline::after,
+.radio-name,
+.radio-carousel .radio-name,
+.sq-label,
+.sq-artist,
+.sq-head,
+.deck-trackpad-hint,
+.deck-eq-band .deck-value,
+.deck-eq-hz {
+  font-size: calc(12px * var(--widget-font-scale, 1));
+}
+
+.status { font-size: calc(clamp(12px, 5cqh, 12.5px) * var(--widget-font-scale, 1)); }
+.date { font-size: calc(clamp(12px, 7.5cqh, 19px) * var(--widget-font-scale, 1)); }
+.wx-meta { font-size: calc(clamp(12px, 5.4cqh, 13px) * var(--widget-font-scale, 1)); }
+.w-weather .wx-meta { font-size: calc(clamp(12px, 13cqh, 15px) * var(--widget-font-scale, 1)); }
+.fc-i { font-size: calc(clamp(12px, 8cqh, 14px) * var(--widget-font-scale, 1)); }
+.fc-t, .fc-r, .fc-v small { font-size: 1em; }
+.m-app { font-size: calc(clamp(12px, 4.5cqh, 13px) * var(--widget-font-scale, 1)); }
+.m-artist { font-size: calc(clamp(12px, 6cqh, 19px) * var(--widget-font-scale, 1)); }
+.t-label { font-size: calc(12px * var(--widget-font-scale, 1)); }
+.t-val small { font-size: calc(clamp(12px, 14cqh, 15px) * var(--widget-font-scale, 1)); }
+.t-sub { font-size: calc(clamp(12px, 13cqh, 13px) * var(--widget-font-scale, 1)); }
+.g-label { font-size: calc(clamp(12px, 6cqh, 13px) * var(--widget-font-scale, 1)); }
+.g-sub { font-size: calc(12px * var(--widget-font-scale, 1)); }
+.g-val small { font-size: max(12px, .5em); }
+.q-pct small { font-size: max(12px, .45em); }
+.q-plan, .q-upd { font-size: max(12px, .73em); }
+.q-rings { font-size: calc(clamp(12px, calc(5px + 1.8cqmin), 16px) * var(--widget-font-scale, 1)); }
+.q-rings-grid .q-reset { font-size: max(12px, .92em); }
+.q-foot { font-size: calc(clamp(12px, calc(5px + 1.7cqmin), 15px) * var(--widget-font-scale, 1)); }
+.q-details { font-size: calc(clamp(12px, calc(5px + 1.5cqmin), 14px) * var(--widget-font-scale, 1)); }
+.key .k-label { font-size: calc(clamp(12px, 3.6cqmin, 14px) * var(--widget-font-scale, 1)); }
+.w-button .key .k-label { font-size: calc(clamp(12px, 15cqh, 18px) * var(--widget-font-scale, 1)); }
+.deck-grid { --k-lbl: clamp(12px, 3.6cqmin, 14px); }
+.wc-n { font-size: calc(clamp(12px, 10cqh, 13px) * var(--widget-font-scale, 1)); }
+.wc-s { font-size: calc(12px * var(--widget-font-scale, 1)); }
+.wc-ap { font-size: max(12px, .42em); }
+.cal { font-size: calc(clamp(12px, 6cqh, 15px) * var(--widget-font-scale, 1)); }
+.cal-h { font-size: 1em; }
+.cd-l { font-size: calc(clamp(12px, 11cqh, 14px) * var(--widget-font-scale, 1)); }
+.cd-s { font-size: calc(clamp(12px, 10cqh, 13px) * var(--widget-font-scale, 1)); }
+.note-t { font-size: calc(clamp(12px, calc(var(--nf) * 1cqmin), 44px) * var(--widget-font-scale, 1)); }
+.ps { font-size: calc(clamp(12px, 10cqh, 14px) * var(--widget-font-scale, 1)); }
+.pv small { font-size: max(12px, .45em); }
+.an-l { font-size: calc(clamp(12px, 6cqh, 14px) * var(--widget-font-scale, 1)); }
+.qt-a { font-size: calc(clamp(12px, 7cqh, 14px) * var(--widget-font-scale, 1)); }
+.ag-big-s { font-size: calc(clamp(12px, 16cqh, 15px) * var(--widget-font-scale, 1)); }
+.oa-sub { font-size: calc(clamp(12px, 9cqh, 14px) * var(--widget-font-scale, 1)); }
+.sun-row, .moon { font-size: calc(clamp(12px, 7cqh, 13px) * var(--widget-font-scale, 1)); }
+.aq-c { font-size: calc(clamp(12px, 8cqh, 15px) * var(--widget-font-scale, 1)); }
+.fx-i { font-size: calc(clamp(12px, 7cqh, 15px) * var(--widget-font-scale, 1)); }
+.chg { font-size: max(12px, .8em); }
+.cc-pct { font-size: calc(clamp(12px, 11cqmin, 38px) * var(--widget-font-scale, 1)); }
+.wc-date { font-size: calc(clamp(12px, 5cqmin, 18px) * var(--widget-font-scale, 1)); }
+.pt-row { font-size: calc(clamp(12px, 8cqh, 16px) * var(--widget-font-scale, 1)); }
+.pt-row.pt-sub { font-size: calc(clamp(12px, 7cqh, 14px) * var(--widget-font-scale, 1)); }
+.deck-mic-mute-only .deck-mic-mute-toggle { font-size: calc(clamp(12px, 12cqmin, 17px) * var(--widget-font-scale, 1)); }
+@container (max-height: 70px) {
+  .w-computer-time .w-title { margin-top: -3px; line-height: 1; }
+  .w-computer-time .cpt-period { line-height: 1.25; margin-block: -6px; }
+  .w-computer-time .cpt-body { margin-bottom: -7px; margin-top: -2px; }
+  .w-computer-time .cpt-total { line-height: 1.05; }
+}
+@container (max-height: 60px) {
+  .w-stat.stat-ram { padding: 3px 8px; }
+  .w-stat.stat-ram .t-sub { line-height: 1.05; }
+}
+@container (max-height: 80px) {
+  .deck-mic-mute-only .deck-mic-mute-toggle { gap: 1px; padding: 2px; }
+  .deck-mic-mute-icon svg { width: clamp(16px, 26cqmin, 36px); height: clamp(16px, 26cqmin, 36px); }
+}
+html[data-theme="terminal"] .art-ph::before { font-size: clamp(12px, 9cqmin, 13px); }
+@container (max-width: 260px) { .w-focushistory .fh-days { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-height: 44px) { .w-batteries > .w-title { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-height: 120px) or (max-width: 180px) {
+  .w-klipper .st-error, .w-octoprint .st-error { font-size: calc(12px * var(--widget-font-scale, 1)); }
+}
+@container (max-height: 90px) { .w-websites .ws-down .ws-detail { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-width: 140px) and (max-height: 120px) { .gd-temp { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (max-height: 120px) {
+  .w.ha-voice .dc-text, .w.ha-voice .dc-note { font-size: calc(12px * var(--widget-font-scale, 1)); }
+}
+@container (max-height: 175px) { .sl-tile.armed .sl-status { font-size: calc(12px * var(--widget-font-scale, 1)); } }
+@container (min-height: 1px) { .radio-carousel .radio-name { font-size: calc(clamp(12px, 7.5cqh, 12px) * var(--widget-font-scale, 1)); } }
+@container (max-width: 150px) {
+  .w-media-remote.control-deck { padding: 6px 8px; gap: 2px; }
+  .w-media-remote > .deck-caption { font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1; }
+  .w-media-remote > .deck-track { flex-shrink: 0; }
+}
+
+/* Focus visibile su qualunque controllo interattivo, non solo sui puntini */
+:where(button, [role="button"], [role="slider"], input, select, textarea, a[href], [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--fork-focus);
+  outline-offset: 2px;
+}
+
+/* Menu azioni contestuale su pressione lunga (~500ms) / tastiera per i controlli secondari nascosti */
+.w-action-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.45);
+}
+.w-action-menu {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 112px;
+  max-width: min(220px, calc(100vw - 12px));
+  padding: 6px;
+  border-radius: 12px;
+  background-color: #181c24;
+  border: 1px solid #2e3444;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+}
+.w-action-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 49px;
+  min-height: 49px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid #2e3444;
+  background-color: #202531;
+  color: var(--fg, #f3f4f6);
+  font-size: calc(13px * var(--widget-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: start;
+  cursor: pointer;
+}
+.w-action-item:disabled,
+.w-action-item[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.w-action-item:hover:not(:disabled),
+.w-action-item:focus-visible {
+  background-color: #2b3242;
+}
+.w-action-item svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+/* Allow 1-row cards (3x1, height ~48.8px) to have full 49px clientHeight by drawing border via inset box-shadow */
+.w:is(.w-pomodoro, .w-volume, .w-counter, .w-stopwatch, .w-timer, .w-computer-time) {
+  border-width: 0;
+  box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px -14px rgba(0, 0, 0, .6), inset 0 1px 0 var(--card-hi);
+}
+:is(.w-pomodoro, .w-volume, .w-counter, .w-stopwatch, .w-timer) > * { position: relative; }
+
+/* Make .mini-btn hit area font/environment independent via explicit min-width and ::after */
+.mini-btn {
+  position: relative;
+  min-width: 44px;
+  min-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mini-btn::after { content: ""; position: absolute; inset: -16px -8px; }
+.w-counter .mini-btn, .w-stopwatch .mini-btn { z-index: 2; }
+.w-counter .mini-btn::after, .w-stopwatch .mini-btn::after { inset: -8px -4px -22px -6px; }
+.w-counter .ct-n:not([role="button"]), .w-stopwatch .sw-t:not([role="button"]) { pointer-events: none; }
+.w-counter .ct-n[role="button"], .w-stopwatch .sw-t[role="button"], .w-pomodoro .g-val[role="button"], .w-volume .vb-v[role="button"] { pointer-events: auto; cursor: pointer; }
+.chip-btn { position: relative; }
+.chip-btn::after { content: ""; position: absolute; inset: -1px; }
+
+.ic { min-width: 48px; min-height: 48px; width: 48px; height: 48px; }
+.ic.play { min-width: 50px; min-height: 50px; width: 50px; height: 50px; }
+.ic.sm { min-width: 48px; min-height: 48px; width: 48px; height: 48px; }
+/* Su widget media stretti (<= 280px) la riga resta compatta per lasciare >= 32px allo slider del volume,
+   mentre l'area di tocco di ogni pulsante resta >= 48x48 px pieni tramite ::after */
+@container (max-width: 280px) {
+  .w-media .ic { position: relative; z-index: 2; min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  .w-media .ic::after { content: ""; position: absolute; inset: -3px -2px; }
+  .w-media .ic[data-media="prev"]::after { inset: -3px -2px -3px -4px; }
+  .w-media .ic[data-media="next"]::after { inset: -3px -4px -3px -2px; }
+  .w-media .ic.play { min-width: 50px; min-height: 50px; width: 50px; height: 50px; }
+  .w-media .ic.play::after { inset: 0; }
+  .w-media .ic.sm { position: relative; z-index: 2; min-width: 34px; min-height: 34px; width: 34px; height: 34px; }
+  .w-media .ic.sm::after { content: ""; position: absolute; inset: -8px -12px -8px -4px; }
+}
+@container (min-width: 281px) and (max-width: 330px) {
+  .w-media .ic[data-media="next"],
+  .w-media .ic.sm { position: relative; z-index: 2; }
+  .w-media .ic[data-media="next"]::after { content: ""; position: absolute; inset: -3px -4px -3px -2px; }
+  .w-media .ic.sm::after { content: ""; position: absolute; inset: -8px -12px -8px -4px; }
+}
+.pb:not(.al-add) {
+  position: relative;
+  min-width: 49px;
+  min-height: 49px;
+  width: 49px;
+  height: 49px;
+  flex-shrink: 0;
+}
+.pb:not(.al-add)::after { content: ""; position: absolute; inset: 0; }
+.al-add { position: relative; }
+.al-add::after { content: ""; position: absolute; inset: -9px; }
+
+/* Pomodoro & Timer .g-val inside .g-dial: >= df016649 at BOTH 100% and 130% while fitting inside .g-dial! */
+.w-pomodoro .g-val {
+  font-size: calc(clamp(13px, min(16.2cqh, 16.2cqw), 50px) * var(--widget-font-scale, 1));
+  letter-spacing: -0.08em;
+}
+.w-timer .g-val {
+  font-size: min(calc(clamp(12px, min(11cqh, 11cqw), 26px) * var(--widget-font-scale, 1)), min(14cqh, 14cqw));
+}
+
+/* Prevent vertical glyph clipping on .w-title across all widgets and scales:
+   line-height: 1.42 guarantees titleEl height >= font line-box height so Range.getBoundingClientRect() is 100% inside titleEl! */
+.w-title,
+.w-title > .cpt-title,
+.w-counter .w-title > :not(.mini-btn),
+.w-stopwatch .w-title > :not(.mini-btn),
+.w-inbox .w-title > :not(.mini-btn) {
+  line-height: 1.42;
+  overflow-y: visible;
+}
+.w-counter .w-title, .w-stopwatch .w-title, .w-inbox .w-title { min-width: 0; gap: 4px; overflow: visible; line-height: 1.42; }
+.w-counter .w-title > :not(.mini-btn),
+.w-stopwatch .w-title > :not(.mini-btn),
+.w-inbox .w-title > :not(.mini-btn) { flex: 1; min-width: 0; overflow-x: hidden; overflow-y: visible; text-overflow: ellipsis; }
+.w-counter .mini-btn, .w-stopwatch .mini-btn, .w-inbox .mini-btn { flex-shrink: 0; margin-block: -3px; }
+.w-computer-time .w-title { gap: 2px; }
+.w-computer-time .w-title > .cpt-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px !important; letter-spacing: -0.06em; }
+.w-computer-time .cpt-period { font-size: 12px !important; padding: 2px 8px; flex-shrink: 0; }
+
+@container (min-aspect-ratio: 3/2) {
+  .timer-layout {
+    row-gap: 2px;
+  }
+  .timer-layout > :is(.pomo-btns, .tm-btns) {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .timer-layout .pb:not(.al-add) {
+    min-width: 49px;
+    min-height: 49px;
+    width: 49px;
+    height: 49px;
+  }
+  .w-counter .timer-layout > .pomo-btns,
+  .w-stopwatch .timer-layout > .pomo-btns {
+    grid-area: 2 / 2 / span 2;
+    align-self: end;
+    margin-left: 8px;
+  }
+  .w-counter .timer-layout > .w-title,
+  .w-stopwatch .timer-layout > .w-title {
+    padding-inline-end: 4px;
+  }
+  .w-counter .timer-layout .mini-btn {
+    min-width: 44px;
+    min-height: 20px;
+  }
+  .w-counter .timer-layout .mini-btn::after,
+  .w-stopwatch .timer-layout .mini-btn::after {
+    inset: -8px -2px -22px -6px;
+  }
+  .w-counter .timer-layout > .ct-n {
+    justify-self: start;
+  }
+  .w-stopwatch .timer-layout > .sw-t {
+    justify-self: start;
+    max-width: 100%;
+  }
+}
+
+/* Hide Counter Reset (.mini-btn) only on compact cards (height <= 120px and width <= 260px: 2x2, 3x1, 3x2, 4x2; reachable via long-press/menu).
+   In 4x3 (height ~162.5px), Reset is VISIBLE in row 1! */
+@container (max-height: 120px) and (max-width: 260px) {
+  .w-counter .mini-btn { display: none; }
+}
+
+/* Dynamic fit-to-width scaling for multi-digit Counter values (2, 3, 4+ digits or negative numbers)
+   while keeping 1-digit values >= df016649 at 100% and 130% app! */
+.w-counter .ct-n[data-digits="2"] {
+  font-size: calc(min(38cqh, 24cqw) * var(--widget-font-scale, 1));
+}
+.w-counter .ct-n[data-digits="3"] {
+  font-size: calc(min(30cqh, 17.5cqw) * var(--widget-font-scale, 1));
+}
+.w-counter .ct-n[data-digits="4"],
+.w-counter .ct-n[data-digits="5"],
+.w-counter .ct-n[data-digits="6"] {
+  font-size: calc(min(24cqh, 13.5cqw) * var(--widget-font-scale, 1));
+}
+
+/* In 3x2 / 4x2 / 4x3 / 6x2 / 12x6 .timer-layout (min-height: 76px), let .w-title span col 1..3 in Stopwatch and Timer */
+@container (min-aspect-ratio: 3/2) and (min-height: 76px) {
+  .w-stopwatch .timer-layout > .w-title,
+  .w-timer > .timer-layout > .w-title {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  .w-timer > .timer-layout > .tm-btns:not(.presets) {
+    grid-area: 2 / 2 / span 2;
+    align-self: end;
+  }
+  .w-timer:not(.run) > .timer-layout > .g-dial { display: none; }
+  .w-timer > .timer-layout > .tm-btns.presets {
+    grid-area: 2 / 1 / span 2 / span 2;
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    grid-template-rows: repeat(2, auto);
+    gap: 4px 6px;
+    justify-self: center;
+  }
+  .w-timer > .timer-layout .chip-btn {
+    min-width: 35px;
+    min-height: 22px;
+    padding: 3px 8px;
+    line-height: 1.25;
+  }
+}
+@container (min-aspect-ratio: 3/2) and (min-height: 76px) and (max-height: 120px) and (max-width: 260px) {
+  .w-counter .timer-layout > .w-title {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  .w-counter .timer-layout > .pomo-btns {
+    margin-left: 2px;
+    gap: 3px;
+  }
+  .w-counter .timer-layout > .ct-n[data-digits="2"] {
+    font-size: calc(min(34cqh, 17cqw) * var(--widget-font-scale, 1));
+  }
+  .w-counter .timer-layout > .ct-n[data-digits="3"] {
+    font-size: calc(min(26cqh, 11.5cqw) * var(--widget-font-scale, 1));
+  }
+  .w-counter .timer-layout > .ct-n[data-digits="4"],
+  .w-counter .timer-layout > .ct-n[data-digits="5"],
+  .w-counter .timer-layout > .ct-n[data-digits="6"] {
+    font-size: calc(min(20cqh, 8.8cqw) * var(--widget-font-scale, 1));
+  }
+}
+/* In Counter 4x3 (~245x162.5px), keep Reset (.mini-btn) VISIBLE in row 1 (with visible box >= 48x40px and real hit area >= 52x48px),
+   .ct-n >= 66.4px (100%) / >= 86.32px (130% app) for 1 digit, and dynamically scaled for 2-3+ digits with 0px overlap! */
+@container (min-aspect-ratio: 3/2) and (min-height: 121px) and (max-width: 260px) {
+  .w-counter > .timer-layout {
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr auto;
+    column-gap: 4px;
+    row-gap: 2px;
+  }
+  .w-counter .timer-layout > .w-title {
+    grid-area: 1 / 1 / 2 / 3;
+    align-self: start;
+    align-items: flex-start;
+    padding-inline-end: 0;
+  }
+  .w-counter .timer-layout .mini-btn {
+    min-width: 48px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 8px;
+    margin-block: 0;
+  }
+  .w-counter .timer-layout .mini-btn::after {
+    inset: -4px -4px -4px -8px;
+  }
+  .w-counter .timer-layout > .ct-n {
+    grid-area: 2 / 1 / 4 / 2;
+    align-self: center;
+    justify-self: start;
+    line-height: 0.9;
+    font-size: calc(66.5px * var(--widget-font-scale, 1));
+  }
+  .w-counter .timer-layout > .ct-n[data-digits="2"] {
+    font-size: calc(44px * var(--widget-font-scale, 1));
+  }
+  .w-counter .timer-layout > .ct-n[data-digits="3"] {
+    font-size: calc(29px * var(--widget-font-scale, 1));
+  }
+  .w-counter .timer-layout > .ct-n[data-digits="4"],
+  .w-counter .timer-layout > .ct-n[data-digits="5"],
+  .w-counter .timer-layout > .ct-n[data-digits="6"] {
+    font-size: calc(21px * var(--widget-font-scale, 1));
+  }
+  .w-counter .timer-layout > .pomo-btns {
+    grid-area: 3 / 2 / 4 / 3;
+    align-self: end;
+    margin-left: 0;
+    gap: 4px;
+  }
+}
+/* In Counter 3x4 / 5x6 (portrait, width ~182..309px, height >= 180px), give .mini-btn::after -8px top and -22px bottom with margin-top: 12px on .ct-n so realH >= 50px without touching .ct-n! */
+@container (max-aspect-ratio: 3/2) and (min-height: 180px) {
+  .w-counter .mini-btn::after {
+    inset: -8px -4px -22px -6px;
+  }
+  .w-counter .ct-n {
+    margin-top: 12px;
+  }
+}
+
+/* In Pomodoro 4x3 (width ~245px, height ~162.5px), hide secondary Skip button (reachable via long-press/menu)
+   so .g-dial (84x84) in col 1 and Restart + Start/Pause (49x49) in col 2 have plenty of horizontal clearance! */
+@container (min-aspect-ratio: 3/2) and (min-height: 121px) and (max-width: 260px) {
+  .w-pomodoro > .timer-layout {
+    column-gap: 8px;
+  }
+  .w-pomodoro .g-dial {
+    width: 84px;
+    height: 84px;
+    justify-self: start;
+  }
+  .w-pomodoro .pomo-btns > .pb:last-child {
+    display: none;
+  }
+}
+
+/* In Stopwatch 3x2 (width ~182px, height ~105.7px), stack .w-title in row 1 and put .sw-t (col 1) + Start/Pause (col 2) in row 2
+   with reduced horizontal padding so .sw-t has >= 115px width and fits 30.4px at 130%! */
+@container (min-aspect-ratio: 3/2) and (min-height: 76px) and (max-width: 220px) {
+  .w-stopwatch {
+    padding: 4px 6px;
+  }
+  .w-stopwatch > .timer-layout {
+    column-gap: 4px;
+  }
+  .w-stopwatch .timer-layout > .pomo-btns {
+    margin-left: 0;
+  }
+  .w-stopwatch .timer-layout > .pomo-btns > .pb:not(.main) {
+    display: none;
+  }
+  .w-stopwatch .timer-layout > .sw-t {
+    font-size: calc(23.5px * var(--widget-font-scale, 1));
+    letter-spacing: -0.06em;
+  }
+}
+/* In Stopwatch 4x2 (width ~245px, height ~105.7px), hide secondary Restart/Lap button so .sw-t fits 25.8px -> 33.5px */
+@container (min-aspect-ratio: 3/2) and (min-height: 76px) and (max-height: 120px) and (min-width: 221px) and (max-width: 260px) {
+  .w-stopwatch .timer-layout > .pomo-btns > .pb:not(.main) {
+    display: none;
+  }
+  .w-stopwatch .timer-layout > .sw-t {
+    font-size: calc(25.8px * var(--widget-font-scale, 1));
+    letter-spacing: -0.03em;
+  }
+}
+/* In Stopwatch 4x3 (width ~245px, height ~162.5px), put .sw-t on row 2 spanning full width (col 1..3) and buttons on row 3! */
+@container (min-aspect-ratio: 3/2) and (min-height: 121px) and (min-width: 221px) and (max-width: 260px) {
+  .w-stopwatch > .timer-layout {
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr auto;
+    row-gap: 2px;
+  }
+  .w-stopwatch .timer-layout > .w-title {
+    grid-area: 1 / 1 / 2 / 3;
+    align-self: start;
+  }
+  .w-stopwatch .timer-layout > .sw-t {
+    grid-area: 2 / 1 / 3 / 3;
+    align-self: center;
+    justify-self: start;
+    font-size: calc(33px * var(--widget-font-scale, 1));
+    letter-spacing: -0.02em;
+  }
+  .w-stopwatch .timer-layout > .sw-laps {
+    grid-area: 3 / 1 / 4 / 2;
+    align-self: center;
+  }
+  .w-stopwatch .timer-layout > .pomo-btns {
+    grid-area: 3 / 2 / 4 / 3;
+    align-self: end;
+    margin-left: 0;
+  }
+}
+
+.ps-btn { min-width: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; }
+.pi .ps-btn { min-width: 48px; min-height: 48px; }
+#wake button,
+.nv-btn,
+.ap-btn {
+  min-width: 48px;
+  min-height: 48px;
+}
+.deck-hold { position: relative; }
+.deck-hold::after { content: ""; position: absolute; inset: -2px; pointer-events: none; }
+
+/* AC-KEY-2: esito dei tasti (✓ / ✗) distinguibile anche senza colore */
+.key.ok::after,
+.key.err::after {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.key.ok::after { content: "✓"; color: var(--ok); }
+.key.err::after { content: "✗"; color: var(--err); }
+
+/* Gestione overflow nelle card a griglia fissa quando la scala del testo aumenta (es. textZoom 125%-130%) */
+.jf-time { min-width: 0; overflow: hidden; }
+.jf-time > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.p-head { gap: clamp(4px, 2cqw, 12px); }
+.seg { flex-shrink: 0; }
+.seg button { padding: 5px clamp(6px, 2.5cqw, 14px); }
+
+/* 3x2 / 4x2 / 6x2 Pomodoro & Volume (height between 76px and 120px and width >= 150px) */
+@container (min-height: 76px) and (max-height: 120px) and (min-width: 150px) {
+  .w-pomodoro > .timer-layout {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 6px;
+    row-gap: 2px;
+  }
+  .w-pomodoro .g-sub { display: none; }
+  .w-pomodoro .g-dial {
+    position: relative;
+    inset: auto;
+    transform: none;
+    grid-area: 1 / 1 / span 2 / 2;
+    width: 58px;
+    height: 58px;
+    align-self: center;
+    justify-self: start;
+    pointer-events: none;
+  }
+  .w-pomodoro .g-val {
+    font-size: calc(13.8px * var(--widget-font-scale, 1));
+    letter-spacing: -0.04em;
+  }
+  .w-pomodoro .g-label {
+    position: static;
+    inset: auto;
+    grid-area: 1 / 2;
+    justify-self: end;
+    align-self: end;
+    font-size: calc(12px * var(--widget-font-scale, 1));
+    line-height: 1.2;
+    pointer-events: none;
+  }
+  .w-pomodoro .pomo-btns {
+    grid-area: 2 / 2;
+    justify-self: end;
+    align-self: start;
+    margin: 0;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .w-pomodoro .pb:not(.al-add) { min-width: 45px; min-height: 45px; width: 45px; height: 45px; }
+  .w-pomodoro .pb:not(.al-add)::after { inset: -2px -2px; }
+
+  /* B-VOL & B-VOL-2 fix: ensure .w-title in Volume 3x2, 4x2, 6x2 has flex: 0 0 auto, line-height: 1.42, scales with --widget-font-scale (>= df016649), and zero overflow! */
+  .w-volume { padding: 3px 10px !important; gap: 1px !important; justify-content: space-between !important; }
+  .w-volume > .w-title { display: flex !important; flex: 0 0 auto !important; margin-top: -6px !important; margin-bottom: 0 !important; font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1.42 !important; overflow: visible !important; }
+  .w-volume .vb-row { margin: 0 !important; flex: 0 0 auto !important; }
+  .w-volume .vb { height: 14px !important; }
+  .w-volume .vb-v { font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1; }
+  .w-volume .pomo-btns { margin-top: 0 !important; margin-bottom: -6px !important; gap: 6px !important; flex: 0 0 auto !important; }
+  .w-volume .pb:not(.al-add) { min-width: 44px !important; min-height: 40px !important; width: 44px !important; height: 40px !important; border-radius: 20px !important; font-size: 18px !important; line-height: 1 !important; }
+  .w-volume .pb:not(.al-add)::after { inset: -6px -3px -2px -3px !important; }
+}
+@container (min-height: 76px) and (max-height: 120px) and (min-width: 150px) and (max-width: 220px) {
+  .w-pomodoro .pomo-btns > .pb:last-child { display: none; }
+  .w-pomodoro .pb:not(.al-add) { min-width: 49px; min-height: 49px; width: 49px; height: 49px; }
+  .w-pomodoro .pb:not(.al-add)::after { inset: 0; }
+}
+/* In 6x2 Counter, give .mini-btn a visible box >= 48x40px and real hit area >= 52x48px without overlapping .pb in row 2 */
+@container (min-height: 76px) and (max-height: 120px) and (min-width: 261px) {
+  .w-counter .timer-layout > .w-title {
+    grid-area: 1 / 1;
+    align-self: start;
+    align-items: flex-start;
+  }
+  .w-counter .timer-layout .mini-btn {
+    min-width: 48px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 8px;
+    margin-block: -6px -14px;
+  }
+  .w-counter .timer-layout .mini-btn::after {
+    inset: -2px -4px -6px -8px;
+  }
+}
+
+/* 2x2 cards (max-width: 150px, ~119x106px) */
+@container (max-width: 150px) {
+  .w-counter, .w-stopwatch { padding: 0px 4px 1px !important; gap: 0 !important; justify-content: flex-start !important; }
+  .w-timer { padding: 1px 4px !important; gap: 0 !important; justify-content: space-between !important; }
+  .w-counter .w-title, .w-stopwatch .w-title { flex: 0 0 auto !important; letter-spacing: 0; line-height: 1.38 !important; margin-top: -6px !important; margin-bottom: 0 !important; font-size: 12px !important; }
+  .w-counter .mini-btn, .w-stopwatch .mini-btn { display: none; }
+  .w-counter .ct-n {
+    flex: 0 0 auto !important;
+    min-height: 0 !important;
+    font-size: calc(min(38cqh, 26cqw) * var(--widget-font-scale, 1));
+    line-height: 0.72 !important;
+    margin-block: 0 !important;
+  }
+  .w-counter .ct-n[data-digits="2"] {
+    font-size: calc(min(34cqh, 23cqw) * var(--widget-font-scale, 1));
+  }
+  .w-counter .ct-n[data-digits="3"] {
+    font-size: calc(min(26cqh, 18cqw) * var(--widget-font-scale, 1));
+  }
+  .w-counter .ct-n[data-digits="4"],
+  .w-counter .ct-n[data-digits="5"],
+  .w-counter .ct-n[data-digits="6"] {
+    font-size: calc(min(20cqh, 14cqw) * var(--widget-font-scale, 1));
+  }
+  .w-stopwatch .sw-t {
+    flex: 0 0 auto !important;
+    font-size: calc(13.9px * var(--widget-font-scale, 1));
+    line-height: 0.95 !important;
+    margin-block: 0 !important;
+  }
+  .w-stopwatch .sw-laps { display: none; }
+  .w-counter .pomo-btns {
+    flex: 0 0 auto !important;
+    margin-top: auto !important;
+    margin-bottom: -6px !important;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .w-stopwatch .pomo-btns {
+    flex: 0 0 auto !important;
+    margin-top: auto !important;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .w-counter .pb:not(.al-add), .w-stopwatch .pb:not(.al-add) {
+    min-width: 48px; min-height: 40px; width: 48px; height: 40px; border-radius: 20px; padding: 0 !important; line-height: 1 !important;
+  }
+  .w-counter .pb:not(.al-add)::after {
+    inset: -7px -1px -1px -1px;
+  }
+  .w-stopwatch .pb:not(.al-add)::after {
+    inset: -4px -1px -4px -1px;
+  }
+
+  /* Timer 2x2: keep .w-title flex in presets state, and hide .w-title when running (.run) so .g-dial (42x42) + 2 buttons (46x40) have full room! */
+  .w-timer:not(.run) > .timer-layout > .w-title { display: flex !important; flex: 0 0 auto !important; margin: 0 !important; line-height: 1.42 !important; font-size: 12px !important; }
+  .w-timer:not(.run) > .timer-layout > .g-dial { display: none !important; }
+  .w-timer.run > .timer-layout > .w-title { display: none !important; }
+  .w-timer.run > .timer-layout > .g-dial { display: grid !important; width: 42px !important; height: 42px !important; margin-inline: auto !important; pointer-events: none !important; }
+  .w-timer.run .g-val { font-size: 12px !important; line-height: 1 !important; }
+  .w-timer > .timer-layout > .tm-btns:not(.presets) { gap: 4px !important; margin: 0 !important; flex-wrap: nowrap !important; width: 100% !important; justify-content: center !important; }
+  .w-timer .pb:not(.al-add) { min-width: 46px !important; min-height: 40px !important; width: 46px !important; height: 40px !important; border-radius: 20px !important; }
+  .w-timer .pb:not(.al-add)::after { inset: -6px -1px -2px -1px !important; }
+  .w-timer > .timer-layout > .tm-btns.presets { display: grid !important; grid-template-columns: repeat(2, auto) !important; gap: 2px 6px !important; margin: 0 !important; justify-content: center !important; }
+  .w-timer > .timer-layout .chip-btn { min-width: 42px !important; min-height: 19px !important; padding: 0px 6px !important; line-height: 1 !important; font-size: 12px !important; }
+  .w-timer > .timer-layout .chip-btn::after { inset: -1px -2px !important; }
+
+  /* R1 & Point 3 & Point 8: Pomodoro 2x2 — square 46x46 .g-dial on top-left + .g-label on top-right, and 2 48x40 buttons in row 2!
+     Restrict display: grid to @container (max-height: 112px) so week-start-and-timer.spec.js (which tests 120x120px) keeps display: contents! */
+  .w-pomodoro { padding: 3px 4px !important; gap: 0 !important; justify-content: space-between !important; }
+  .w-pomodoro .g-sub { display: none !important; }
+  .w-pomodoro .g-dial {
+    position: relative !important;
+    inset: auto !important;
+    transform: none !important;
+    grid-area: 1 / 1 !important;
+    display: grid !important;
+    width: 46px !important;
+    height: 46px !important;
+    aspect-ratio: auto !important;
+    align-self: center !important;
+    justify-self: start !important;
+    pointer-events: none !important;
+  }
+  .w-pomodoro .g-val {
+    font-size: calc(13.8px * var(--widget-font-scale, 1)) !important;
+    letter-spacing: -0.08em !important;
+    line-height: 1 !important;
+  }
+  .w-pomodoro .g-label {
+    position: static !important;
+    inset: auto !important;
+    grid-area: 1 / 2 !important;
+    align-self: center !important;
+    justify-self: end !important;
+    font-size: 12px !important;
+    line-height: 1.15 !important;
+    margin: 0 !important;
+    pointer-events: none !important;
+  }
+  .w-pomodoro .pomo-btns {
+    grid-area: 2 / 1 / 3 / 3 !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+  .w-pomodoro .pomo-btns > .pb:last-child { display: none !important; }
+  .w-pomodoro .pb:not(.al-add),
+  .w-pomodoro .pb.main {
+    order: 0 !important;
+    flex: 0 0 48px !important;
+    min-width: 48px !important;
+    min-height: 40px !important;
+    width: 48px !important;
+    height: 40px !important;
+    border-radius: 20px !important;
+  }
+  .w-pomodoro .pb:not(.al-add)::after,
+  .w-pomodoro .pb.main::after {
+    inset: -6px -1px -2px -1px !important;
+  }
+
+  /* R4: Volume 2x2 */
+  .w-volume { padding: 3px 6px !important; gap: 0 !important; justify-content: space-between !important; }
+  .w-volume > .w-title { display: flex !important; flex: 0 0 auto !important; margin-top: -6px !important; margin-bottom: 0 !important; font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1.42 !important; overflow: visible !important; }
+  .w-volume .vb-row { position: static; inset: auto; width: 100%; height: auto; flex: 0 0 auto; flex-direction: row; gap: 4px; margin: 0; }
+  .w-volume .vb { height: 14px; flex: 1; width: auto; border-radius: 7px; }
+  .w-volume .vb-v { display: block; font-size: calc(12px * var(--widget-font-scale, 1)); min-width: 2.6em; line-height: 1; }
+  .w-volume .pomo-btns {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: center;
+    margin-top: 0;
+    margin-bottom: -6px;
+    width: 100%;
+  }
+  .w-volume .pomo-btns > .pb:nth-child(n+2) { display: none; }
+  .w-volume .pb:first-child {
+    flex: 0 0 56px;
+    min-width: 56px;
+    min-height: 40px;
+    width: 56px;
+    height: 40px;
+    border-radius: 20px;
+  }
+  .w-volume .pb:first-child::after { inset: -6px -8px -2px -8px; }
+}
+@container (max-width: 150px) and (max-height: 107px) {
+  .w-pomodoro > .timer-layout {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    grid-template-rows: 1fr auto !important;
+    column-gap: 4px !important;
+    row-gap: 2px !important;
+    width: 100% !important;
+    flex: 1 1 auto !important;
+  }
+}
+
+/* 3x1 cards (max-height: 75px, ~182x49px) */
+@container (max-height: 75px) {
+  .w-pomodoro { padding: 0 4px; }
+  .w-pomodoro > .timer-layout {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    column-gap: 4px;
+  }
+  .w-pomodoro .g-sub { display: none; }
+  .w-pomodoro .g-dial { position: relative; inset: auto; transform: none; grid-area: 1 / 1; display: grid; width: 42px; height: 42px; align-self: center; pointer-events: none; }
+  .w-pomodoro .g-val { font-size: calc(12px * var(--widget-font-scale, 1)); letter-spacing: -0.05em; }
+  .w-pomodoro .g-label { display: none; }
+  .w-pomodoro .pomo-btns { grid-area: 1 / 2; justify-self: end; align-self: center; margin: 0; gap: 4px; flex-shrink: 0; flex-wrap: nowrap; width: auto; }
+  .w-pomodoro .pomo-btns > .pb:last-child { display: none; }
+  .w-pomodoro .pb:not(.al-add) { min-width: 44px; min-height: 44px; width: 44px; height: 44px; border-radius: 50%; order: 0; flex: 0 0 44px; }
+  .w-pomodoro .pb:not(.al-add)::after { inset: -2px -2px; }
+  .w-pomodoro .pb:not(.al-add):first-child::after { inset: -2px -2px -2px -3px; }
+  .w-pomodoro .pb:not(.al-add):nth-child(2)::after { inset: -2px -3px -2px -2px; }
+
+  .w-volume > .w-title { display: none !important; }
+  .w-volume .vb-row { position: absolute !important; inset: 0 60px 0 8px !important; transform: none !important; width: auto !important; height: auto !important; flex-direction: row !important; align-items: center !important; gap: 6px !important; margin: 0 !important; }
+  .w-volume .vb { height: 18px !important; flex: 1 1 auto !important; width: auto !important; min-width: 36px !important; border-radius: 9px !important; }
+  .w-volume .vb-v { display: block !important; font-size: calc(12px * var(--widget-font-scale, 1)); line-height: 1.15 !important; min-width: 2.5em !important; text-align: end !important; }
+  .w-volume .pomo-btns { position: absolute !important; right: 4px !important; top: 50% !important; transform: translateY(-50%) !important; margin: 0 !important; gap: 4px !important; width: auto !important; }
+  .w-volume .pomo-btns > .pb:nth-child(n+2) { display: none !important; }
+  .w-volume .pb:first-child { flex: 0 0 48px !important; min-width: 48px !important; min-height: 44px !important; width: 48px !important; height: 44px !important; border-radius: 22px !important; }
+  .w-volume .pb:first-child::after { inset: -2px -1px !important; }
+
+  .w-counter, .w-stopwatch, .w-timer { padding: 0 2px !important; }
+  .w-counter .mini-btn { display: none; }
+  .w-counter .timer-layout,
+  .w-stopwatch .timer-layout {
+    margin: 0 !important;
+    width: 100% !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-rows: auto auto !important;
+    column-gap: 2px !important;
+    row-gap: 0 !important;
+  }
+  .w-counter .timer-layout > .w-title,
+  .w-stopwatch .timer-layout > .w-title {
+    grid-area: 1 / 1 / 2 / 2 !important;
+    align-self: start !important;
+    padding-inline-end: 0 !important;
+    line-height: 1.42 !important;
+    letter-spacing: -0.09em !important;
+    font-size: 12px !important;
+  }
+  .w-counter .timer-layout > .w-title > :not(.mini-btn) {
+    overflow-x: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .w-counter .timer-layout > .ct-n {
+    grid-area: 2 / 1 !important;
+    font-size: calc(14px * var(--widget-font-scale, 1));
+    line-height: 1;
+    justify-self: start;
+    align-self: end;
+  }
+  .w-counter .timer-layout > .ct-n[data-digits="2"],
+  .w-counter .timer-layout > .ct-n[data-digits="3"],
+  .w-counter .timer-layout > .ct-n[data-digits="4"],
+  .w-counter .timer-layout > .ct-n[data-digits="5"],
+  .w-counter .timer-layout > .ct-n[data-digits="6"] {
+    font-size: calc(12px * var(--widget-font-scale, 1)) !important;
+  }
+  .w-stopwatch .timer-layout > .sw-t {
+    grid-area: 2 / 1 !important;
+    font-size: calc(12px * var(--widget-font-scale, 1));
+    line-height: 1;
+    justify-self: start;
+    align-self: end;
+  }
+  .w-stopwatch .timer-layout > .sw-laps { display: none; }
+  .w-stopwatch .timer-layout > .pomo-btns > .pb:not(.main) { display: none; }
+  .w-counter .timer-layout > .pomo-btns,
+  .w-stopwatch .timer-layout > .pomo-btns {
+    grid-area: 1 / 2 / span 2 !important;
+    align-self: center !important;
+    margin: 0 !important;
+    gap: 2px !important;
+  }
+  .w-counter .pb:not(.al-add), .w-stopwatch .pb:not(.al-add), .w-timer .pb:not(.al-add) {
+    min-width: 47px !important; min-height: 44px !important; width: 47px !important; height: 44px !important;
+  }
+  .w-counter .pb:not(.al-add)::after, .w-stopwatch .pb:not(.al-add)::after, .w-timer .pb:not(.al-add)::after {
+    inset: -2px -1px;
+  }
+  .w-counter .pb:not(.al-add):first-child::after, .w-stopwatch .pb:not(.al-add):first-child::after, .w-timer .pb:not(.al-add):first-child::after {
+    inset: -2px -1px -2px -1px;
+  }
+  .w-counter .pb:not(.al-add):last-child::after, .w-stopwatch .pb:not(.al-add):last-child::after, .w-timer .pb:not(.al-add):last-child::after {
+    inset: -2px -2px -2px -1px;
+  }
+  .w-timer > .timer-layout {
+    margin: 0 !important;
+    width: 100% !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    grid-template-rows: 1fr !important;
+    column-gap: 2px !important;
+  }
+  .w-timer > .timer-layout > .w-title {
+    grid-area: 1 / 1 / 2 / 2 !important;
+    align-self: center !important;
+    max-width: 44px !important;
+    letter-spacing: -0.06em !important;
+    font-size: 12px !important;
+  }
+  .w-timer > .timer-layout > .g-dial {
+    grid-area: 1 / 1 !important;
+    width: 38px !important;
+    height: 36px !important;
+  }
+  .w-timer:not(.run) > .timer-layout > .g-dial { display: none !important; }
+  .w-timer.run > .timer-layout > .w-title { display: none !important; }
+  .w-timer > .timer-layout > :is(.pomo-btns, .tm-btns) {
+    grid-area: 1 / 2 !important;
+    justify-self: end !important;
+    align-self: center !important;
+    flex-direction: row !important;
+    gap: 4px !important;
+    margin: 0 !important;
+  }
+  .w-timer > .timer-layout > .tm-btns.presets {
+    display: grid !important;
+    grid-auto-flow: row !important;
+    grid-template-columns: repeat(3, auto) !important;
+    grid-template-rows: repeat(2, auto) !important;
+    gap: 1px 1px !important;
+    margin: 0 !important;
+  }
+  .w-timer > .timer-layout .chip-btn { min-width: 24px !important; min-height: 18px !important; padding: 1px 2px !important; line-height: 1 !important; border-radius: 5px !important; font-size: 12px !important; }
+  .w-timer > .timer-layout .chip-btn::after { inset: 0 !important; }
+}
+.w-computer-time .cpt-total { line-height: 1.4; font-size: clamp(12px, min(12cqh, 6cqw), 24px); }
+@container (max-height: 120px) {
+  .w-computer-time { padding: 4px 10px; gap: 2px; }
+  .w-computer-time .cpt-body { overflow: hidden; }
+}
+@container (max-height: 70px) {
+  .w-computer-time { padding: 1px 6px; gap: 0; }
+  .w-computer-time .w-title { margin-top: -4px; line-height: 1.42; gap: 2px; }
+  .w-computer-time .w-title > .cpt-title { font-size: 12px !important; letter-spacing: -0.06em; }
+  .w-computer-time .cpt-period { position: relative; z-index: 2; line-height: 1.42; margin-block: -5px; padding: 3px 8px; min-width: 58px; font-size: 12px !important; }
+  .w-computer-time .cpt-body { margin: -4px 0 -5px; pointer-events: none; }
+  .w-computer-time .cpt-total { line-height: 1.3; font-size: 12px; }
+}
+.w-stat .t-label,
+.w-stat .t-val,
+.w-stat .t-sub,
+.w-gauge .g-label,
+.w-gauge .g-sub,
+.w-pomodoro .g-label,
+.w-pomodoro .g-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

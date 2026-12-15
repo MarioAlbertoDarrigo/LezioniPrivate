@@ -136,7 +136,7 @@
     { "template": "procs" },
     { "template": "deck" },
     { "template": "music" },
-    { "template": "focus", "enabled": false },
+    { "template": "focus" },
     { "template": "world", "enabled": false }
   ],
 

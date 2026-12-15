@@ -43,6 +43,7 @@ W['computer-time'] = {
     let data = null, problem = '', period = o.period === 'week' ? 'week' : 'today', lastKey = '';
     const toggle = h('button', 'cpt-period');
     toggle.type = 'button';
+    toggle.setAttribute('aria-label', t(period === 'week' ? 'w.computerTime.week' : 'w.computerTime.today'));
     const body = h('div', 'cpt-body');
     box.append(h('div', 'w-title', h('span', 'cpt-title', t('w.computerTime.title')), toggle), body);
     const load = () => api(path, 'GET', 8000).then((r) => { data = r; problem = ''; },
@@ -59,6 +60,7 @@ W['computer-time'] = {
       box.querySelector('.empty')?.remove();
       if (why) { body.replaceChildren(); box.append(h('div', 'empty', t(why))); return; }
       toggle.textContent = t(period === 'week' ? 'w.computerTime.week' : 'w.computerTime.today') + ' ⇄';
+      toggle.setAttribute('aria-label', toggle.textContent);
       const p = data[period], list = h('div', 'cpt-list', ...p.apps.map((a) => appRow(a, p.apps[0].sec)));
       const scrolled = body.querySelector('.cpt-list')?.scrollTop || 0;
       body.classList.toggle('no-chart', !data.days);

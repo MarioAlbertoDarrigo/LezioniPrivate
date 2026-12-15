@@ -67,7 +67,7 @@
       deviceSerial: null, adbPath: null,
       weather: { city: 'Tallinn', lat: 59.437, lon: 24.745, unit: 'celsius', model: '' },
       night: { enabled: false, start: '00:30', end: '07:30', brightness: 0.02 },
-      display: { appearance: null, showSeconds: true, hour12: false, idleReturnSec: 0, vibrate: true, confirmHighRiskSecondTap: true, volumeKeys: true, orientation: 'landscape', theme: 'default', eInk: false, accent: '#2dd4bf',
+      display: { appearance: null, showSeconds: true, hour12: false, idleReturnSec: 0, vibrate: true, confirmHighRiskSecondTap: true, volumeKeys: true, orientation: 'landscape', theme: 'default', eInk: false, noShadows: false, systemFontScale: true, accent: '#2dd4bf',
         pixelShift: false, idleDimMin: 0,
         artTint: true, autoBrightness: false, nightWhenDark: false, nightWhenUnreachable: false, unreachableNightDelayMin: 5, proximityWake: true, pin: false, homeScreen: false, keepAwake: true, openOnConnect: true, followComputerLock: false,
         homePage: null, switchCountdownSec: 3, touchGraceSec: 20, minDwellSec: 15, holdMaxMin: 30 },
@@ -620,9 +620,12 @@
         default: true, volume: audio.volume, muted: audio.muted, peak: 0, channels: 1, canControl: true }] } : deck.audio;
     return { ...deck, platform: window.__demoOs || deck.platform, audio: deckAudio, allowListening: !!controls.allowListening, allowPower: !!controls.allowPower,
       // ControlDeck.Describe / DescribeShortcut: ids, labels and kinds only
-      actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.label, kind: a.kind, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(a.kind) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
-        available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target),
-        confirm: a.kind === 'task' || a.kind === 'server' || a.kind === 'workflow' || !!a.confirm })),
+      actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => {
+        const nk = String(a.kind || '').trim().toLowerCase();
+        return { id: a.id, name: a.label, kind: nk, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(nk) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
+          available: nk !== 'power' && nk !== 'power-arm' && (!/^(app|project|shortcut|focus)$/.test(nk) || c.shortcuts.some((x) => x.id === a.target)),
+          confirm: nk === 'task' || nk === 'server' || nk === 'workflow' || nk === 'service' || !!a.confirm };
+      }),
       shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true,
         confirm: !!(x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')) })),
       profiles: (controls.profiles || []).map((x) => ({ id: x.id, name: x.label, kind: 'profile', state: null, available: true })),
@@ -809,9 +812,11 @@
         return { ok: true };
       }
       const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured', reason: 'unknown_action', status: 404 };
-      if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(a.kind))) return { ok: false, error: 'Control is disabled' };
-      if ((a.kind === 'task' || a.kind === 'server' || a.kind === 'workflow') && op !== 'stop') {
-        const leaseTarget = (a.kind === 'workflow' ? 'workflow:' : 'task:') + a.id;
+      const ak = String(a.kind || '').trim().toLowerCase();
+      if (ak === 'power' || ak === 'power-arm') return { ok: false, error: 'Power controls are only available through the dedicated power control endpoints', reason: 'unauthorized_custom_command', status: 403 };
+      if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(ak))) return { ok: false, error: 'Control is disabled' };
+      if ((ak === 'task' || ak === 'server' || ak === 'workflow' || ak === 'service') && op !== 'stop') {
+        const leaseTarget = (ak === 'workflow' ? 'workflow:' : ak === 'service' ? 'service:' : 'task:') + a.id;
         if (op === 'arm') {
           const token = 'demo-lease-' + Math.random().toString(36).slice(2);
           demoLeases.set(token, { target: leaseTarget, at: demoNow() });
