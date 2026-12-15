@@ -77,10 +77,15 @@ public static class Shortcuts
             && !string.Equals(sc.Cmd?.Trim(), "builtin:monitor-off", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static readonly HashSet<string> SafeLaunchersWithoutArgs = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> SafeLaunchersWithoutArgs = new(StringComparer.OrdinalIgnoreCase)
     {
         "wt.exe", "wt", "explorer.exe", "explorer", "calc.exe", "calc", "taskmgr.exe", "taskmgr",
         "x-terminal-emulator", "xdg-open", "code", "spotify", "gnome-calculator", "gnome-control-center", "gnome-system-monitor",
+        "nautilus", "dolphin", "thunar", "nemo", "pcmanfm", "caja",
+        "konsole", "gnome-terminal", "kgx", "xfce4-terminal", "alacritty", "kitty", "wezterm", "foot", "tilix", "lxterminal", "mate-terminal", "xterm",
+        "kcalc", "galculator", "qalculate-gtk", "xfce4-calculator", "mate-calc",
+        "systemsettings", "systemsettings5", "plasma-systemmonitor", "ksysguard", "xfce4-taskmanager", "mate-system-monitor", "lxtask",
+        "firefox", "google-chrome", "chromium", "brave", "safari", "music", "grok bot", "visual studio code", "terminal", "finder", "notepad.exe", "notepad",
     };
 
     private static readonly HashSet<string> ShellInterpreters = new(StringComparer.OrdinalIgnoreCase)
@@ -90,7 +95,7 @@ public static class Shortcuts
     };
 
     /// <summary>
-    /// True when the shortcut executes a terminal or shell command or external script/executable with arguments on the computer
+    /// True when the shortcut executes a terminal or shell command or external script/executable on the computer
     /// rather than a safe built-in, address, range-checked binary, or standard application/folder opener without arguments.
     /// Every terminal/script command or executable with arguments requires explicit confirmation with a server-issued single-use challenge.
     /// </summary>
@@ -114,7 +119,7 @@ public static class Shortcuts
             if (c.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase)) return false;
             if (ShortcutValues.IsAddress(c)) return !string.IsNullOrWhiteSpace(args);
             // A folder shortcut (ends with directory separator) opens the folder, not a script
-            if ((c.EndsWith('/') || c.EndsWith('\\')) && string.IsNullOrWhiteSpace(args)) return false;
+            if ((c.EndsWith('/') || c.EndsWith('\\') || c.EndsWith(".app", StringComparison.OrdinalIgnoreCase)) && string.IsNullOrWhiteSpace(args)) return false;
 
             var a = (args ?? "").Trim();
             if (c.IndexOfAny([';', '|', '&', '$', '`', '>', '<', '\n', '\r']) >= 0
@@ -144,11 +149,7 @@ public static class Shortcuts
             if (SafeLaunchersWithoutArgs.Contains(name) && (a.Length == 0 || a == "~"))
                 return false;
 
-            // Opening an application without arguments (and not a script/shell/CLI tool) does not require confirmation (B9-1)
-            if (a.Length == 0)
-                return false;
-
-            // Any external executable with arguments from config requires confirmation
+            // Any other external script or executable requires confirmation
             return true;
         }
         return IsShellOrTerminalInvocation(sc.Cmd, sc.Args) || IsShellOrTerminalInvocation(sc.OffCmd, sc.OffArgs);
