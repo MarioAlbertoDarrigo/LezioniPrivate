@@ -113,6 +113,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
+      - name: Ensure ffmpeg is available for media and RTSP/HLS tests
+        if: runner.os != 'Windows'
+        timeout-minutes: 5
+        run: |
+          command -v ffmpeg >/dev/null || (
+            if [ "$(uname)" = "Darwin" ]; then brew install ffmpeg;
+            else sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          )
       - name: Unit tests
         timeout-minutes: 15
         run: dotnet test agent/PhoneBox.Agent.Tests --nologo

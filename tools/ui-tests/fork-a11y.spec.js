@@ -466,6 +466,13 @@ test('locale-zz-fork.js has valid translations in all 25 languages without forei
       if (code === 'fr' && panelDict.Reset !== 'Réinitialiser') {
         problems.push(`fr:PANEL.Reset expected "Réinitialiser", got "${panelDict.Reset}"`);
       }
+      if (code === 'cs') {
+        if (dict['w.a.lap'] !== 'Kolo') problems.push(`cs:w.a.lap expected "Kolo", got "${dict['w.a.lap']}"`);
+        if (dict['w.a.restart'] !== 'Restartovat') problems.push(`cs:w.a.restart expected "Restartovat", got "${dict['w.a.restart']}"`);
+      }
+      if (code === 'id' && dict['w.a.lap'] !== 'Putaran') {
+        problems.push(`id:w.a.lap expected "Putaran", got "${dict['w.a.lap']}"`);
+      }
       if (code !== 'en' && (!panelDict.Pomodoro || /^w\./.test(panelDict.Pomodoro))) {
         problems.push(`${code}:PANEL.Pomodoro invalid: "${panelDict.Pomodoro}"`);
       }
@@ -1127,6 +1134,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
       };
 
       const bad = [];
+      main.cfg.night = { enabled: false };
       for (const [type, sizes] of Object.entries(sizesByType)) {
         for (const sz of sizes) {
           for (const k of Object.keys(localStorage)) {
@@ -1193,22 +1201,54 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
                   bad.push(`${type} ${sizeKey}: .w-title width ${titleW.toFixed(1)}px < minimum readable ${minTitleW}px`);
                 }
               }
-            }
-
-            // Blocker-3: Counter 4x3 MUST have visible Reset (.mini-btn), and Counter 2x2 .ct-n box must never invade .pomo-btns
-            if (type === 'counter' && sz.w === 4 && sz.h === 3) {
-              const mb = w.querySelector('.mini-btn');
-              if (!mb || getComputedStyle(mb).display === 'none') {
-                bad.push(`counter 4x3@${scaleMode}: Reset (.mini-btn) must be visible in 4x3`);
+              if (type === 'volume' && sz.h >= 2) {
+                const wtEl = w.querySelector('.w-title');
+                if (wtEl && getComputedStyle(wtEl).display !== 'none') {
+                  const wtFont = parseFloat(getComputedStyle(wtEl).fontSize);
+                  const minWtFont = scaleMode === '100%' ? 12.0 : 15.6;
+                  if (wtFont < minWtFont - 0.1) {
+                    bad.push(`volume:${sizeKey}@${scaleMode}: .w-title font-size ${wtFont.toFixed(2)}px < df016649 ${minWtFont.toFixed(2)}px`);
+                  }
+                }
               }
             }
 
-            // PO-3 & PO-8: Counter 2x2 .ct-n box and Pomodoro 2x2 .g-dial/svg + .g-label must have 0 overlap with .pomo-btns and stay 100% inside card
+            // Blocker-3 & Minor-1: Counter 4x3 and 6x2 MUST have visible Reset (.mini-btn) with visible box >= 44x40px and realHitArea >= 48x48px
+            if (type === 'counter' && ((sz.w === 4 && sz.h === 3) || (sz.w === 6 && sz.h === 2))) {
+              const mb = w.querySelector('.mini-btn');
+              if (!mb || getComputedStyle(mb).display === 'none') {
+                bad.push(`counter ${sz.w}x${sz.h}@${scaleMode}: Reset (.mini-btn) must be visible`);
+              } else {
+                const mbr = mb.getBoundingClientRect();
+                if (mbr.width < 44 - 0.2 || mbr.height < 40 - 0.2) {
+                  bad.push(`counter ${sz.w}x${sz.h}@${scaleMode}: Reset visible box ${mbr.width.toFixed(1)}x${mbr.height.toFixed(1)} < 44x40`);
+                }
+              }
+            }
+
+            // PO-3, PO-8 & Blocker-4: Counter 2x2 .ct-n box must have 0.0px overlap with .w-title and .pomo-btns, and 7x7 grid inside .ct-n must hit .ct-n!
             if (type === 'counter' && sz.w === 2 && sz.h === 2) {
-              const ctnBox = w.querySelector('.ct-n').getBoundingClientRect();
+              const ctnEl = w.querySelector('.ct-n');
+              const ctnBox = ctnEl.getBoundingClientRect();
+              const titleBox = w.querySelector('.w-title').getBoundingClientRect();
               const btnsBox = w.querySelector('.pomo-btns').getBoundingClientRect();
+              if (titleBox.bottom > ctnBox.top + 0.2) {
+                bad.push(`counter(${stateLabel}) 2x2@${scaleMode}: .w-title (${titleBox.bottom.toFixed(1)}) overlaps .ct-n (${ctnBox.top.toFixed(1)})`);
+              }
               if (ctnBox.bottom > btnsBox.top + 0.2) {
-                bad.push(`counter 2x2@${scaleMode}: .ct-n box (${ctnBox.bottom.toFixed(1)}) invades .pomo-btns (${btnsBox.top.toFixed(1)})`);
+                bad.push(`counter(${stateLabel}) 2x2@${scaleMode}: .ct-n box (${ctnBox.bottom.toFixed(1)}) invades .pomo-btns (${btnsBox.top.toFixed(1)})`);
+              }
+              let lostGrid = 0;
+              for (let gx = 1; gx <= 7; gx++) {
+                for (let gy = 1; gy <= 7; gy++) {
+                  const px = ctnBox.left + (ctnBox.width * gx) / 8;
+                  const py = ctnBox.top + (ctnBox.height * gy) / 8;
+                  const hit = document.elementFromPoint(px, py);
+                  if (!hit || !ctnEl.contains(hit)) lostGrid++;
+                }
+              }
+              if (lostGrid > 0) {
+                bad.push(`counter(${stateLabel}) 2x2@${scaleMode}: .ct-n lost ${lostGrid}/49 hit points on 7x7 grid`);
               }
             }
             if (type === 'pomodoro' && sz.w === 2 && sz.h === 2) {
@@ -1689,6 +1729,7 @@ test('every function of counter, stopwatch, pomodoro, and volume is reachable ac
       volume: [{ w: 2, h: 2 }, { w: 3, h: 1 }, { w: 3, h: 2 }, { w: 4, h: 2 }, { w: 4, h: 3 }, { w: 6, h: 2 }, { w: 3, h: 4 }, { w: 5, h: 6 }, { w: 12, h: 6 }],
     };
 
+    main.cfg.night = { enabled: false };
     for (const [type, sizes] of Object.entries(matrix)) {
       for (const sz of sizes) {
         const tag = `${type} ${sz.w}x${sz.h}`;
@@ -2012,6 +2053,9 @@ test('real CDP touch long-press (Input.dispatchTouchEvent) opens action menu wit
       for (const k of Object.keys(localStorage)) {
         if (k !== 'pb-demo-config') localStorage.removeItem(k);
       }
+      main.cfg.night = { enabled: false };
+      document.getElementById('night')?.removeAttribute('style');
+      document.getElementById('night')?.setAttribute('hidden', '');
       main.cfg.pages = [{ id: `cdp${idx}`, title: tag, enabled: true, widgets: [{ id: `w${idx}`, type, x: 0, y: 0, w, h, options: type === 'pomodoro' ? { focus: 25 + idx } : {} }] }];
       localStorage.setItem('pb-demo-config', JSON.stringify(main.cfg));
       main.buildLayout();
@@ -2044,7 +2088,8 @@ test('real CDP touch long-press (Input.dispatchTouchEvent) opens action menu wit
       for (const candY of [ir.top + 8, ir.top + ir.height / 2, ir.bottom - 8]) {
         for (const candX of [ir.left + 12, ir.left + ir.width / 2, ir.right - 12]) {
           const hit = document.elementFromPoint(candX, candY);
-          if (hit && card.contains(hit) && !hit.closest('button, .vb, input, select, textarea, a[href]')) {
+          const hitBtn = hit?.closest('button, .vb, input, select, textarea, a[href]');
+          if (hit && card.contains(hit) && (!hitBtn || hitBtn === focusEl)) {
             px = Math.round(candX);
             py = Math.round(candY);
             found = true;
@@ -2068,6 +2113,7 @@ test('real CDP touch long-press (Input.dispatchTouchEvent) opens action menu wit
       touchPoints: [{ x: targetPoint.x, y: targetPoint.y, radiusX: 2, radiusY: 2, force: 1, id: 1 }],
     });
     await page.waitForTimeout(600);
+    const midHold = await page.evaluate(() => Boolean(document.querySelector('.w-action-menu')));
     await client.send('Input.dispatchTouchEvent', {
       type: 'touchEnd',
       touchPoints: [],
@@ -2141,6 +2187,158 @@ test('real CDP touch long-press (Input.dispatchTouchEvent) opens action menu wit
     }
     if (c.type === 'stopwatch') expect(afterTap.swLaps, `${tag}: tapping Lap must record 1 lap`).toBe(1);
   }
+});
+
+test('right-click (contextmenu) on both the focusable value [role="button"] and the card opens the action menu across all widgets/sizes with menus at 100%, 130% app, and 130% system, and Chromium AXTree exposes localized title + live value on role="button"', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false },
+      rules: [],
+      display: { language: 'en', idleReturnSec: 0 },
+      pages: [{ id: 'ctx', title: 'ContextMenu & AX', enabled: true, widgets: [] }],
+    }));
+  });
+
+  await page.goto('/panel/');
+  await expect(page.locator('#pager')).toBeVisible();
+
+  // 1. Verify contextmenu (both on focusEl [role="button"] and on card) across all widgets & sizes with menus at 100%, 130% app, and 130% system
+  const ctxFailures = await page.evaluate(async () => {
+    const main = await import('/panel/main.js');
+    const bad = [];
+    const menuMatrix = {
+      counter: [{ w: 2, h: 2 }, { w: 3, h: 1 }, { w: 3, h: 2 }, { w: 4, h: 2 }],
+      stopwatch: [{ w: 3, h: 1 }, { w: 3, h: 2 }, { w: 4, h: 2 }],
+      pomodoro: [{ w: 2, h: 2 }, { w: 3, h: 1 }, { w: 3, h: 2 }, { w: 4, h: 3 }],
+      volume: [{ w: 2, h: 2 }, { w: 3, h: 1 }],
+    };
+    let seq = 0;
+    main.cfg.night = { enabled: false };
+    for (const scaleMode of ['100%', 'app-130%', 'sys-textzoom-130%']) {
+      main.cfg.appearance = scaleMode === 'app-130%' ? { fontScale: 130 } : {};
+      for (const [type, sizes] of Object.entries(menuMatrix)) {
+        for (const sz of sizes) {
+          seq++;
+          const tag = `${type} ${sz.w}x${sz.h}@${scaleMode}`;
+          main.cfg.pages = [{ id: `cm${seq}`, title: tag, enabled: true, widgets: [{ id: `w${seq}`, type, x: 0, y: 0, w: sz.w, h: sz.h, options: {} }] }];
+          localStorage.setItem('pb-demo-config', JSON.stringify(main.cfg));
+          main.buildLayout();
+          main.setActive();
+          await new Promise((r) => setTimeout(r, 30));
+
+          const w = document.querySelector('#pager > .page .w');
+          if (scaleMode === 'sys-textzoom-130%') {
+            for (const el of [w, ...w.querySelectorAll('*')]) {
+              if (el.matches('.ct-n') && w.clientHeight < 120 && w.clientWidth < 150) continue;
+              if (el.matches('svg, svg *')) continue;
+              const px = parseFloat(getComputedStyle(el).fontSize);
+              if (px > 0) el.style.fontSize = `${px * 1.3}px`;
+            }
+          }
+
+          const focusEl = w.querySelector('.ct-n, .sw-t, .g-val, .vb-v');
+          if (!focusEl || focusEl.getAttribute('role') !== 'button' || focusEl.getAttribute('aria-haspopup') !== 'menu') {
+            bad.push(`${tag}: focusEl missing role="button" or aria-haspopup="menu"`);
+            continue;
+          }
+
+          // Right-click directly on focusEl ([role="button"])
+          const fr = focusEl.getBoundingClientRect();
+          focusEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: fr.left + fr.width / 2, clientY: fr.top + fr.height / 2, button: 2 }));
+          await new Promise((r) => setTimeout(r, 15));
+          if (!document.querySelector('.w-action-menu')) {
+            bad.push(`${tag}: contextmenu on focusEl [role="button"] did NOT open menu`);
+          }
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await new Promise((r) => setTimeout(r, 15));
+
+          // Right-click on card background
+          const wr = w.getBoundingClientRect();
+          w.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: wr.left + 6, clientY: wr.top + 6, button: 2 }));
+          await new Promise((r) => setTimeout(r, 15));
+          if (!document.querySelector('.w-action-menu')) {
+            bad.push(`${tag}: contextmenu on card did NOT open menu`);
+          }
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await new Promise((r) => setTimeout(r, 15));
+        }
+      }
+    }
+    return bad;
+  });
+  expect(ctxFailures).toEqual([]);
+
+  // 2. Verify via CDP Accessibility.getFullAXTree that the role="button" node includes BOTH localized title AND current live value, and updates dynamically when the value changes!
+  const client = await page.context().newCDPSession(page);
+  await client.send('Accessibility.enable');
+
+  const getButtonAxNames = async () => {
+    const { nodes } = await client.send('Accessibility.getFullAXTree');
+    return nodes
+      .filter((n) => n.role?.value === 'button' && n.name?.value)
+      .map((n) => n.name.value);
+  };
+
+  // Mount counter 2x2, volume 2x2, pomodoro 2x2, stopwatch 3x2 together on one page in English
+  await page.evaluate(async () => {
+    const main = await import('/panel/main.js');
+    await main.api('/volume?level=42', 'POST').catch(() => {});
+    if (main.D?.state?.audio) { main.D.state.audio.volume = 42; main.D.state.audio.muted = false; }
+    for (const k of Object.keys(localStorage)) {
+      if (k !== 'pb-demo-config') localStorage.removeItem(k);
+    }
+    main.cfg.appearance = {};
+    main.cfg.display = { ...main.cfg.display, language: 'en' };
+    window.PhoneBoxI18n.setLang('en');
+    main.cfg.pages = [{
+      id: 'axpage',
+      title: 'AX Tree',
+      enabled: true,
+      widgets: [
+        { id: 'w-ct', type: 'counter', x: 0, y: 0, w: 2, h: 2, options: {} },
+        { id: 'w-vol', type: 'volume', x: 2, y: 0, w: 2, h: 2, options: {} },
+        { id: 'w-pomo', type: 'pomodoro', x: 4, y: 0, w: 2, h: 2, options: { focus: 25 } },
+        { id: 'w-sw', type: 'stopwatch', x: 6, y: 0, w: 3, h: 2, options: {} },
+      ],
+    }];
+    localStorage.setItem('pb-demo-config', JSON.stringify(main.cfg));
+    main.buildLayout();
+    main.setActive();
+    main.tick();
+    await new Promise((r) => setTimeout(r, 60));
+    // Increment counter to 3
+    const ctPlus = document.querySelector('.w-counter .pb.main');
+    ctPlus.click(); ctPlus.click(); ctPlus.click();
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
+  const namesBefore = await getButtonAxNames();
+  expect(namesBefore).toContain('Counter, 3');
+  expect(namesBefore).toContain('Volume, 42%');
+  expect(namesBefore.some((n) => /^Pomodoro, Focus 25:00$/.test(n))).toBe(true);
+  expect(namesBefore).toContain('Stopwatch, 0:00.00');
+
+  // Now mutate each widget's value without rebuilding the DOM and verify the AX tree updates!
+  await page.evaluate(async () => {
+    document.querySelector('.w-counter .pb.main').click(); // 3 -> 4
+    // Volume down via action menu (42% -> 37%)
+    const volFocus = document.querySelector('.w-volume .vb-v');
+    volFocus.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    document.querySelector('.w-action-item').click();
+    await new Promise((r) => setTimeout(r, 80));
+    // Pomodoro skip via action menu (Focus -> Break)
+    const pomoFocus = document.querySelector('.w-pomodoro .g-val');
+    pomoFocus.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    document.querySelector('.w-action-item').click();
+    await new Promise((r) => setTimeout(r, 50));
+  });
+
+  const namesAfter = await getButtonAxNames();
+  expect(namesAfter).toContain('Counter, 4');
+  expect(namesAfter).toContain('Volume, 37%');
+  expect(namesAfter.some((n) => /^Pomodoro, Break 0?5:00$/.test(n))).toBe(true);
 });
 
 test('no CSS animation or pulse flashes faster than 3 Hz (WCAG 2.3.1)', async ({ page }) => {

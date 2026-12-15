@@ -169,6 +169,18 @@ function getWidgetMenuTitle(box) {
   return pick('w.timer', 'Quick timer', 'Timer');
 }
 
+function getWidgetValueButtonLabel(box, focusEl) {
+  const title = getWidgetMenuTitle(box);
+  if (!focusEl) return title;
+  const valTxt = (focusEl.textContent || '').trim();
+  if (box.classList.contains('w-pomodoro')) {
+    const phaseTxt = (box.querySelector('.g-label')?.textContent || '').trim();
+    const combined = [phaseTxt, valTxt].filter(Boolean).join(' ');
+    return combined ? `${title}, ${combined}` : title;
+  }
+  return valTxt ? `${title}, ${valTxt}` : title;
+}
+
 /**
  * Attaches a long-press (~500ms) / contextmenu / keyboard action menu to a widget when one or more of its secondary
  * controls are hidden by CSS in a compact card size. Long press only opens the menu (never executes an action directly).
@@ -192,27 +204,41 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
   let holdPointerId = null;
   let lastHoldReleaseAt = 0;
   let lastTouchEventAt = 0;
+  let syncingAria = false;
 
   const syncAria = () => {
-    if (!focusEl) return;
-    if (visibleActions().length > 0) {
-      focusEl.setAttribute('role', 'button');
-      focusEl.setAttribute('tabindex', '0');
-      focusEl.setAttribute('aria-haspopup', 'menu');
-      focusEl.setAttribute('aria-expanded', activeOverlay ? 'true' : 'false');
-      focusEl.setAttribute('aria-label', getWidgetMenuTitle(box));
-    } else {
-      focusEl.removeAttribute('role');
-      focusEl.removeAttribute('tabindex');
-      focusEl.removeAttribute('aria-haspopup');
-      focusEl.removeAttribute('aria-expanded');
-      focusEl.removeAttribute('aria-label');
+    if (!focusEl || syncingAria) return;
+    syncingAria = true;
+    try {
+      if (visibleActions().length > 0) {
+        const nextLabel = getWidgetValueButtonLabel(box, focusEl);
+        if (focusEl.getAttribute('role') !== 'button') focusEl.setAttribute('role', 'button');
+        if (focusEl.getAttribute('tabindex') !== '0') focusEl.setAttribute('tabindex', '0');
+        if (focusEl.getAttribute('aria-haspopup') !== 'menu') focusEl.setAttribute('aria-haspopup', 'menu');
+        const exp = activeOverlay ? 'true' : 'false';
+        if (focusEl.getAttribute('aria-expanded') !== exp) focusEl.setAttribute('aria-expanded', exp);
+        if (focusEl.getAttribute('aria-label') !== nextLabel) focusEl.setAttribute('aria-label', nextLabel);
+      } else {
+        focusEl.removeAttribute('role');
+        focusEl.removeAttribute('tabindex');
+        focusEl.removeAttribute('aria-haspopup');
+        focusEl.removeAttribute('aria-expanded');
+        focusEl.removeAttribute('aria-label');
+      }
+    } finally {
+      syncingAria = false;
     }
   };
 
   if (focusEl && typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => syncAria());
     ro.observe(box);
+  }
+  if (focusEl && typeof MutationObserver !== 'undefined') {
+    const mo = new MutationObserver(() => syncAria());
+    mo.observe(focusEl, { childList: true, characterData: true, subtree: true });
+    const phaseEl = box.querySelector('.g-label');
+    if (phaseEl) mo.observe(phaseEl, { childList: true, characterData: true, subtree: true });
   }
   setTimeout(syncAria, 0);
 
@@ -387,8 +413,15 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     lpStart = null;
   };
 
+  const isMenuExcludedTarget = (target) => {
+    const hit = target?.closest?.('button, [role="button"], .vb, input, select, textarea, a[href]');
+    if (!hit) return false;
+    if (hit === focusEl || (focusEl && focusEl.contains(hit)) || hit.getAttribute('aria-haspopup') === 'menu') return false;
+    return true;
+  };
+
   const startHold = (x, y, target, pId = null) => {
-    if (target.closest?.('button, [role="button"]:not(.ct-n):not(.sw-t):not(.g-val):not(.vb-v), .vb, input, select, textarea, a[href]')) return;
+    if (isMenuExcludedTarget(target)) return;
     syncAria();
     if (!visibleActions().length) return;
     clearLp();
@@ -422,7 +455,12 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
   ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach((ev) => box.addEventListener(ev, clearLp));
 
   box.addEventListener('contextmenu', (e) => {
-    if (e.target.closest('button, [role="button"], .vb, input, select, textarea, a[href]')) return;
+    if (isMenuExcludedTarget(e.target)) return;
+    if (activeOverlay) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (openMenu(false, false)) {
       e.preventDefault();
       e.stopPropagation();
