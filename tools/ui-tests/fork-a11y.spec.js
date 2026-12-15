@@ -422,6 +422,7 @@ test('locale-zz-fork.js has valid translations in all 25 languages without forei
       'w.volume',
       'w.timer',
       'w.a.reset',
+      'w.a.running',
       'w.mediaPrev',
       'w.mediaPlayPause',
       'w.mediaNext',
@@ -469,6 +470,8 @@ test('locale-zz-fork.js has valid translations in all 25 languages without forei
       if (code === 'cs') {
         if (dict['w.a.lap'] !== 'Kolo') problems.push(`cs:w.a.lap expected "Kolo", got "${dict['w.a.lap']}"`);
         if (dict['w.a.restart'] !== 'Restartovat') problems.push(`cs:w.a.restart expected "Restartovat", got "${dict['w.a.restart']}"`);
+        if (dict['w.focus'] !== 'Soustředění') problems.push(`cs:w.focus expected "Soustředění", got "${dict['w.focus']}"`);
+        if (dict['w.break'] !== 'Přestávka') problems.push(`cs:w.break expected "Přestávka", got "${dict['w.break']}"`);
       }
       if (code === 'id' && dict['w.a.lap'] !== 'Putaran') {
         problems.push(`id:w.a.lap expected "Putaran", got "${dict['w.a.lap']}"`);
@@ -1022,7 +1025,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
     'stopwatch:3x4': [23.40, 30.42],
     'stopwatch:5x6': [42.40, 55.12],
     'stopwatch:12x6': [93.90, 122.07],
-    'counter:2x2': [24.09, 24.09],
+    'counter:2x2': [24.09, 31.32],
     'counter:3x1': [13.84, 17.99],
     'counter:3x2': [41.12, 53.45],
     'counter:4x2': [41.12, 53.45],
@@ -1125,7 +1128,6 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
         }
         for (const el of all) {
           if (el.dataset.origFont) {
-            if (el.matches('.ct-n') && w.clientHeight < 120 && w.clientWidth < 150) continue;
             if (el.matches('svg, svg *')) continue;
             const basePx = parseFloat(el.dataset.origFont);
             el.style.fontSize = `${basePx * 1.3}px`;
@@ -1165,9 +1167,9 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
             // m3: Verify zero internal card scroll overflow (scrollWidth <= clientWidth && scrollHeight <= clientHeight)
             if (w.scrollWidth > w.clientWidth || w.scrollHeight > w.clientHeight) {
               const wr = w.getBoundingClientRect();
-              const childrenInfo = [...w.children].map((c) => {
+              const childrenInfo = [...w.querySelectorAll('.w-title, .ct-n, .sw-t, .pomo-btns, .pb, .vb-row')].map((c) => {
                 const cr = c.getBoundingClientRect();
-                return `${c.className}[top=${(cr.top - wr.top).toFixed(1)},bot=${(cr.bottom - wr.top).toFixed(1)},h=${cr.height.toFixed(1)},sh=${c.scrollHeight}]`;
+                return `${c.className}[top=${(cr.top - wr.top).toFixed(1)},bot=${(cr.bottom - wr.top).toFixed(1)},h=${cr.height.toFixed(1)}]`;
               }).join(' | ');
               bad.push(
                 `${type}(${stateLabel}) ${sz.w}x${sz.h}@${scaleMode}: card scroll overflow (${w.scrollWidth}x${w.scrollHeight} > ${w.clientWidth}x${w.clientHeight}) [${childrenInfo}]`
@@ -1187,7 +1189,7 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
                 if (valFont < minFont - 0.1) {
                   bad.push(`${typeSizeKey}@100%: value font-size ${valFont.toFixed(2)}px < df016649 ${minFont.toFixed(2)}px`);
                 }
-              } else if (scaleMode === 'app-130%' || (type === 'volume' && scaleMode === 'sys-textzoom-130%')) {
+              } else if (scaleMode === 'app-130%' || ((type === 'volume' || type === 'counter') && scaleMode === 'sys-textzoom-130%')) {
                 const minFont130 = refPair[1];
                 if (valFont < minFont130 - 0.1) {
                   bad.push(`${typeSizeKey}@${scaleMode}: value font-size ${valFont.toFixed(2)}px < df016649 ${minFont130.toFixed(2)}px`);
@@ -1540,10 +1542,11 @@ test('non-regression, >= 48x48 real hit areas, 42-point hit-test grid, Range tex
             const minus = w.querySelector('.pb:not(.main)');
             const plus = w.querySelector('.pb.main');
             const reset = w.querySelector('.mini-btn');
-            // Blocker-3: Verify multi-digit counter values ('-12', '12', '123', '999') have 0.0 px overlap with buttons and card!
-            for (const testVal of ['-12', '12', '123', '999']) {
+            // Blocker-3 & Blocker-4: Verify single and multi-digit counter values ('1', '5', '-12', '12', '123', '999') have 0.0 px overlap with buttons and card!
+            for (const testVal of ['1', '5', '-12', '12', '123', '999']) {
               num.textContent = testVal;
-              num.dataset.digits = String(testVal.length);
+              if (testVal.length >= 2) num.dataset.digits = String(testVal.length);
+              else delete num.dataset.digits;
               if (scaleMode === 'sys-textzoom-130%') {
                 num.style.fontSize = '';
                 delete num.dataset.origFont;
@@ -2229,7 +2232,6 @@ test('right-click (contextmenu) on both the focusable value [role="button"] and 
           const w = document.querySelector('#pager > .page .w');
           if (scaleMode === 'sys-textzoom-130%') {
             for (const el of [w, ...w.querySelectorAll('*')]) {
-              if (el.matches('.ct-n') && w.clientHeight < 120 && w.clientWidth < 150) continue;
               if (el.matches('svg, svg *')) continue;
               const px = parseFloat(getComputedStyle(el).fontSize);
               if (px > 0) el.style.fontSize = `${px * 1.3}px`;
@@ -2339,6 +2341,47 @@ test('right-click (contextmenu) on both the focusable value [role="button"] and 
   expect(namesAfter).toContain('Counter, 4');
   expect(namesAfter).toContain('Volume, 37%');
   expect(namesAfter.some((n) => /^Pomodoro, Break 0?5:00$/.test(n))).toBe(true);
+
+  // 3. Verify Stopwatch accessible name behavior via CDP AXTree:
+  // - When stopped/paused: includes current value ('Stopwatch, 0:00.00' / 'Stopwatch, 0:00.xx')
+  // - While running: stays stable as 'Stopwatch, running' across ticks (does NOT re-announce every hundredth of a second) and has NO aria-live
+  // - When menu is opened while running (or when paused): includes the current elapsed value!
+  const swHasAriaLive = await page.evaluate(() => document.querySelector('.w-stopwatch .sw-t')?.hasAttribute('aria-live') || false);
+  expect(swHasAriaLive).toBe(false);
+
+  await page.evaluate(async () => {
+    document.querySelector('.w-stopwatch .pb.main').click(); // Start stopwatch
+    await new Promise((r) => setTimeout(r, 80));
+  });
+  const namesRunning1 = await getButtonAxNames();
+  expect(namesRunning1).toContain('Stopwatch, running');
+  await page.waitForTimeout(120);
+  const namesRunning2 = await getButtonAxNames();
+  expect(namesRunning2).toContain('Stopwatch, running');
+
+  // Open stopwatch action menu while running -> accessible name on .sw-t and menu aria-label include the current elapsed time!
+  const menuOpenLabels = await page.evaluate(async () => {
+    const swFocus = document.querySelector('.w-stopwatch .sw-t');
+    swFocus.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    const menuAria = document.querySelector('.w-action-menu')?.getAttribute('aria-label') || '';
+    const focusAria = swFocus.getAttribute('aria-label') || '';
+    return { menuAria, focusAria };
+  });
+  expect(menuOpenLabels.focusAria).toMatch(/^Stopwatch, \d+:\d{2}\.\d{1,2}$/);
+  expect(menuOpenLabels.menuAria).toMatch(/^Stopwatch, \d+:\d{2}\.\d{1,2}$/);
+  const namesWhileMenuOpen = await getButtonAxNames();
+  expect(namesWhileMenuOpen.some((n) => /^Stopwatch, \d+:\d{2}\.\d{1,2}$/.test(n))).toBe(true);
+
+  // Close menu and pause stopwatch -> accessible name while paused includes the paused elapsed value!
+  await page.evaluate(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    document.querySelector('.w-stopwatch .pb.main').click(); // Pause
+    await new Promise((r) => setTimeout(r, 30));
+  });
+  const namesPaused = await getButtonAxNames();
+  expect(namesPaused.some((n) => /^Stopwatch, \d+:\d{2}\.\d{1,2}$/.test(n))).toBe(true);
 });
 
 test('no CSS animation or pulse flashes faster than 3 Hz (WCAG 2.3.1)', async ({ page }) => {

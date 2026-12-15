@@ -144,32 +144,40 @@ export function canKillAnywhere() {
  * Cleanly extracts the localized widget title for the action menu and focusable value without concatenating
  * child buttons (such as 'Reset' in Counter or 'Today' in Computer Time).
  */
-function getWidgetMenuTitle(box) {
+function getWidgetMenuTitle(box, includeRunningStopwatchValue = false) {
+  let baseTitle = '';
   const titleEl = box.querySelector('.w-title-text') || box.querySelector('.w-title');
   if (titleEl) {
     const clone = titleEl.cloneNode(true);
     clone.querySelectorAll('button, .mini-btn, .cpt-period').forEach((b) => b.remove());
     const txt = clone.textContent.trim();
-    if (txt) return txt;
+    if (txt) baseTitle = txt;
   }
-  const I = window.PhoneBoxI18n;
-  const pick = (key, catName, panName) => {
-    const fromT = t(key);
-    if (fromT && fromT !== key) return fromT;
-    if (catName && I?.tc) {
-      const fromCat = I.tc(catName);
-      if (fromCat && fromCat !== catName) return fromCat;
-    }
-    return tp(panName || catName);
-  };
-  if (box.classList.contains('w-pomodoro')) return pick('w.pomodoro', 'Pomodoro', 'Pomodoro');
-  if (box.classList.contains('w-counter')) return pick('w.counter', 'Counter', 'Counter');
-  if (box.classList.contains('w-stopwatch')) return pick('w.stopwatch', 'Stopwatch', 'Stopwatch');
-  if (box.classList.contains('w-volume')) return pick('w.volume', 'Volume', 'Volume');
-  return pick('w.timer', 'Quick timer', 'Timer');
+  if (!baseTitle) {
+    const I = window.PhoneBoxI18n;
+    const pick = (key, catName, panName) => {
+      const fromT = t(key);
+      if (fromT && fromT !== key) return fromT;
+      if (catName && I?.tc) {
+        const fromCat = I.tc(catName);
+        if (fromCat && fromCat !== catName) return fromCat;
+      }
+      return tp(panName || catName);
+    };
+    if (box.classList.contains('w-pomodoro')) baseTitle = pick('w.pomodoro', 'Pomodoro', 'Pomodoro');
+    else if (box.classList.contains('w-counter')) baseTitle = pick('w.counter', 'Counter', 'Counter');
+    else if (box.classList.contains('w-stopwatch')) baseTitle = pick('w.stopwatch', 'Stopwatch', 'Stopwatch');
+    else if (box.classList.contains('w-volume')) baseTitle = pick('w.volume', 'Volume', 'Volume');
+    else baseTitle = pick('w.timer', 'Quick timer', 'Timer');
+  }
+  if (includeRunningStopwatchValue && box.classList.contains('w-stopwatch')) {
+    const swVal = (box.querySelector('.sw-t')?.textContent || '').trim();
+    if (swVal) return `${baseTitle}, ${swVal}`;
+  }
+  return baseTitle;
 }
 
-function getWidgetValueButtonLabel(box, focusEl) {
+function getWidgetValueButtonLabel(box, focusEl, includeLiveStopwatchValue = false) {
   const title = getWidgetMenuTitle(box);
   if (!focusEl) return title;
   const valTxt = (focusEl.textContent || '').trim();
@@ -177,6 +185,11 @@ function getWidgetValueButtonLabel(box, focusEl) {
     const phaseTxt = (box.querySelector('.g-label')?.textContent || '').trim();
     const combined = [phaseTxt, valTxt].filter(Boolean).join(' ');
     return combined ? `${title}, ${combined}` : title;
+  }
+  if (box.classList.contains('w-stopwatch') && box.classList.contains('run') && !includeLiveStopwatchValue) {
+    const runningTxt = t('w.a.running');
+    const stateLabel = runningTxt && runningTxt !== 'w.a.running' ? runningTxt : 'running';
+    return `${title}, ${stateLabel}`;
   }
   return valTxt ? `${title}, ${valTxt}` : title;
 }
@@ -200,6 +213,7 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
   };
 
   let activeOverlay = null;
+  let openedStopwatchSnapshot = '';
   let releaseArmed = true;
   let holdPointerId = null;
   let lastHoldReleaseAt = 0;
@@ -211,7 +225,12 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     syncingAria = true;
     try {
       if (visibleActions().length > 0) {
-        const nextLabel = getWidgetValueButtonLabel(box, focusEl);
+        let nextLabel;
+        if (activeOverlay && box.classList.contains('w-stopwatch') && openedStopwatchSnapshot) {
+          nextLabel = `${getWidgetMenuTitle(box)}, ${openedStopwatchSnapshot}`;
+        } else {
+          nextLabel = getWidgetValueButtonLabel(box, focusEl, false);
+        }
         if (focusEl.getAttribute('role') !== 'button') focusEl.setAttribute('role', 'button');
         if (focusEl.getAttribute('tabindex') !== '0') focusEl.setAttribute('tabindex', '0');
         if (focusEl.getAttribute('aria-haspopup') !== 'menu') focusEl.setAttribute('aria-haspopup', 'menu');
@@ -237,6 +256,7 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
   if (focusEl && typeof MutationObserver !== 'undefined') {
     const mo = new MutationObserver(() => syncAria());
     mo.observe(focusEl, { childList: true, characterData: true, subtree: true });
+    mo.observe(box, { attributes: true, attributeFilter: ['class'] });
     const phaseEl = box.querySelector('.g-label');
     if (phaseEl) mo.observe(phaseEl, { childList: true, characterData: true, subtree: true });
   }
@@ -246,6 +266,7 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     if (!activeOverlay) return;
     const ov = activeOverlay;
     activeOverlay = null;
+    openedStopwatchSnapshot = '';
     syncAria();
     ov.cleanup?.();
     ov.remove();
@@ -261,7 +282,8 @@ export function bindHiddenActionsMenu(box, focusEl, getActions) {
     haptic();
 
     releaseArmed = !openedFromHold;
-    const menuLabel = getWidgetMenuTitle(box);
+    openedStopwatchSnapshot = box.classList.contains('w-stopwatch') ? (focusEl?.textContent || '').trim() : '';
+    const menuLabel = getWidgetMenuTitle(box, true);
     const overlay = h('div', 'note-edit w-action-overlay');
     const menu = h('div', 'w-action-menu');
     menu.setAttribute('role', 'menu');

@@ -271,4 +271,12 @@ iPad and older Android WebViews draw the custom font at its own weights.
   theme's font (the terminal theme's monospace) or the panel's.
 - The phone downloads the file only while a widget on a shown page uses Custom font.
 - It applies to widgets. The night clock and the panel's own overlays keep the theme's font.
-- Without an uploaded file, **Custom font** looks like the original font.
+- **Without an uploaded file, **Custom font** looks like the original font.**
+
+## Compact widget layout trade-offs (`3×1` / `2×2` at 125–130% scale)
+
+To guarantee a minimum readable `12px` font size (`>= df016649` for primary values), zero internal scroll overflow, and `>= 48×48 px` real touch targets (`AC-A11Y-3`) across `100%`, `130%` app `fontScale`, and `130%` Android system `textZoom`, the fork applies the following deliberate layout trade-offs on ultra-compact cards:
+
+- **`computer-time` (`3×1`)**: the single-row header (`182×49 px` at `780×360`) shares horizontal space between the localized title (`.cpt-title`), the `Today` period toggle button (`.cpt-period`, `min-width: 58px`, real touch target `>= 48×48 px`), and the primary total duration (`.cpt-total`). In verbose languages or at `130%` system `textZoom`, `.cpt-title` uses `text-overflow: ellipsis` so `.cpt-total` and `.cpt-period` never clip or shrink below `12px`.
+- **`counter` (`3×1`)**: the title row (`.w-title > .w-title-text`) sits beside two `47×44 px` (`>= 48×48 px` real hit area) `−`/`+` buttons; at `130%` system `textZoom` or in longer translations, the title truncates cleanly with `text-overflow: ellipsis` inside its column (`0 px` card overflow) while keeping the counter value `>= df016649`.
+- **`media` (`3×1` and `2×2`)**: narrow media cards hide the secondary volume slider row (or secondary controls reachable via the long-press/contextmenu/keyboard action menu) to preserve `>= 48×48 px` transport touch targets and unclipped track titles.
