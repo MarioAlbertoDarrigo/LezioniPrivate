@@ -108,6 +108,7 @@ public sealed class AppCatalogLinuxTests : IDisposable
     public void OpeningWaitsForTheLauncherToolNotForTheApp()
     {
         if (!OperatingSystem.IsLinux()) return;
+        using var _ = UserCommandGate.WithTestApprovedGate();
         // like gio launch: the tool exits at once, the app it started keeps the tool's output pipes open
         var watch = System.Diagnostics.Stopwatch.StartNew();
         Assert.True(AppCatalog.Launch(["/bin/sh", "-c", "sleep 4 & echo started"], 10_000));
@@ -231,6 +232,7 @@ public sealed class AppCatalogLinuxTests : IDisposable
     public void OpeningStopsWaitingWhenThePhoneLeaves()
     {
         if (OperatingSystem.IsWindows()) return;
+        using var _ = UserCommandGate.WithTestApprovedGate();
         using var leave = new CancellationTokenSource(200);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         Assert.False(AppCatalog.Launch(["/bin/sh", "-c", "sleep 30"], 10_000, leave.Token)); // a launcher tool that hangs

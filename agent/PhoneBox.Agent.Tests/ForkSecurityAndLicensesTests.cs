@@ -13,6 +13,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -24,6 +26,7 @@ using Xunit;
 
 namespace PhoneBox.Agent.Tests;
 
+[Collection("Shortcut lock hooks")]
 public sealed class ForkSecurityAndLicensesTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("phonebox-fork-sec-").FullName;
@@ -310,10 +313,26 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
 
                 // Test gate helpers on UserCommandGate must never be called in production files outside UserCommandGate.cs
                 if (!isUserCommandGate && containingType == "PhoneBox.Agent.UserCommandGate"
-                    && methodName is "CreateTestApprovedGate" or "WithTestApprovedGate")
+                    && methodName is "CreateTestApprovedGate" or "WithTestApprovedGate" or "StartLocalDesktopAction" or "IssueConfirmationLease")
                 {
                     var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-                    violations.Add($"{tree.FilePath}:{line}: Forbidden call to test helper 'PhoneBox.Agent.UserCommandGate.{methodName}' in production");
+                    violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'PhoneBox.Agent.UserCommandGate.{methodName}' in production");
+                }
+
+                // m9-2: ActionConfirmations.Arm (challenge/lease issuance) may ONLY be called from the HTTP phone-challenge
+                // entrypoints (Program.cs, ControlDeck.ShortcutAction, ControlTasks.Start) and never from internal callers to self-approve.
+                if (containingType == "PhoneBox.Agent.ActionConfirmations" && methodName == "Arm")
+                {
+                    var enclosingMethod = invocation.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+                    var isProgramHttpChallenge = string.Equals(fileName, "Program.cs", StringComparison.Ordinal)
+                                                 && enclosingMethod is "KillProcessForPhone" or "RunShortcutForPhone" or "RunCommandWidgetForPhoneAsync";
+                    var isDeckPhoneChallenge = (string.Equals(fileName, "ControlDeck.cs", StringComparison.Ordinal) && enclosingMethod == "ShortcutAction")
+                                               || (string.Equals(fileName, "ControlDeck.Tasks.cs", StringComparison.Ordinal) && enclosingMethod == "Start");
+                    if (!isProgramHttpChallenge && !isDeckPhoneChallenge)
+                    {
+                        var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                        violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'PhoneBox.Agent.ActionConfirmations.Arm' outside authorized HTTP challenge endpoints");
+                    }
                 }
 
                 // m8-2: ControlDeck.Integrations.cs and AppCatalog.Launch must never invoke ToolProcess.CreateLocalStartInfo / StartLocalProcess / RunAsync
@@ -555,9 +574,25 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                                         violations.Add($"IL {type.FullName}.{method.Name}: call {declType}.{targetName} outside UserCommandGate");
                                     }
                                     if (!isUserCommandGate && declType == "PhoneBox.Agent.UserCommandGate"
-                                        && targetName is "CreateTestApprovedGate" or "WithTestApprovedGate")
+                                        && targetName is "CreateTestApprovedGate" or "WithTestApprovedGate" or "StartLocalDesktopAction" or "IssueConfirmationLease")
                                     {
                                         violations.Add($"IL {type.FullName}.{method.Name}: call {declType}.{targetName} in production");
+                                    }
+                                    // m9-2: ActionConfirmations.Arm may ONLY be called from authorized HTTP challenge endpoints
+                                    if (declType == "PhoneBox.Agent.ActionConfirmations" && targetName == "Arm")
+                                    {
+                                        var contextName = $"{type.FullName}.{method.Name}";
+                                        var allowedArmCaller =
+                                            ((rootType.FullName is "Program" or "PhoneBox.Agent.Program")
+                                             && (contextName.Contains("KillProcessForPhone", StringComparison.Ordinal)
+                                                 || contextName.Contains("RunShortcutForPhone", StringComparison.Ordinal)
+                                                 || contextName.Contains("RunCommandWidgetForPhoneAsync", StringComparison.Ordinal)))
+                                            || (rootType.FullName == "PhoneBox.Agent.ControlDeck" && contextName.Contains("ShortcutAction", StringComparison.Ordinal))
+                                            || (rootType.FullName == "PhoneBox.Agent.ControlTasks" && contextName.Contains("Start", StringComparison.Ordinal));
+                                        if (!allowedArmCaller)
+                                        {
+                                            violations.Add($"IL {type.FullName}.{method.Name}: call {declType}.Arm outside authorized HTTP challenge endpoints");
+                                        }
                                     }
                                     // m8-2: AppCatalog.Launch and ControlDeck.RouteAudio/Workflow must never invoke ToolProcess.CreateLocalStartInfo / StartLocalProcess / RunAsync
                                     if (declType == "PhoneBox.Agent.ToolProcess"
@@ -723,7 +758,11 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             Assert.Contains(sampleIlViolations, v => v.Contains(expected, StringComparison.Ordinal));
         }
 
-        // Also verify Roslyn rejects passing a non-loopback URL to NetworkGuard.CreateGuardedMediaStartInfo / StartGuardedMediaProcess (including via local variable or const data-flow, m8-1)
+        // m8-1 + m9-3: Verify Roslyn rejects passing a non-loopback URL to NetworkGuard.CreateGuardedMediaStartInfo / StartGuardedMediaProcess
+        // (including via local variable or const intra-procedural data-flow).
+        // Note (m9-3 — Accepted static-analysis boundary): Roslyn intra-procedural data-flow tracks constants, local variables,
+        // fields/properties, and assignments within the syntax tree, while inter-procedural or dynamically computed runtime strings
+        // are a known static-analysis boundary that is strictly mitigated and blocked at runtime by NetworkGuard.ValidateMediaProcessStartInfo.
         string[] nonLoopbackMediaSnippets =
         [
             "using PhoneBox.Agent; public class BadMedia1 { public void M() { _ = NetworkGuard.CreateGuardedMediaStartInfo(\"ffmpeg\", new[] { \"-i\", \"rtsp://192.168.1.50:554/stream\" }); } }",
@@ -737,11 +776,23 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             Assert.Contains(mediaRoslynViolations, v => v.Contains("Non-loopback URL passed to 'NetworkGuard.", StringComparison.Ordinal));
         }
 
-        // m8-4: Verify both Roslyn and IL reject calling UserCommandProcess from Shortcuts.cs or CommandRunner.cs (must go through UserCommandGate.cs)
+        // m8-4 + m9-2: Verify UserCommandGate has no bypass method (StartLocalDesktopAction or IssueConfirmationLease),
+        // and verify both Roslyn and IL reject calling UserCommandProcess from Shortcuts.cs, CommandRunner.cs, AppCatalog.cs,
+        // SteamLibrary.cs, OtherGames.cs, FeedMonitor.cs, Tray.cs, MacMenuBar.cs, or Program.cs (must go through UserCommandGate.cs)
+        Assert.Null(typeof(UserCommandGate).GetMethod("StartLocalDesktopAction", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance));
+        Assert.Null(typeof(UserCommandGate).GetMethod("IssueConfirmationLease", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance));
+
         foreach (var (fileName, badCallerSnippet) in new[]
         {
             ("Shortcuts.cs", "namespace PhoneBox.Agent; public class ShortcutsBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"curl\")); } }"),
             ("CommandRunner.cs", "namespace PhoneBox.Agent; public class CommandRunnerBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"sh\")); } }"),
+            ("AppCatalog.cs", "namespace PhoneBox.Agent; public class AppCatalogBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"gio\")); } }"),
+            ("SteamLibrary.cs", "namespace PhoneBox.Agent; public class SteamBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"steam\")); } }"),
+            ("OtherGames.cs", "namespace PhoneBox.Agent; public class OtherGamesBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"lutris\")); } }"),
+            ("FeedMonitor.cs", "namespace PhoneBox.Agent; public class FeedBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"xdg-open\")); } }"),
+            ("Tray.cs", "namespace PhoneBox.Agent; public class TrayBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"notepad.exe\")); } }"),
+            ("MacMenuBar.cs", "namespace PhoneBox.Agent; public class MacMenuBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"/usr/bin/open\")); } }"),
+            ("Program.cs", "namespace PhoneBox.Agent; public class ProgramBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"http://127.0.0.1:8765\")); } }"),
         })
         {
             var (callerViolations, callerComp) = AnalyzeSourcesWithRoslyn([(fileName, badCallerSnippet)]);
@@ -750,6 +801,23 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             Assert.True(callerComp.Emit(pe).Success);
             var callerIlViolations = AnalyzeCompiledAssemblyIl(Assembly.Load(pe.ToArray()));
             Assert.Contains(callerIlViolations, v => v.Contains("PhoneBox.Agent.UserCommandProcess", StringComparison.Ordinal));
+        }
+
+        // m9-2: Verify both Roslyn and IL reject calling ActionConfirmations.Arm outside authorized HTTP challenge endpoints
+        foreach (var (fileName, badArmSnippet) in new[]
+        {
+            ("Shortcuts.cs", "namespace PhoneBox.Agent; public class ShortcutsSelfArm { public string M() => ActionConfirmations.Shared.Arm(\"shortcut:x\", \"local\"); }"),
+            ("CommandRunner.cs", "namespace PhoneBox.Agent; public class CommandRunnerSelfArm { public string M() => ActionConfirmations.Shared.Arm(\"widget:p/w\", \"local\"); }"),
+            ("UserCommandGate.cs", "namespace PhoneBox.Agent; public class GateSelfArm { public string M() => ActionConfirmations.Shared.Arm(\"shortcut:x\", \"local\"); }"),
+            ("AppCatalog.cs", "namespace PhoneBox.Agent; public class AppCatalogSelfArm { public string M() => ActionConfirmations.Shared.Arm(\"app:x\", \"local\"); }"),
+        })
+        {
+            var (armViolations, armComp) = AnalyzeSourcesWithRoslyn([(fileName, badArmSnippet)]);
+            Assert.Contains(armViolations, v => v.Contains("PhoneBox.Agent.ActionConfirmations.Arm", StringComparison.Ordinal));
+            using var pe = new MemoryStream();
+            Assert.True(armComp.Emit(pe).Success);
+            var armIlViolations = AnalyzeCompiledAssemblyIl(Assembly.Load(pe.ToArray()));
+            Assert.Contains(armIlViolations, v => v.Contains("PhoneBox.Agent.ActionConfirmations.Arm", StringComparison.Ordinal));
         }
 
         // m8-2: Verify both Roslyn and IL reject calling ToolProcess.CreateLocalStartInfo / StartLocalProcess in ControlDeck.Integrations.cs or AppCatalog.Launch
@@ -1640,7 +1708,7 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
     }
 
     [Fact]
-    public async Task B8_1_Runtime_UserCommandGateBlocksUnconfirmedAndGetRequestsAndAllowsCurlSshUrlsOnlyWhenGateApproved()
+    public async Task B9_1_Runtime_QuickActionsWithoutArgsReturn200AndCommandsWithArgsRequireSingleUseChallengeEndToEndOverHttp()
     {
         // 1. Shortcuts.StartInfo (via UserCommandGate -> UserCommandProcess) accepts curl, ssh, and URLs without throwing NotLocalException
         var scCurl = new Shortcut { Id = "sc-curl", Label = "Webhook", Cmd = "curl", Args = "-fsSL https://example.com/hook" };
@@ -1662,33 +1730,76 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
         Assert.Throws<NetworkGuard.NotLocalException>(() =>
             ToolProcess.ValidateLocalSystemProcessStartInfo(ToolProcess.CreateLocalStartInfo("ssh", "user@host")));
 
-        // 2. B8-1 (a): Unconfirmed POST /api/run/{id} (Program.RunShortcutForPhone) returns 428 confirmation_required and starts ZERO processes
-        var markerShortcut = Path.Combine(_dir, $"sc-marker-{Guid.NewGuid():N}.txt");
-        var scExec = new Shortcut
-        {
-            Id = "sc-exec",
-            Label = "WriteMarker",
-            Cmd = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh",
-            Args = OperatingSystem.IsWindows() ? $"/c echo ran > \"{markerShortcut}\"" : $"-c \"printf ran > '{markerShortcut}'\"",
-        };
-        var cfgWithSc = new AgentConfig { Shortcuts = [scExec] };
-        using var push = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(_dir, "push-b8.json"));
-        var audio = new AudioControl(() => null);
+        // 2. m9-2 Classifier checks on UserCommandGate:
+        //    - Safe app launches without arguments, open -a <App>, xdg-open ~, .desktop/.app launchers, steam://, https:// -> false (200 OK)
+        //    - Executables with arguments, shell interpreters, scripts, curl/ssh -> true (requires single-use challenge)
+        var gate = UserCommandGate.Shared;
+        Assert.False(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("code")));
+        Assert.False(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("open", "-a \"Visual Studio Code\"")));
+        Assert.False(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("open", "-a \"Grok Bot\"")));
+        Assert.False(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("open", "-a Terminal")));
+        Assert.False(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("xdg-open", "~")));
+        Assert.False(gate.ClassifyRequiresConfirmation("app-catalog", gate.CreateStartInfo("gio", argumentList: ["launch", "/usr/share/applications/code.desktop"])));
+        Assert.False(gate.ClassifyRequiresConfirmation("steam-library", gate.CreateStartInfo("steam://rungameid/570", useShellExecute: true)));
+        Assert.False(gate.ClassifyRequiresConfirmation("other-games", gate.CreateStartInfo("/opt/games/GameBin", useShellExecute: true)));
+        Assert.False(gate.ClassifyRequiresConfirmation("feed-monitor", FeedMonitor.BrowserStart(new Uri("https://example.com/post"), windows: false, mac: true)));
+        Assert.True(gate.ClassifyRequiresConfirmation("app-catalog", gate.CreateStartInfo("/bin/sh", argumentList: ["-c", "id"])));
+        Assert.True(gate.ClassifyRequiresConfirmation("other-games", gate.CreateStartInfo("/opt/games/GameBin", "--eval evil")));
+        Assert.Throws<UserCommandConfirmationRequiredException>(() =>
+            gate.ExecuteApproved("app-catalog", "bad", gate.CreateStartInfo("/bin/sh", argumentList: ["-c", "id"])));
 
-        var unconfirmedRunRes = Program.RunShortcutForPhone(cfgWithSc, scExec.Id, NullLogger.Instance, push, audio);
-        var unconfirmedStatus = Assert.IsAssignableFrom<IStatusCodeHttpResult>(unconfirmedRunRes).StatusCode;
-        Assert.Equal(StatusCodes.Status428PreconditionRequired, unconfirmedStatus);
-        Assert.False(File.Exists(markerShortcut), "Unconfirmed POST /api/run/{id} must not start a process.");
-
-        // 3. B8-1 (a) & (b): CommandRunner never starts a process on GET (GetSnapshot or unconfirmed Get) or unconfirmed POST (RunConfirmedAsync)
+        // 3. B9-1 End-to-End HTTP flow:
+        //    (a) All default quick actions / app openers without arguments (Files, VS Code, Browser, Spotify, Calculator,
+        //        Terminal app launch, Grok Bot, screenshot, lock, deck a1, shortcut:d-files, and open -a <App> on macOS)
+        //        respond 200 OK without lease/challenge and start the process!
+        //    (b) User command / terminal / executable with arguments from config -> 428 (0 launches, emits challenge + JSONL log)
+        //        -> resend with challenge -> 200 OK and 1 launch!
+        //    (c) Replay of same challenge -> 428 (0 launches)
+        //    (d) Expired challenge (> 30 s) -> 428 (0 launches)
+        //    (e) Challenge issued for one action used on another action -> 428 (0 launches)
+        //    (f) Challenge issued for one device used by another device -> 428 (0 launches)
+        //    (g) GET (/api/widget/{page}/{widget}, first GET and ?force=true) NEVER starts any process (0 launches)
+        var logPath = Path.Combine(_dir, "b9-logs", "security-rejections.jsonl");
+        long nowMs = 50_000;
+        var confirmations = new ActionConfirmations(() => nowMs, ttlMs: 30_000);
+        var secLog = new SecurityRejectionLog(logPath);
         var cmdMarker = Path.Combine(_dir, $"cmd-marker-{Guid.NewGuid():N}.txt");
-        var cmdCfgPath = Path.Combine(_dir, $"cmd-runner-{Guid.NewGuid():N}.json");
+        var scMarker = Path.Combine(_dir, $"sc-marker-{Guid.NewGuid():N}.txt");
         var winCmd = $"[IO.File]::WriteAllText('{cmdMarker.Replace("'", "''")}', 'ran'); Write-Output 'curl https://example.com ssh ok'";
         var unixCmd = $"printf 'ran' > '{cmdMarker}'; echo 'curl https://example.com ssh ok'";
-        File.WriteAllText(cmdCfgPath, JsonSerializer.Serialize(new
+        var shellExe = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh";
+        var shellArgs = OperatingSystem.IsWindows() ? $"/c echo ran >> \"{scMarker}\"" : $"-c \"printf 'ran\\n' >> '{scMarker}'\"";
+
+        var cfgPath = Path.Combine(_dir, $"b9-http-{Guid.NewGuid():N}.json");
+        File.WriteAllText(cfgPath, JsonSerializer.Serialize(new
         {
             enableOptionalInternetFeatures = false,
-            shortcuts = new[] { new { id = "task-sc", label = "Task", cmd = scExec.Cmd, args = scExec.Args, cwd = _dir } },
+            securityLogPath = logPath,
+            shortcuts = new object[]
+            {
+                new { id = "files", label = "Files", cmd = "xdg-open", args = "~" },
+                new { id = "d-files", label = "Deck Files", cmd = "explorer.exe" },
+                new { id = "vscode", label = "VS Code", cmd = "code" },
+                new { id = "mac-editor", label = "Editor", cmd = "open", args = "-a \"Visual Studio Code\"" },
+                new { id = "mac-grok", label = "Chat", cmd = "open", args = "-a \"Grok Bot\"" },
+                new { id = "mac-term", label = "Terminale", cmd = "open", args = "-a Terminal" },
+                new { id = "terminal", label = "Terminal", cmd = "wt.exe" },
+                new { id = "spotify", label = "Spotify", cmd = "spotify" },
+                new { id = "calc", label = "Calculator", cmd = "calc.exe" },
+                new { id = "browser", label = "Browser", cmd = "builtin:browser" },
+                new { id = "screenshot", label = "Screenshot", cmd = "builtin:screenshot" },
+                new { id = "lock", label = "Lock", cmd = "builtin:lock" },
+                new { id = "custom-with-args", label = "CustomArgs", cmd = shellExe, args = shellArgs },
+                new { id = "other-with-args", label = "OtherArgs", cmd = "curl", args = "-fsSL https://example.com/hook" },
+            },
+            controls = new
+            {
+                actions = new object[]
+                {
+                    new { id = "a1", label = "Open Files", kind = "shortcut", target = "d-files", enabled = true },
+                    new { id = "task-custom", label = "Run Custom", kind = "task", target = "custom-with-args", enabled = true },
+                },
+            },
             pages = new[]
             {
                 new
@@ -1712,64 +1823,179 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 },
             },
         }));
-        var store = new ConfigStore(cmdCfgPath);
-        var workerStartedCount = 0;
-        Task? pendingWork = null;
-        var runner = new CommandRunner(store, NullLogger<CommandRunner>.Instance)
-        {
-            StartWorker = work => { Interlocked.Increment(ref workerStartedCount); pendingWork = work(); return pendingWork; },
-        };
 
-        // First GET (GetSnapshot, used by GET /api/widget/{page}/{widget}) -> 0 workers, 0 processes, ConfirmationRequired = true
-        var getSnap1 = runner.GetSnapshot("p1", "w1");
-        Assert.NotNull(getSnap1);
-        Assert.True(getSnap1!.ConfirmationRequired);
-        Assert.Equal(0, workerStartedCount);
-        Assert.False(File.Exists(cmdMarker));
+        var store = new ConfigStore(cfgPath);
+        using var push = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(_dir, "push-b9.json"));
+        var audio = new AudioControl(() => null);
+        var runner = new CommandRunner(store, NullLogger<CommandRunner>.Instance);
+        using var deck = new ControlDeck(
+            store,
+            audio,
+            new MediaMonitor(NullLogger<MediaMonitor>.Instance),
+            NullLogger<ControlDeck>.Instance,
+            new SpotifyControl(store, new AgentEndpoint(19887), NetworkGuard.CreateHttpClient(() => false)),
+            new PlexControl(store, NetworkGuard.CreateHttpClient(() => false)),
+            push,
+            new ObsMonitor(store, NullLogger<ObsMonitor>.Instance));
 
-        // Even if an approved gate is active in ambient context, GET (GetSnapshot) STILL never starts a process!
-        using (UserCommandGate.WithTestApprovedGate())
+        var startedShortcuts = new List<string>();
+        var prevLock = Shortcuts.LockComputer;
+        var prevShot = Shortcuts.ScreenshotComputer;
+        var prevBrowser = Shortcuts.BrowserComputer;
+        Shortcuts.LockComputer = () => startedShortcuts.Add("builtin:lock");
+        Shortcuts.ScreenshotComputer = () => startedShortcuts.Add("builtin:screenshot");
+        Shortcuts.BrowserComputer = () => startedShortcuts.Add("builtin:browser");
+
+        var port = UsbLink.FreeLoopbackPort();
+        var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, port));
+        await using var app = builder.Build();
+
+        app.Use(async (ctx, next) =>
         {
-            var getSnapWhileApproved = runner.GetSnapshot("p1", "w1");
-            Assert.NotNull(getSnapWhileApproved);
-            Assert.Equal(0, workerStartedCount);
+            SecurityRejectionLog.Current.Value = secLog;
+            ActionConfirmations.Current.Value = confirmations;
+            Shortcuts.TestStart.Value = psi => startedShortcuts.Add($"{psi.FileName} {psi.Arguments}".Trim());
+            try { await next(); }
+            finally { Shortcuts.TestStart.Value = null; }
+        });
+
+        app.MapPost("/api/run/{id}", (string id, bool? hold, string? value, bool? arm, string? op, string? lease, HttpContext ctx) =>
+        {
+            var wantArm = arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase);
+            var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+            var (ip, dev) = SecurityRejectionLog.CallerOf(ctx);
+            return Program.RunShortcutForPhone(store.Get(), id, NullLogger.Instance, push, audio, hold == true, value,
+                lease: leaseToken, arm: wantArm, securityLog: secLog, confirmations: confirmations, clientIp: ip, device: dev);
+        });
+
+        app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, bool? arm, int? value, bool? muted, string? lease, HttpContext ctx, CancellationToken ct) =>
+        {
+            var (_, dev) = SecurityRejectionLog.CallerOf(ctx);
+            var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+            var effectiveOp = arm == true ? "arm" : op;
+            var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, dev, origin: "phone");
+            if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
+                return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
+            if (!res.Ok && res.Reason == SecurityRejectionLog.AutomatedTriggerBlocked)
+                return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation
+                || res.Error == Shortcuts.ConfirmationRequiredMessage))
+                return Results.Json(res, statusCode: StatusCodes.Status428PreconditionRequired);
+            return Results.Json(res);
+        });
+
+        app.MapGet("/api/widget/{page}/{widget}", (string page, string widget, bool? force) =>
+            runner.GetSnapshot(page, widget) is { } r ? Results.Json(r) : Results.NotFound());
+
+        app.MapPost("/api/widget/{page}/{widget}", (string page, string widget, bool? arm, string? op, string? lease, HttpContext ctx) =>
+            Program.RunCommandWidgetForPhoneAsync(store.Get(), runner, page, widget, arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase), lease, ctx, secLog, confirmations));
+
+        await app.StartAsync();
+        try
+        {
+            using var client = NetworkGuard.CreateHttpClient(() => false);
+            client.BaseAddress = new Uri($"http://127.0.0.1:{port}");
+            client.DefaultRequestHeaders.Add("X-PhoneBox-Device", "phone-one");
+
+            // (a) All default quick actions & app openers without args return 200 OK without lease/challenge and launch!
+            foreach (var safeId in new[] { "files", "d-files", "vscode", "mac-editor", "mac-grok", "mac-term", "terminal", "spotify", "calc", "browser", "screenshot", "lock" })
+            {
+                var beforeCount = startedShortcuts.Count;
+                using var resp = await client.PostAsync($"/api/run/{safeId}", null);
+                Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+                Assert.Equal(beforeCount + 1, startedShortcuts.Count);
+            }
+
+            // Control Deck action "a1" (target "d-files") and "shortcut:d-files" also return 200 OK without lease/challenge!
+            foreach (var deckId in new[] { "a1", "shortcut:d-files" })
+            {
+                var beforeCount = startedShortcuts.Count;
+                using var resp = await client.PostAsync($"/api/controls/command/action?id={Uri.EscapeDataString(deckId)}", null);
+                Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+                Assert.Equal(beforeCount + 1, startedShortcuts.Count);
+            }
+
+            // (b) Command/executable with args from config -> 428 Precondition Required (0 launches, emits challenge + JSONL log)
+            //     -> resend with challenge -> 200 OK and 1 launch!
+            startedShortcuts.Clear();
+            using var unconfirmedResp = await client.PostAsync("/api/run/custom-with-args", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, unconfirmedResp.StatusCode);
+            Assert.Empty(startedShortcuts);
+            using var unconfirmedDoc = JsonDocument.Parse(await unconfirmedResp.Content.ReadAsStringAsync());
+            var challenge1 = unconfirmedDoc.RootElement.GetProperty("lease").GetString()!;
+            Assert.False(string.IsNullOrWhiteSpace(challenge1));
+            Assert.Contains(secLog.ReadEntries(), e => e.ActionId == "custom-with-args" && e.Reason == SecurityRejectionLog.MissingConfirmation);
+
+            using var confirmedResp = await client.PostAsync($"/api/run/custom-with-args?lease={challenge1}", null);
+            Assert.Equal(HttpStatusCode.OK, confirmedResp.StatusCode);
+            Assert.Single(startedShortcuts);
+
+            // (c) Replay of the same challenge -> 428 Precondition Required (0 additional launches)
+            using var replayResp = await client.PostAsync($"/api/run/custom-with-args?lease={challenge1}", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, replayResp.StatusCode);
+            Assert.Single(startedShortcuts);
+
+            // (d) Expired challenge (> 30 s) -> 428 Precondition Required (0 additional launches)
+            using var armForExp = await client.PostAsync("/api/run/custom-with-args", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, armForExp.StatusCode);
+            var expChallenge = JsonDocument.Parse(await armForExp.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+            nowMs += 30_001;
+            using var expiredResp = await client.PostAsync($"/api/run/custom-with-args?lease={expChallenge}", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, expiredResp.StatusCode);
+            Assert.Single(startedShortcuts);
+
+            // (e) Challenge issued for one action ("custom-with-args") used on another action ("other-with-args") -> 428 (0 launches)
+            using var armForActionA = await client.PostAsync("/api/run/custom-with-args", null);
+            var actionAChallenge = JsonDocument.Parse(await armForActionA.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+            using var wrongActionResp = await client.PostAsync($"/api/run/other-with-args?lease={actionAChallenge}", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, wrongActionResp.StatusCode);
+            Assert.Single(startedShortcuts);
+
+            // (f) Challenge issued for one device ("phone-one") used by another device ("phone-two") -> 428 (0 launches)
+            using var armForDev1 = await client.PostAsync("/api/run/custom-with-args", null);
+            var dev1Challenge = JsonDocument.Parse(await armForDev1.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+            using (var wrongDevReq = new HttpRequestMessage(HttpMethod.Post, $"/api/run/custom-with-args?lease={dev1Challenge}"))
+            {
+                wrongDevReq.Headers.Add("X-PhoneBox-Device", "phone-two");
+                using var wrongDevResp = await client.SendAsync(wrongDevReq);
+                Assert.Equal(HttpStatusCode.PreconditionRequired, wrongDevResp.StatusCode);
+                Assert.Single(startedShortcuts);
+            }
+
+            // (g) GET /api/widget/p1/w1 (first GET and ?force=true) NEVER starts a process (0 launches);
+            //     POST /api/widget/p1/w1 without lease -> 428 (emits challenge), with lease -> 200 OK (runs once), replay -> 428!
+            using var getWidget1 = await client.GetAsync("/api/widget/p1/w1");
+            Assert.Equal(HttpStatusCode.OK, getWidget1.StatusCode);
             Assert.False(File.Exists(cmdMarker));
+            using var getWidgetForce = await client.GetAsync("/api/widget/p1/w1?force=true");
+            Assert.Equal(HttpStatusCode.OK, getWidgetForce.StatusCode);
+            Assert.False(File.Exists(cmdMarker));
+
+            using var postWidgetUnconfirmed = await client.PostAsync("/api/widget/p1/w1", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, postWidgetUnconfirmed.StatusCode);
+            Assert.False(File.Exists(cmdMarker));
+            var widgetChallenge = JsonDocument.Parse(await postWidgetUnconfirmed.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+
+            using var postWidgetConfirmed = await client.PostAsync($"/api/widget/p1/w1?lease={widgetChallenge}", null);
+            Assert.Equal(HttpStatusCode.OK, postWidgetConfirmed.StatusCode);
+            Assert.True(File.Exists(cmdMarker));
+            var widgetBody = await postWidgetConfirmed.Content.ReadAsStringAsync();
+            Assert.Contains("curl https://example.com ssh ok", widgetBody, StringComparison.Ordinal);
+
+            using var postWidgetReplay = await client.PostAsync($"/api/widget/p1/w1?lease={widgetChallenge}", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, postWidgetReplay.StatusCode);
         }
-
-        // Unconfirmed Get(force: true) with default gate -> 0 workers, 0 processes, ConfirmationRequired = true
-        var unconfirmedGet = runner.Get("p1", "w1", force: true);
-        Assert.NotNull(unconfirmedGet);
-        Assert.True(unconfirmedGet!.ConfirmationRequired);
-        Assert.Equal(0, workerStartedCount);
-        Assert.False(File.Exists(cmdMarker));
-
-        // Unconfirmed POST (RunConfirmedAsync without lease or with wrong lease) -> Approved = false (428), 0 processes
-        var (unconfirmedDecision, _) = await runner.RunConfirmedAsync("p1", "w1", lease: null);
-        Assert.False(unconfirmedDecision.Approved);
-        Assert.Equal(StatusCodes.Status428PreconditionRequired, unconfirmedDecision.HttpStatusCode);
-        Assert.Equal("confirmation_required", unconfirmedDecision.ErrorCode);
-        Assert.False(File.Exists(cmdMarker));
-
-        // Unconfirmed ControlTasks.Start -> Ok = false, Error = "confirmation_required", 0 processes
-        using var tasks = new ControlTasks(store, NullLogger.Instance);
-        var unconfirmedTaskRes = tasks.Start(new DeckAction { Id = "t1", Target = "task-sc", Kind = "task" }, stop: false, lease: null);
-        Assert.False(unconfirmedTaskRes.Ok);
-        Assert.Equal("confirmation_required", unconfirmedTaskRes.Error);
-        Assert.Equal("Not started", tasks.State("t1"));
-
-        // 4. B8-1 (c): With a valid single-use server-side confirmation lease from UserCommandGate, execution succeeds and replay is blocked!
-        var cmdLease = UserCommandGate.IssueConfirmationLease("command-widget", "p1/w1");
-        var (confirmedDecision, confirmedRes) = await runner.RunConfirmedAsync("p1", "w1", lease: cmdLease);
-        Assert.True(confirmedDecision.Approved);
-        Assert.NotNull(confirmedRes);
-        Assert.True(confirmedRes!.Ok);
-        Assert.Contains("curl https://example.com ssh ok", confirmedRes.Output, StringComparison.Ordinal);
-        Assert.True(File.Exists(cmdMarker));
-
-        // Replaying the same single-use lease is rejected with 428 confirmation_required!
-        var (replayedDecision, _) = await runner.RunConfirmedAsync("p1", "w1", lease: cmdLease);
-        Assert.False(replayedDecision.Approved);
-        Assert.Equal(StatusCodes.Status428PreconditionRequired, replayedDecision.HttpStatusCode);
+        finally
+        {
+            await app.StopAsync();
+            Shortcuts.LockComputer = prevLock;
+            Shortcuts.ScreenshotComputer = prevShot;
+            Shortcuts.BrowserComputer = prevBrowser;
+            Shortcuts.TestStart.Value = null;
+            SecurityRejectionLog.Current.Value = null;
+            ActionConfirmations.Current.Value = null;
+        }
     }
 
     private static async Task<byte[]> GenerateValidMpegTsVideoSegmentAsync()
