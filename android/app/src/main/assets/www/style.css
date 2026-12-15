@@ -3151,3 +3151,11 @@ body[data-theme="white"] :is(.hm-chip.done b, .hm-column.hm-done .hm-column-name
 #browserPair button { margin-top: 8px; font: inherit; font-weight: 600; padding: 12px; border-radius: 10px; border: 0; background: #3b82f6; color: #fff; }
 #browserPair button:disabled { opacity: .6; }
 #browserPair .bp-status { min-height: 1.4em; margin: 4px 0 0; color: #f87171; }
+.confirm-modal { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .72); }
+.confirm-card { width: min(360px, 100%); padding: 18px; border-radius: 14px; background: var(--card, #141821); color: var(--text, #e8eaf0); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 16px 40px rgba(0, 0, 0, .5); }
+.confirm-title { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+.confirm-note { font-size: 13px; line-height: 1.45; color: var(--muted, #9aa3b2); margin-bottom: 14px; }
+.confirm-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.confirm-actions button { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 0; cursor: pointer; }
+.confirm-cancel { background: rgba(255, 255, 255, .1); color: inherit; }
+.confirm-ok { background: #ef4444; color: #fff; }

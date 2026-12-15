@@ -1,4 +1,4 @@
-import { $, API, D, LEVEL_COLOR, alarmWake, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
+import { $, API, D, LEVEL_COLOR, alarmWake, approvals, askActionConfirmation, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
 import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
 import { invalidateDeckState, deckState, listenToggleButton } from './controls.js';
@@ -1705,26 +1705,66 @@ W.command = {
     const out = h('div', 'cmd-o', '…'), foot = h('div', 'cmd-f', '');
     box.append(h('div', 'w-title', o.title || en('Command')), out, foot);
     let last = 0, busy = false, res = null;
-    const load = async (force) => {
+    const applyResult = (r) => {
+      res = r;
+      const text = res.output ?? '';
+      out.textContent = text || (res.running ? t('w.running') : t('w.noOutput'));
+      const short = text.length <= 14 && !text.includes('\n');
+      out.classList.toggle('big', short);
+      box.classList.toggle('bad', res.ok === false && !res.confirmationRequired);
+      if (res?.at) foot.textContent = (res.running ? 'refreshing · ' : '') + ago(res.at) + (res.durationMs ? ` · ${Math.round(res.durationMs)} ms` : '');
+    };
+    const load = async () => {
       if (busy) return;
       busy = true;
       try {
-        res = await api(`/widget/${encodeURIComponent(page.id)}/${encodeURIComponent(w.id)}${force ? '?force=true' : ''}`, 'GET', 4000);
-        const text = res.output ?? '';
-        out.textContent = text || (res.running ? t('w.running') : t('w.noOutput'));
-        const short = text.length <= 14 && !text.includes('\n');
-        out.classList.toggle('big', short);
-        box.classList.toggle('bad', res.ok === false);
+        const r = await api(`/widget/${encodeURIComponent(page.id)}/${encodeURIComponent(w.id)}`, 'GET', 4000);
+        applyResult(r);
       } catch (_) { if (!res) out.textContent = online ? t('w.unavailable') : '—'; }
       busy = false;
     };
-    box.addEventListener('click', () => { haptic(); last = Date.now(); load(true).then(() => setTimeout(() => load(false), 1500)); });
+    const executeWithConfirmation = async () => {
+      if (busy) return;
+      haptic();
+      last = Date.now();
+      const basePath = `/widget/${encodeURIComponent(page.id)}/${encodeURIComponent(w.id)}`;
+      let challenge = null;
+      try {
+        const r = await api(basePath, 'POST', 5000);
+        applyResult(r);
+        return;
+      } catch (err) {
+        if (err?.status !== 428) {
+          toast(err?.body?.error || err?.message || t('w.unavailable'), 'err');
+          return;
+        }
+        challenge = err.body?.lease || err.body?.challenge || null;
+      }
+      if (!challenge) {
+        challenge = await api(`${basePath}?arm=true`, 'POST', 5000).then((r) => r?.lease || r?.challenge || null).catch(() => null);
+      }
+      const confirmed = await askActionConfirmation(o.title || en('Command'));
+      if (!confirmed) return;
+      if (!challenge) {
+        toast(t('w.unavailable'), 'err');
+        return;
+      }
+      try {
+        const r = await api(`${basePath}?lease=${encodeURIComponent(challenge)}`, 'POST', 20000);
+        applyResult(r);
+        last = Date.now();
+      } catch (err) {
+        box.classList.add('bad');
+        toast(err?.body?.error || err?.message || t('w.unavailable'), 'err');
+      }
+    };
+    box.addEventListener('click', executeWithConfirmation);
     return {
       update() {
         if (res?.at) foot.textContent = (res.running ? 'refreshing · ' : '') + ago(res.at) + (res.durationMs ? ` · ${Math.round(res.durationMs)} ms` : '');
         if (!online || Date.now() - last < (res?.running || !res?.at ? 2000 : 5000)) return;
         last = Date.now();
-        load(false);
+        load();
       },
     };
   },

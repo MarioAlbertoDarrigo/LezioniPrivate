@@ -622,7 +622,7 @@
       // ControlDeck.Describe / DescribeShortcut: ids, labels and kinds only
       actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.label, kind: a.kind, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(a.kind) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
         available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target),
-        confirm: a.kind === 'task' || a.kind === 'server' || !!a.confirm })),
+        confirm: a.kind === 'task' || a.kind === 'server' || a.kind === 'workflow' || !!a.confirm })),
       shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true,
         confirm: !!(x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')) })),
       profiles: (controls.profiles || []).map((x) => ({ id: x.id, name: x.label, kind: 'profile', state: null, available: true })),
@@ -776,13 +776,14 @@
         const deckAct = act.startsWith('shortcut:') ? null : (c.controls?.actions || []).find(x => x.id === act);
         const scId = act.startsWith('shortcut:') ? act.slice(9) : deckAct?.target;
         const sc = scId ? (c.shortcuts || []).find(x => x.id === scId) : null;
-        if (deckAct?.kind === 'task' || deckAct?.kind === 'server' || (sc && (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')))) {
+        if (deckAct?.kind === 'task' || deckAct?.kind === 'server' || deckAct?.kind === 'workflow' || (sc && (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')))) {
           skipped.push({ id: act, label: deckAct?.label || sc?.label || scId || act });
         }
       }
       if (skipped.length) return { ok: true, skippedConfirmationItems: skipped, skipped };
     } else if (kind === 'action') {
       const demoLeases = (window.__pbDemoLeases ??= new Map());
+      const demoNow = () => (typeof window.__pbDemoNow === 'number' ? window.__pbDemoNow : Date.now());
       // "shortcut:<id>" runs one of the settings' shortcuts; anything else is a configured control
       if (id?.startsWith('shortcut:')) {
         const sc = c.shortcuts.find(x => x.id === id.slice(9));
@@ -792,36 +793,43 @@
           const leaseTarget = 'shortcut:' + sc.id;
           if (op === 'arm') {
             const token = 'demo-lease-' + Math.random().toString(36).slice(2);
-            demoLeases.set(token, { target: leaseTarget, at: Date.now() });
+            demoLeases.set(token, { target: leaseTarget, at: demoNow() });
             return { ok: true, lease: token };
           }
           const given = q.get('lease') || '';
           const entry = demoLeases.get(given);
           demoLeases.delete(given);
-          if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
-            return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', status: 403 };
+          if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+            const issued = !given ? 'demo-lease-' + Math.random().toString(36).slice(2) : null;
+            if (issued) demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+            return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued, status: 428 };
           }
         }
+        window.__pbDemoActionRuns = (window.__pbDemoActionRuns || 0) + 1;
         return { ok: true };
       }
       const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured', reason: 'unknown_action', status: 404 };
       if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(a.kind))) return { ok: false, error: 'Control is disabled' };
-      if ((a.kind === 'task' || a.kind === 'server') && op !== 'stop') {
-        const leaseTarget = 'task:' + a.id;
+      if ((a.kind === 'task' || a.kind === 'server' || a.kind === 'workflow') && op !== 'stop') {
+        const leaseTarget = (a.kind === 'workflow' ? 'workflow:' : 'task:') + a.id;
         if (op === 'arm') {
           const token = 'demo-lease-' + Math.random().toString(36).slice(2);
-          demoLeases.set(token, { target: leaseTarget, at: Date.now() });
+          demoLeases.set(token, { target: leaseTarget, at: demoNow() });
           return { ok: true, lease: token };
         }
         const given = q.get('lease') || '';
         const entry = demoLeases.get(given);
         demoLeases.delete(given);
-        if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
-          return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', status: 403 };
+        if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+          const issued = !given ? 'demo-lease-' + Math.random().toString(36).slice(2) : null;
+          if (issued) demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+          return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued, status: 428 };
         }
+        window.__pbDemoActionRuns = (window.__pbDemoActionRuns || 0) + 1;
       }
       if (a.kind === 'server') actionState[id] = op === 'stop' ? 'Stopped' : 'Running';
       else if (a.kind === 'task') { if (op === 'stop') actionState[id] = 'Stopped'; else { actionState[id] = 'Running'; setTimeout(() => { actionState[id] = 'Finished'; }, 4000); } }
+      else if (a.kind === 'workflow') { actionState[id] = 'Workflow dispatched'; }
       else if (a.kind === 'radio') {
         const stop = op === 'stop' || (op === 'toggle' && actionState[id] === 'Playing');
         for (const r of (c.controls?.actions || []).filter(x => x.kind === 'radio')) actionState[r.id] = 'Stopped';
@@ -1041,19 +1049,23 @@
       }
       if (!sc) return json({ error: 'The requested shortcut is not defined on this computer.', reason: 'unknown_action' }, 403);
       const demoLeases = (window.__pbDemoLeases ??= new Map());
+      const demoNow = () => (typeof window.__pbDemoNow === 'number' ? window.__pbDemoNow : Date.now());
       const leaseTarget = hold ? `shortcut:${id}:hold:${sc.id}` : `shortcut:${sc.id}`;
       if (arm) {
         const token = 'demo-lease-' + Math.random().toString(36).slice(2);
-        demoLeases.set(token, { target: leaseTarget, at: Date.now() });
-        return json({ armed: true, lease: token, targetId: sc.id, ttlMs: 30000 });
+        demoLeases.set(token, { target: leaseTarget, at: demoNow() });
+        return json({ armed: true, lease: token, challenge: token, targetId: sc.id, ttlMs: 30000 });
       }
       if (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')) {
         const entry = demoLeases.get(lease);
         demoLeases.delete(lease);
-        if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
-          return json({ error: 'Confirmation on the phone is required before running this shortcut.', reason: 'missing_confirmation', confirmRequired: true }, 403);
+        if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+          const issued = !lease ? 'demo-lease-' + Math.random().toString(36).slice(2) : null;
+          if (issued) demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+          return json({ error: 'Confirmation on the phone is required before running this shortcut.', reason: lease ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued }, 428);
         }
       }
+      window.__pbDemoShortcutRuns = (window.__pbDemoShortcutRuns || 0) + 1;
       if (sc.cmd === 'builtin:cycle') {
         const list = JSON.stringify(sc.cycle || []), n = (sc.cycle || []).length;
         if (cyclePos[sc.id]?.list !== list) cyclePos[sc.id] = { list, at: -1 }; // an edited list starts over
@@ -1636,7 +1648,45 @@
     if (path === '/api/work') return json(work());
     if (path === '/api/procs') return json(procs());
     if (path === '/api/procs/detail') return json(procDetail(q.get('name')));
-    if (path.startsWith('/api/widget/')) return json({ output: String(3 + Math.floor(Math.random() * 3)), at: now() - 8000, ok: true, running: false, durationMs: 412 });
+    if (path.startsWith('/api/widget/')) {
+      const parts = path.slice('/api/widget/'.length).split('/').map(decodeURIComponent);
+      const pageId = parts[0], widgetId = parts[1];
+      const c = await config();
+      const pageObj = (c.pages || []).find((p) => p.id === pageId);
+      const wObj = (pageObj?.widgets || []).find((x) => x.id === widgetId);
+      const hasCustomCmd = !!(wObj?.options?.command || wObj?.options?.commandUnix);
+      const resultsMap = (window.__pbDemoWidgetResults ??= new Map());
+      const wKey = pageId + '/' + widgetId;
+      if (method === 'GET') {
+        if (resultsMap.has(wKey)) return json(resultsMap.get(wKey));
+        if (hasCustomCmd) return json({ output: '(confirmation required)', at: 0, ok: false, running: false, durationMs: 0, confirmationRequired: true });
+        return json({ output: String(3 + Math.floor(Math.random() * 3)), at: now() - 8000, ok: true, running: false, durationMs: 412 });
+      }
+      if (method === 'POST') {
+        const demoLeases = (window.__pbDemoLeases ??= new Map());
+        const demoNow = () => (typeof window.__pbDemoNow === 'number' ? window.__pbDemoNow : Date.now());
+        const leaseTarget = 'widget:' + wKey;
+        const arm = ['true', '1'].includes((q.get('arm') || '').toLowerCase()) || (q.get('op') || '').toLowerCase() === 'arm';
+        if (arm) {
+          const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+          demoLeases.set(token, { target: leaseTarget, at: demoNow() });
+          return json({ ok: true, armed: true, lease: token, challenge: token, targetId: wKey, ttlMs: 30000 });
+        }
+        const given = q.get('lease') || '';
+        const entry = demoLeases.get(given);
+        demoLeases.delete(given);
+        if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+          const issued = !given ? 'demo-lease-' + Math.random().toString(36).slice(2) : null;
+          if (issued) demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+          return json({ ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued, targetId: wKey, ttlMs: 30000 }, 428);
+        }
+        window.__pbDemoCommandRuns = (window.__pbDemoCommandRuns || 0) + 1;
+        const outText = wObj?.options?.demoOutput || wObj?.options?.commandUnix || wObj?.options?.command || 'Uptime: 14 days';
+        const res = { output: outText, at: now(), ok: true, running: false, durationMs: 42, confirmationRequired: false };
+        resultsMap.set(wKey, res);
+        return json(res);
+      }
+    }
     if (path === '/api/approvals' && method === 'GET') return json({ items: approvals.filter((a) => a.expiresAt > now()), now: Date.now() });
     if (path.startsWith('/api/approvals/') && method === 'POST') {
       const id = decodeURIComponent(path.slice(15));

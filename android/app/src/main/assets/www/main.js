@@ -239,8 +239,11 @@ export async function api(path, method = 'GET', timeout = 2500) {
     const work = (async () => {
       // the app's bridge waits as long as this call does (X-PhoneBox-Timeout), not its own 4 s (#720)
       const r = await fetch(API + path, { method, signal: ctl.signal, cache: 'no-store', headers: { ...PANEL_HEADERS, 'X-PhoneBox-Timeout': String(timeout) } });
-      if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
       const ct = r.headers.get('content-type') || '';
+      if (!r.ok) {
+        const body = ct.includes('json') ? await r.json().catch(() => null) : null;
+        throw Object.assign(new Error(body?.error || ('HTTP ' + r.status)), { status: r.status, body });
+      }
       // Awaited on purpose: the timer is cleared in finally, so returning the promise unawaited let a response that
       // sent its headers and then stalled hold the caller for good, past its own deadline.
       return ct.includes('json') ? await r.json() : await r.text();
@@ -1100,6 +1103,44 @@ export async function armShortcut(id, hold = false) {
   return r?.lease || null;
 }
 
+export function askActionConfirmation(label = '', note = '') {
+  const prev = document.getElementById('confirmDialog');
+  if (prev) prev.remove();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      modal.remove();
+      resolve(ok);
+    };
+    const titleText = t('panel.confirm') + (label ? ': ' + label : '');
+    const noteText = note || t('s.k.confirmTerminalNote');
+    const cancelBtn = h('button', 'confirm-cancel', t('s.cancel'));
+    cancelBtn.type = 'button';
+    cancelBtn.dataset.action = 'cancel';
+    const okBtn = h('button', 'confirm-ok', t('panel.confirm'));
+    okBtn.type = 'button';
+    okBtn.dataset.action = 'confirm';
+    cancelBtn.addEventListener('click', (e) => { e.stopPropagation(); finish(false); });
+    okBtn.addEventListener('click', (e) => { e.stopPropagation(); finish(true); });
+    const card = h('div', 'confirm-card',
+      h('div', 'confirm-title', titleText),
+      h('div', 'confirm-note', noteText),
+      h('div', 'confirm-actions', cancelBtn, okBtn),
+    );
+    const modal = h('div', 'confirm-modal', card);
+    modal.id = 'confirmDialog';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', titleText);
+    modal.addEventListener('click', (e) => { if (e.target === modal) finish(false); });
+    document.body.appendChild(modal);
+    const timer = setTimeout(() => finish(false), 30000);
+  });
+}
+
 export async function runShortcut(btn, id, hold = false, lease = null) {
   haptic();
   btn.classList.remove('ok', 'err');
@@ -1110,7 +1151,24 @@ export async function runShortcut(btn, id, hold = false, lease = null) {
   if (lease) q.set('lease', String(lease));
   const qs = q.toString() ? '?' + q.toString() : '';
   // hold: the agent runs the key's own long-press shortcut; the phone still sends only this key's id
-  try { await api('/run/' + encodeURIComponent(id) + qs, 'POST', 5000); ok = true; } catch (_) {}
+  try {
+    await api('/run/' + encodeURIComponent(id) + qs, 'POST', 5000);
+    ok = true;
+  } catch (err) {
+    if (err?.status === 428 && !lease) {
+      btn.classList.remove('busy');
+      const challenge = err.body?.lease || err.body?.challenge || await armShortcut(id, hold).catch(() => null);
+      const confirmed = await askActionConfirmation(id);
+      if (!confirmed) return;
+      if (!challenge) {
+        btn.classList.add('err');
+        setTimeout(() => btn.classList.remove('err'), 900);
+        return;
+      }
+      await runShortcut(btn, id, hold, challenge);
+      return;
+    }
+  }
   btn.classList.remove('busy');
   btn.classList.add(ok ? 'ok' : 'err');
   setTimeout(() => btn.classList.remove('ok', 'err'), 900);

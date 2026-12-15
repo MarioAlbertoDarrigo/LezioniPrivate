@@ -262,9 +262,16 @@ ControlDeck.MapState(app);
 ControlDeck.MapLevels(app);
 app.Services.GetRequiredService<ControlDeck>().RestoreEqualizer();
 app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, bool? arm, int? value, bool? muted,
-    string? lease, HttpContext ctx, ControlDeck deck, CancellationToken ct) =>
+    string? lease, HttpContext ctx, ConfigStore cfg, ControlDeck deck, CancellationToken ct) =>
 {
-    var (_, device) = SecurityRejectionLog.CallerOf(ctx);
+    var (ip, device, mismatch) = SecurityRejectionLog.ResolveAuthenticatedCaller(ctx);
+    if (mismatch)
+    {
+        var currentCfg = cfg.Get();
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+        secLog.Record(id ?? kind, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, SecurityRejectionLog.CustomCommandRejected);
+        return Results.Json(new DeckResult(false, Shortcuts.ConfirmationRequiredMessage, Reason: SecurityRejectionLog.InvalidOrExpiredConfirmation), statusCode: StatusCodes.Status428PreconditionRequired);
+    }
     var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
     var effectiveOp = arm == true ? "arm" : op;
     var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, device, origin: "phone");
@@ -279,8 +286,14 @@ app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, stri
 });
 app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, string? lease, HttpContext ctx, ConfigStore cfg, ControlDeck deck, CancellationToken ct) =>
 {
-    var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+    var (ip, device, mismatch) = SecurityRejectionLog.ResolveAuthenticatedCaller(ctx);
     var currentCfg = cfg.Get();
+    if (mismatch)
+    {
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+        secLog.Record(id, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, SecurityRejectionLog.CustomCommandRejected);
+        return Results.Json(new DeckResult(false, Shortcuts.ConfirmationRequiredMessage, Reason: SecurityRejectionLog.InvalidOrExpiredConfirmation), statusCode: StatusCodes.Status428PreconditionRequired);
+    }
     if (!currentCfg.Controls.Actions.Any(a => a.Id == id && a.Kind is "task" or "server"))
     {
         var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
@@ -1915,10 +1928,15 @@ app.MapPost("/api/run/{id}", (string id, bool? hold, string? value, bool? arm, s
 {
     var wantArm = arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase);
     var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
-    var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+    var (ip, device, mismatch) = SecurityRejectionLog.ResolveAuthenticatedCaller(ctx);
     var rawCmdAttempt = HasForbiddenCommandParams(ctx.Request);
     var currentCfg = cfg.Get();
     var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+    if (mismatch)
+    {
+        secLog.Record(id, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, SecurityRejectionLog.CustomCommandRejected);
+        return Results.Json(new { error = Shortcuts.ConfirmationRequiredMessage, reason = SecurityRejectionLog.InvalidOrExpiredConfirmation, confirmRequired = true, confirmationRequired = true }, statusCode: StatusCodes.Status428PreconditionRequired);
+    }
     return RunShortcutForPhone(currentCfg, id, log, push, audio, hold == true, value, gate: null, lease: leaseToken, arm: wantArm, securityLog: secLog, clientIp: ip, device: device, rawCommandAttempt: rawCmdAttempt);
 });
 
@@ -2493,7 +2511,7 @@ public partial class Program
         string? clientIp = null,
         string? device = null)
     {
-        var (ip, dev) = ctx is not null ? SecurityRejectionLog.CallerOf(ctx) : (clientIp ?? "127.0.0.1", device ?? "local");
+        var (ip, dev, mismatch) = ctx is not null ? SecurityRejectionLog.ResolveAuthenticatedCaller(ctx) : (clientIp ?? "127.0.0.1", device ?? "local", false);
         var callerDevice = string.IsNullOrWhiteSpace(device) ? dev : device;
         var callerIp = string.IsNullOrWhiteSpace(clientIp) ? ip : clientIp;
         var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : (ctx?.Request.Headers["X-PhoneBox-Lease"].ToString().Trim() ?? "");
@@ -2501,6 +2519,19 @@ public partial class Program
         var secLog = securityLog ?? SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
         var targetId = $"{page}/{widget}";
         var leaseKey = UserCommandGate.FormatLeaseTarget("command-widget", targetId);
+
+        if (mismatch)
+        {
+            secLog.Record(targetId, SecurityRejectionLog.InvalidOrExpiredConfirmation, callerIp, callerDevice, cfg, SecurityRejectionLog.CustomCommandRejected);
+            return Results.Json(new
+            {
+                ok = false,
+                error = Shortcuts.ConfirmationRequiredMessage,
+                reason = SecurityRejectionLog.InvalidOrExpiredConfirmation,
+                confirmRequired = true,
+                confirmationRequired = true,
+            }, statusCode: StatusCodes.Status428PreconditionRequired);
+        }
 
         if (runner.GetSnapshot(page, widget) is null)
             return Results.NotFound();
@@ -2601,7 +2632,7 @@ public partial class Program
         var activeGate = userGate ?? UserCommandGate.Current;
         if (Shortcuts.RequiresConfirmation(cfg, target) && ReferenceEquals(activeGate, UserCommandGate.Shared))
         {
-            if (!conf.TryConsume(lease, leaseKey, callerDevice, out var runReason))
+            if (!UserCommandGate.Shared.TryConsumeChallenge(leaseKey, lease, callerDevice, out var runReason, conf))
             {
                 var evtType = Shortcuts.EventTypeFor(target);
                 secLog.Record(target.Id, runReason, clientIp, callerDevice, cfg, evtType);

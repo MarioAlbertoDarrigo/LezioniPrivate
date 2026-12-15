@@ -203,3 +203,88 @@ test('a confirmation-required shortcut and a Control Deck task arm on the first 
   await profBtn.click();
   await expect(page.locator('#toast')).toContainText('Spegni il Mac, Build');
 });
+
+test('command widget never runs on GET, opens localized confirmation dialog on POST 428, cancels with 0 runs, confirms with 1 run, and handles expired challenge and workflow confirmation', async ({ page }) => {
+  await page.addInitScript((config) => localStorage.setItem('pb-demo-config', config), JSON.stringify({
+    night: { enabled: false },
+    rules: [],
+    shortcuts: [],
+    controls: {
+      actions: [
+        { id: 'wf-deploy', label: 'Deploy CI', kind: 'workflow', target: 'owner/repo', argument: 'ci.yml', enabled: true },
+      ],
+    },
+    pages: [
+      {
+        id: 'cmd-confirm-page',
+        title: 'Commands',
+        widgets: [
+          {
+            id: 'cmd0',
+            type: 'command',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 6,
+            options: { title: 'Server Uptime', command: 'uptime', commandUnix: 'Uptime: 14 days, load 0.12' },
+          },
+          {
+            id: 'wf0',
+            type: 'workflow-runner',
+            x: 6,
+            y: 0,
+            w: 6,
+            h: 6,
+            options: {},
+          },
+        ],
+      },
+    ],
+  }));
+  await page.goto('/panel/');
+
+  const cmdWidget = page.locator('[data-id="cmd-confirm-page"] .w-command');
+  const cmdOut = cmdWidget.locator('.cmd-o');
+  const wfBtn = page.locator('[data-id="cmd-confirm-page"] .w-workflow-runner .deck-button').first();
+  await expect(cmdWidget).toBeVisible();
+  await expect(wfBtn).toBeVisible();
+
+  // 1. Initial GET never starts a command (shows "(confirmation required)" and 0 runs)
+  await expect(cmdOut).toHaveText('(confirmation required)');
+  expect(await page.evaluate(() => window.__pbDemoCommandRuns || 0)).toBe(0);
+
+  // 2. Clicking command widget -> POST 428 with challenge -> localized confirmation dialog -> click Cancel -> 0 runs
+  await cmdWidget.click();
+  const dialog = page.locator('#confirmDialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.confirm-title')).toContainText('Confirm: Server Uptime');
+  await dialog.locator('.confirm-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => window.__pbDemoCommandRuns || 0)).toBe(0);
+  await expect(cmdOut).toHaveText('(confirmation required)');
+
+  // 3. Clicking command widget -> dialog -> advance clock past 30 s TTL -> click Confirm -> 428 expired -> 0 runs
+  await page.evaluate(() => { window.__pbDemoNow = Date.now(); });
+  await cmdWidget.click();
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => { window.__pbDemoNow += 31000; });
+  await dialog.locator('.confirm-ok').click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => window.__pbDemoCommandRuns || 0)).toBe(0);
+  await expect(page.locator('#toast')).toContainText('Confirmation');
+
+  // 4. Clicking command widget -> dialog -> click Confirm within 30 s -> POST with challenge -> 200 OK -> output shown, 1 run!
+  await cmdWidget.click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator('.confirm-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(cmdOut).toHaveText('Uptime: 14 days, load 0.12');
+  expect(await page.evaluate(() => window.__pbDemoCommandRuns || 0)).toBe(1);
+
+  // 5. Workflow button in Control Deck has confirm = true: 1st tap arms, 2nd tap confirms and dispatches workflow
+  await wfBtn.click();
+  await expect(wfBtn).toHaveClass(/armed/);
+  await wfBtn.click();
+  await expect(wfBtn).not.toHaveClass(/armed/);
+  await expect(wfBtn.locator('small')).toHaveText('Workflow dispatched');
+});

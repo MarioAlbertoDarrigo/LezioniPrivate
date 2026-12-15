@@ -127,12 +127,8 @@ public static class Shortcuts
                 return true;
 
             var name = Path.GetFileName(c.TrimEnd('/', '\\'));
-            if (ShellInterpreters.Contains(name)
-                || UserCommandGate.HasScriptExtension(name)
-                || UserCommandGate.IsScriptDirectoryPath(c))
-            {
+            if (ShellInterpreters.Contains(name))
                 return true;
-            }
 
             if (name.Equals("open", StringComparison.OrdinalIgnoreCase))
             {
@@ -141,13 +137,21 @@ public static class Shortcuts
 
             if (name.Equals("xdg-open", StringComparison.OrdinalIgnoreCase))
             {
-                if (a.Length == 0 || a == "~" || a.StartsWith("~/", StringComparison.Ordinal))
-                    return false;
-                return true;
+                return !UserCommandGate.IsSafeSingleTargetOpen(a, []);
             }
 
             if (SafeLaunchersWithoutArgs.Contains(name) && (a.Length == 0 || a == "~"))
                 return false;
+
+            if (UserCommandGate.HasScriptExtension(name))
+                return true;
+
+            if (a.Length == 0)
+            {
+                var expanded = Home(c.Trim('"', '\''));
+                if (File.Exists(expanded) && !Directory.Exists(expanded) && !UserCommandGate.IsDangerousFileOrScriptTarget(c))
+                    return false;
+            }
 
             // Any other external script or executable requires confirmation
             return true;
@@ -301,8 +305,8 @@ public static class Shortcuts
     private static void PlatformRestart()
     {
 #if WINDOWS
-        var psi = UserCommandGate.Current.CreateStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 5", useShellExecute: false, createNoWindow: true);
-        UserCommandGate.Current.ExecuteApproved("shortcut", "restart", psi, alreadyConsumedByCaller: true)?.Dispose();
+        var psi = ToolProcess.CreateLocalStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 5", useShellExecute: false, createNoWindow: true);
+        ToolProcess.StartLocalProcess(psi)?.Dispose();
 #else
         if (OperatingSystem.IsMacOS()) Unix("osascript", "-e", "tell application \"System Events\" to restart");
         else Unix("systemctl", "reboot");
@@ -312,8 +316,8 @@ public static class Shortcuts
     private static void PlatformShutdown()
     {
 #if WINDOWS
-        var psi = UserCommandGate.Current.CreateStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/s /t 5", useShellExecute: false, createNoWindow: true);
-        UserCommandGate.Current.ExecuteApproved("shortcut", "shutdown", psi, alreadyConsumedByCaller: true)?.Dispose();
+        var psi = ToolProcess.CreateLocalStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/s /t 5", useShellExecute: false, createNoWindow: true);
+        ToolProcess.StartLocalProcess(psi)?.Dispose();
 #else
         if (OperatingSystem.IsMacOS()) Unix("osascript", "-e", "tell application \"System Events\" to shut down");
         else Unix("systemctl", "poweroff");
@@ -342,8 +346,8 @@ public static class Shortcuts
     private static void PlatformBrowser()
     {
 #if WINDOWS
-        var psi = UserCommandGate.Current.CreateStartInfo("explorer.exe", "https://", useShellExecute: true);
-        UserCommandGate.Current.ExecuteApproved("shortcut", "browser", psi, alreadyConsumedByCaller: true)?.Dispose();
+        var psi = UserCommandGate.Current.CreateStartInfo("https://", useShellExecute: true);
+        UserCommandGate.Current.ExecuteApproved("shortcut", "browser", psi)?.Dispose();
 #else
         if (OperatingSystem.IsMacOS())
         {
@@ -810,7 +814,7 @@ public static class Shortcuts
         if (OperatingSystem.IsWindows()) { psi.ArgumentList.Add("/c"); psi.ArgumentList.Add(command); }
         else { psi.ArgumentList.Add("-c"); psi.ArgumentList.Add(command); }
         if (TestStart.Value is { } testStart) { testStart(psi); return; }
-        g.ExecuteApproved("terminal", sc.Id, psi, lease, device, sc, cfg, alreadyConsumedByCaller: alreadyConsumed)?.Dispose();
+        g.ExecuteApproved("terminal", sc.Id, psi, lease, device, sc, cfg)?.Dispose();
     }
 
     private static void Start(Shortcut sc, CheckedValue? value, IUserCommandGate? gate = null, string? lease = null, string? device = null, AgentConfig? cfg = null, bool alreadyConsumed = false)
@@ -822,21 +826,21 @@ public static class Shortcuts
         LetTheNewWindowComeForward();
         try
         {
-            g.ExecuteApproved("shortcut", sc.Id, psi, lease, device, sc, cfg, alreadyConsumedByCaller: alreadyConsumed);
+            g.ExecuteApproved("shortcut", sc.Id, psi, lease, device, sc, cfg);
         }
         // a stand-in starts without arguments, so a key run with a number fails instead of dropping it
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 2 /* not found */ && value is null && TerminalStandIns(sc.Cmd)
             .Select(t => Path.Combine(Environment.SystemDirectory, t == "powershell.exe" ? @"WindowsPowerShell\v1.0\powershell.exe" : t))
             .FirstOrDefault(File.Exists) is { } alt)
         {
-            StartStandIn(alt, sc, g, lease, device, cfg, alreadyConsumed);
+            StartStandIn(alt, sc, g, lease, device, cfg);
         }
 #else
         // a missing program does not throw here: .NET hands the name to xdg-open, which fails on its own
         if (value is null && TerminalStandIns(sc.Cmd, Environment.GetEnvironmentVariable("TERMINAL")) is { Length: > 0 } alts && Sh.Which(sc.Cmd) is null
             && alts.Select(Sh.Which).FirstOrDefault(p => p is not null) is { } alt)
         {
-            StartStandIn(alt, sc, g, lease, device, cfg, alreadyConsumed);
+            StartStandIn(alt, sc, g, lease, device, cfg);
             return;
         }
         if (!OperatingSystem.IsWindows() && psi.UseShellExecute && Path.IsPathRooted(psi.FileName) && !ShortcutValues.IsAddress(psi.FileName)
@@ -844,17 +848,17 @@ public static class Shortcuts
         {
             throw new FileNotFoundException($"The shortcut target '{psi.FileName}' does not exist.", psi.FileName);
         }
-        g.ExecuteApproved("shortcut", sc.Id, psi, lease, device, sc, cfg, alreadyConsumedByCaller: alreadyConsumed);
+        g.ExecuteApproved("shortcut", sc.Id, psi, lease, device, sc, cfg);
 #endif
     }
 
     // A stand-in is a fixed program at a full path on disk: start it directly, without the shell and without arguments.
     // (The agent has no console on Windows, so a console program started this way gets its own window.)
-    private static void StartStandIn(string path, Shortcut sc, IUserCommandGate g, string? lease, string? device = null, AgentConfig? cfg = null, bool alreadyConsumed = false)
+    private static void StartStandIn(string path, Shortcut sc, IUserCommandGate g, string? lease, string? device = null, AgentConfig? cfg = null)
     {
         var start = g.CreateStartInfo(path, useShellExecute: false);
         if (!string.IsNullOrEmpty(sc.Cwd)) start.WorkingDirectory = Home(sc.Cwd);
-        g.ExecuteApproved("shortcut", sc.Id, start, lease, device, sc, cfg, alreadyConsumedByCaller: alreadyConsumed)?.Dispose();
+        g.ExecuteApproved("shortcut", sc.Id, start, lease, device, sc, cfg)?.Dispose();
     }
 
     /// <summary>

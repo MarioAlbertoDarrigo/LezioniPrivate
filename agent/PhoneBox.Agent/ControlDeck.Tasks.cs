@@ -63,7 +63,7 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log, IUserCommand
                 var leaseTarget = $"task:{action.Id}";
                 if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
                     return new(true, Lease: confirmations.Arm(leaseTarget, device));
-                if (!confirmations.TryConsume(lease, leaseTarget, device, out var failureReason))
+                if (!UserCommandGate.Shared.TryConsumeChallenge(leaseTarget, lease, device, out var failureReason, confirmations))
                 {
                     var evtType = Shortcuts.EventTypeFor(shortcut);
                     secLog.Record(action.Id, failureReason, device: device, cfg: cfgNow, eventType: evtType);
@@ -97,7 +97,7 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log, IUserCommand
             workingDirectory: shortcut.Cwd ?? AppPaths.NeutralCwd);
         try
         {
-            using var process = activeGate.ExecuteApproved("deck-task", taskId, start, lease, device, shortcut, cfgNow, alreadyConsumedByCaller: true) ?? throw new IOException("Could not start configured task");
+            using var process = activeGate.ExecuteApproved("deck-task", taskId, start, lease, device, shortcut, cfgNow) ?? throw new IOException("Could not start configured task");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(job.Stop.Token);
             deadline.CancelAfter(timeout);
             using var drain = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);

@@ -653,6 +653,14 @@ public sealed partial class ControlDeck : BackgroundService
                 var targetShortcutId = action.StartsWith("shortcut:", StringComparison.Ordinal)
                     ? action[9..]
                     : deckAction?.Target;
+                if (deckAction is { Kind: "workflow" })
+                {
+                    var wfLabel = !string.IsNullOrWhiteSpace(deckAction.Label) ? deckAction.Label : deckAction.Id;
+                    skippedItems.Add(new SkippedProfileItem(action, wfLabel));
+                    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+                    secLog.Record(deckAction.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? ("profile:" + profile.Id), cfgNow, SecurityRejectionLog.CustomCommandRejected);
+                    continue;
+                }
                 if (targetShortcutId is not null
                     && cfgNow.Shortcuts.FirstOrDefault(s => s.Id == targetShortcutId) is { } targetShortcut
                     && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut))
@@ -749,7 +757,7 @@ public sealed partial class ControlDeck : BackgroundService
                 {
                     return new(false, "Optional internet features are disabled for remote OSC targets");
                 }
-            case "workflow": return await Workflow(action, ct, lease, device);
+            case "workflow": return await Workflow(action, ct, op, lease, device, origin ?? "phone");
             case "playlist":
                 if (_spotify is null) return new(false, "Spotify is unavailable");
                 return await RunWithMediaFocusAsync(async token =>
@@ -766,7 +774,7 @@ public sealed partial class ControlDeck : BackgroundService
                     if (res.Ok) StopAllRadios(clearLast: true);
                     return res;
                 }, ct);
-            case "audio-route": return await RouteAudio(action, ct, lease, device);
+            case "audio-route": return await RouteAudio(action, ct);
             case "mixer": case "mixer-mute": return MixerAction(action, value);
             default:
                 var ok = await _native.PlatformAction(action.Kind, action.Target, action.Argument, value ?? action.Value, ct);
@@ -810,7 +818,7 @@ public sealed partial class ControlDeck : BackgroundService
             var leaseTarget = $"shortcut:{shortcut.Id}";
             if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
                 return new(true, Lease: confirmations.Arm(leaseTarget, device));
-            if (!confirmations.TryConsume(lease, leaseTarget, device, out var failureReason))
+            if (!UserCommandGate.Shared.TryConsumeChallenge(leaseTarget, lease, device, out var failureReason, confirmations))
             {
                 var evtType = Shortcuts.EventTypeFor(shortcut);
                 secLog.Record(shortcut.Id, failureReason, device: device, cfg: config, eventType: evtType);

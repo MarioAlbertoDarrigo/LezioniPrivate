@@ -287,10 +287,26 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 }
             }
 
-            // 2. Check all method invocations
-            foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            // 2. Check all method invocations AND method-group / delegate references (m10-2)
+            foreach (var expr in root.DescendantNodes().OfType<ExpressionSyntax>())
             {
-                var symInfo = model.GetSymbolInfo(invocation);
+                if (expr is not InvocationExpressionSyntax
+                    && expr is not IdentifierNameSyntax
+                    && expr is not MemberAccessExpressionSyntax)
+                {
+                    continue;
+                }
+
+                // Avoid double-reporting an InvocationExpression's target or a MemberAccessExpression's SimpleName child
+                if (expr is not InvocationExpressionSyntax)
+                {
+                    if (expr.Parent is InvocationExpressionSyntax parentInv && ReferenceEquals(parentInv.Expression, expr))
+                        continue;
+                    if (expr is IdentifierNameSyntax && expr.Parent is MemberAccessExpressionSyntax parentMem && ReferenceEquals(parentMem.Name, expr))
+                        continue;
+                }
+
+                var symInfo = model.GetSymbolInfo(expr);
                 var methodSym = (symInfo.Symbol ?? symInfo.CandidateSymbols.FirstOrDefault()) as IMethodSymbol;
                 var containingType = methodSym?.ContainingType?.ToDisplayString();
                 var methodName = methodSym?.Name;
@@ -300,55 +316,75 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 // B3.1: Process.Start banned outside NetworkGuard.cs, ToolProcess.cs, and UserCommandProcess.cs
                 if (!isAllowedProcessLauncher && containingType == "System.Diagnostics.Process" && methodName == "Start")
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-                    violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'System.Diagnostics.Process.Start' outside NetworkGuard/ToolProcess/UserCommandProcess");
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    violations.Add($"{tree.FilePath}:{line}: Forbidden call/reference to 'System.Diagnostics.Process.Start' outside NetworkGuard/ToolProcess/UserCommandProcess");
                 }
 
-                // m8-4: UserCommandProcess may ONLY be called inside UserCommandGate.cs
+                // m8-4 + m10-2: UserCommandProcess may ONLY be called or referenced inside UserCommandGate.cs
                 if (!isUserCommandGate && containingType == "PhoneBox.Agent.UserCommandProcess")
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-                    violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'PhoneBox.Agent.UserCommandProcess.{methodName}' outside UserCommandGate.cs");
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    violations.Add($"{tree.FilePath}:{line}: Forbidden call/reference to 'PhoneBox.Agent.UserCommandProcess.{methodName}' outside UserCommandGate.cs");
                 }
 
                 // Test gate helpers on UserCommandGate must never be called in production files outside UserCommandGate.cs
                 if (!isUserCommandGate && containingType == "PhoneBox.Agent.UserCommandGate"
                     && methodName is "CreateTestApprovedGate" or "WithTestApprovedGate" or "StartLocalDesktopAction" or "IssueConfirmationLease")
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-                    violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'PhoneBox.Agent.UserCommandGate.{methodName}' in production");
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    violations.Add($"{tree.FilePath}:{line}: Forbidden call/reference to 'PhoneBox.Agent.UserCommandGate.{methodName}' in production");
                 }
 
-                // m9-2: ActionConfirmations.Arm (challenge/lease issuance) may ONLY be called from the HTTP phone-challenge
-                // entrypoints (Program.cs, ControlDeck.ShortcutAction, ControlTasks.Start) and never from internal callers to self-approve.
+                // m9-2 + B10-1 + m10-2: ActionConfirmations.Arm (challenge/lease issuance, including delegate/method-group reference)
+                // may ONLY be called from the HTTP phone-challenge entrypoints (Program.cs, ControlDeck.ShortcutAction,
+                // ControlDeck.Workflow, ControlTasks.Start) and never from internal callers to self-approve.
                 if (containingType == "PhoneBox.Agent.ActionConfirmations" && methodName == "Arm")
                 {
-                    var enclosingMethod = invocation.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+                    var enclosingMethod = expr.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
                     var isProgramHttpChallenge = string.Equals(fileName, "Program.cs", StringComparison.Ordinal)
                                                  && enclosingMethod is "KillProcessForPhone" or "RunShortcutForPhone" or "RunCommandWidgetForPhoneAsync";
                     var isDeckPhoneChallenge = (string.Equals(fileName, "ControlDeck.cs", StringComparison.Ordinal) && enclosingMethod == "ShortcutAction")
+                                               || (string.Equals(fileName, "ControlDeck.Integrations.cs", StringComparison.Ordinal) && enclosingMethod == "Workflow")
                                                || (string.Equals(fileName, "ControlDeck.Tasks.cs", StringComparison.Ordinal) && enclosingMethod == "Start");
-                    if (!isProgramHttpChallenge && !isDeckPhoneChallenge)
+                    if (!isProgramHttpChallenge && !isDeckPhoneChallenge || expr is not InvocationExpressionSyntax)
                     {
-                        var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-                        violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'PhoneBox.Agent.ActionConfirmations.Arm' outside authorized HTTP challenge endpoints");
+                        var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                        violations.Add($"{tree.FilePath}:{line}: Forbidden call/reference to 'PhoneBox.Agent.ActionConfirmations.Arm' outside authorized HTTP challenge endpoints");
                     }
                 }
 
-                // m8-2: ControlDeck.Integrations.cs and AppCatalog.Launch must never invoke ToolProcess.CreateLocalStartInfo / StartLocalProcess / RunAsync
+                // m8-2 + B10-1: AppCatalog.Launch and ControlDeck.Workflow must never invoke ToolProcess.CreateLocalStartInfo / StartLocalProcess / RunAsync;
+                // in ControlDeck.Integrations.cs (RouteAudio), ToolProcess is allowed ONLY with fixed system arguments (never config or phone/action arguments).
                 if (containingType == "PhoneBox.Agent.ToolProcess"
                     && methodName is "CreateLocalStartInfo" or "StartLocalProcess" or "RunAsync")
                 {
-                    var enclosingMethod = invocation.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
-                    if (isControlDeckIntegrations || (isAppCatalog && enclosingMethod == "Launch"))
+                    var enclosingMethodSyntax = expr.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault();
+                    var enclosingPropSyntax = expr.Ancestors().OfType<PropertyDeclarationSyntax>().FirstOrDefault();
+                    var enclosingMethod = enclosingMethodSyntax?.Identifier.ValueText ?? enclosingPropSyntax?.Identifier.ValueText;
+                    if (isAppCatalog && enclosingMethod == "Launch")
                     {
-                        var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                        var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                         violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'PhoneBox.Agent.ToolProcess.{methodName}' in {fileName} ({enclosingMethod})");
+                    }
+                    else if (isControlDeckIntegrations)
+                    {
+                        var isAllowedRouteAudioFixed = enclosingMethod is "RouteAudio" or "CreateWindowsFixedRouteAudioStartInfo" or "RunSystemAudioRouteToolAsync"
+                            && expr is InvocationExpressionSyntax toolInv
+                            && !toolInv.ArgumentList.ToString().Contains("_config", StringComparison.Ordinal)
+                            && !toolInv.ArgumentList.ToString().Contains("action", StringComparison.Ordinal)
+                            && !toolInv.ArgumentList.ToString().Contains("MixerExecutable", StringComparison.Ordinal)
+                            && (enclosingMethodSyntax is null || !enclosingMethodSyntax.ToString().Contains("MixerExecutable", StringComparison.Ordinal));
+                        if (!isAllowedRouteAudioFixed)
+                        {
+                            var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                            violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'PhoneBox.Agent.ToolProcess.{methodName}' with non-fixed or config/phone args in {fileName} ({enclosingMethod})");
+                        }
                     }
                 }
 
                 // B3.1b + m8-1: Guarded media launcher must never receive a non-loopback network URL (including via local variable or const data-flow)
-                if (containingType == "PhoneBox.Agent.NetworkGuard"
+                if (expr is InvocationExpressionSyntax invocation
+                    && containingType == "PhoneBox.Agent.NetworkGuard"
                     && methodName is "CreateGuardedMediaStartInfo" or "StartGuardedMediaProcess")
                 {
                     foreach (var arg in invocation.ArgumentList.Arguments)
@@ -364,48 +400,48 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 // B3.2: Activator, Type reflection, MethodBase.Invoke, Expression.New/Lambda/Call, AppDomain.CreateInstance*, Assembly.GetType/CreateInstance, Module.GetType, RuntimeHelpers/FormatterServices.GetUninitializedObject banned across ALL production files
                 if (containingType == "System.Activator" && methodName.StartsWith("CreateInstance", StringComparison.Ordinal))
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'System.Activator.{methodName}'");
                 }
                 else if (containingType == "System.Type" && ForbiddenReflectionMethodsOnType.Contains(methodName))
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{tree.FilePath}:{line}: Forbidden reflection call 'System.Type.{methodName}'");
                 }
                 else if (containingType is "System.Reflection.MethodBase" or "System.Reflection.MethodInfo" or "System.Reflection.ConstructorInfo"
                          && methodName == "Invoke")
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{tree.FilePath}:{line}: Forbidden reflection invocation '{containingType}.Invoke'");
                 }
                 else if (containingType == "System.Linq.Expressions.Expression"
                          && methodName is "New" or "Call" or "Lambda" or "Invoke")
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{tree.FilePath}:{line}: Forbidden expression-tree call 'System.Linq.Expressions.Expression.{methodName}'");
                 }
                 else if (containingType == "System.AppDomain"
                          && methodName.StartsWith("CreateInstance", StringComparison.Ordinal))
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'System.AppDomain.{methodName}'");
                 }
                 else if (containingType == "System.Reflection.Assembly"
                          && methodName is "GetType" or "CreateInstance")
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'System.Reflection.Assembly.{methodName}'");
                 }
                 else if (containingType == "System.Reflection.Module"
                          && methodName == "GetType")
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'System.Reflection.Module.{methodName}'");
                 }
                 else if (containingType is "System.Runtime.CompilerServices.RuntimeHelpers" or "System.Runtime.Serialization.FormatterServices"
                          && methodName == "GetUninitializedObject")
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{tree.FilePath}:{line}: Forbidden call to '{containingType}.GetUninitializedObject'");
                 }
 
@@ -414,18 +450,18 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 {
                     if (containingType == "System.Net.Dns")
                     {
-                        var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                        var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                         violations.Add($"{tree.FilePath}:{line}: Forbidden call to 'System.Net.Dns.{methodName}' outside NetworkGuard.cs");
                     }
                     else if (containingType is "System.Net.WebRequest" or "System.Net.HttpWebRequest" or "System.Net.FtpWebRequest" or "System.Net.FileWebRequest"
                              && methodName.StartsWith("Create", StringComparison.Ordinal))
                     {
-                        var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                        var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                         violations.Add($"{tree.FilePath}:{line}: Forbidden call to '{containingType}.{methodName}' outside NetworkGuard.cs");
                     }
                     else if (containingType.StartsWith("System.Net.Quic.", StringComparison.Ordinal))
                     {
-                        var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                        var line = expr.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                         violations.Add($"{tree.FilePath}:{line}: Forbidden call to '{containingType}.{methodName}' outside NetworkGuard.cs");
                     }
                 }
@@ -541,7 +577,7 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                     {
                         var token = BitConverter.ToInt32(il, i);
                         i += 4;
-                        if (op == OpCodes.Newobj || op == OpCodes.Call || op == OpCodes.Callvirt)
+                        if (op == OpCodes.Newobj || op == OpCodes.Call || op == OpCodes.Callvirt || op == OpCodes.Ldftn || op == OpCodes.Ldvirtftn)
                         {
                             try
                             {
@@ -564,41 +600,44 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                                 }
                                 else
                                 {
+                                    var isFnPtr = op == OpCodes.Ldftn || op == OpCodes.Ldvirtftn;
                                     if (!isAllowedProcessLauncher && declType == "System.Diagnostics.Process" && targetName == "Start")
                                     {
                                         violations.Add($"IL {type.FullName}.{method.Name}: call {declType}.Start");
                                     }
-                                    // m8-4: UserCommandProcess may ONLY be called inside UserCommandGate
+                                    // m8-4 + m10-2: UserCommandProcess may ONLY be called inside UserCommandGate (and never via ldftn outside UserCommandGate)
                                     if (!isUserCommandGate && declType == "PhoneBox.Agent.UserCommandProcess")
                                     {
-                                        violations.Add($"IL {type.FullName}.{method.Name}: call {declType}.{targetName} outside UserCommandGate");
+                                        violations.Add($"IL {type.FullName}.{method.Name}: call/ldftn {declType}.{targetName} outside UserCommandGate");
                                     }
                                     if (!isUserCommandGate && declType == "PhoneBox.Agent.UserCommandGate"
                                         && targetName is "CreateTestApprovedGate" or "WithTestApprovedGate" or "StartLocalDesktopAction" or "IssueConfirmationLease")
                                     {
-                                        violations.Add($"IL {type.FullName}.{method.Name}: call {declType}.{targetName} in production");
+                                        violations.Add($"IL {type.FullName}.{method.Name}: call/ldftn {declType}.{targetName} in production");
                                     }
-                                    // m9-2: ActionConfirmations.Arm may ONLY be called from authorized HTTP challenge endpoints
+                                    // m9-2 + B10-1 + m10-2: ActionConfirmations.Arm may ONLY be called from authorized HTTP challenge endpoints (and never via ldftn/ldvirtftn)
                                     if (declType == "PhoneBox.Agent.ActionConfirmations" && targetName == "Arm")
                                     {
                                         var contextName = $"{type.FullName}.{method.Name}";
-                                        var allowedArmCaller =
+                                        var allowedArmCaller = !isFnPtr && (
                                             ((rootType.FullName is "Program" or "PhoneBox.Agent.Program")
                                              && (contextName.Contains("KillProcessForPhone", StringComparison.Ordinal)
                                                  || contextName.Contains("RunShortcutForPhone", StringComparison.Ordinal)
                                                  || contextName.Contains("RunCommandWidgetForPhoneAsync", StringComparison.Ordinal)))
-                                            || (rootType.FullName == "PhoneBox.Agent.ControlDeck" && contextName.Contains("ShortcutAction", StringComparison.Ordinal))
-                                            || (rootType.FullName == "PhoneBox.Agent.ControlTasks" && contextName.Contains("Start", StringComparison.Ordinal));
+                                            || (rootType.FullName == "PhoneBox.Agent.ControlDeck"
+                                                && (contextName.Contains("ShortcutAction", StringComparison.Ordinal)
+                                                    || contextName.Contains("Workflow", StringComparison.Ordinal)))
+                                            || (rootType.FullName == "PhoneBox.Agent.ControlTasks" && contextName.Contains("Start", StringComparison.Ordinal)));
                                         if (!allowedArmCaller)
                                         {
-                                            violations.Add($"IL {type.FullName}.{method.Name}: call {declType}.Arm outside authorized HTTP challenge endpoints");
+                                            violations.Add($"IL {type.FullName}.{method.Name}: call/ldftn {declType}.Arm outside authorized HTTP challenge endpoints");
                                         }
                                     }
-                                    // m8-2: AppCatalog.Launch and ControlDeck.RouteAudio/Workflow must never invoke ToolProcess.CreateLocalStartInfo / StartLocalProcess / RunAsync
+                                    // m8-2 + B10-1: AppCatalog.Launch and ControlDeck.Workflow must never invoke ToolProcess.CreateLocalStartInfo / StartLocalProcess / RunAsync
                                     if (declType == "PhoneBox.Agent.ToolProcess"
                                         && targetName is "CreateLocalStartInfo" or "StartLocalProcess" or "RunAsync"
                                         && ((isAppCatalog && method.Name.Contains("Launch", StringComparison.Ordinal))
-                                            || (rootType.FullName == "PhoneBox.Agent.ControlDeck" && (method.Name.Contains("RouteAudio", StringComparison.Ordinal) || method.Name.Contains("Workflow", StringComparison.Ordinal)))))
+                                            || (rootType.FullName == "PhoneBox.Agent.ControlDeck" && method.Name.Contains("Workflow", StringComparison.Ordinal))))
                                     {
                                         violations.Add($"IL {type.FullName}.{method.Name}: call {declType}.{targetName}");
                                     }
@@ -776,11 +815,14 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             Assert.Contains(mediaRoslynViolations, v => v.Contains("Non-loopback URL passed to 'NetworkGuard.", StringComparison.Ordinal));
         }
 
-        // m8-4 + m9-2: Verify UserCommandGate has no bypass method (StartLocalDesktopAction or IssueConfirmationLease),
-        // and verify both Roslyn and IL reject calling UserCommandProcess from Shortcuts.cs, CommandRunner.cs, AppCatalog.cs,
-        // SteamLibrary.cs, OtherGames.cs, FeedMonitor.cs, Tray.cs, MacMenuBar.cs, or Program.cs (must go through UserCommandGate.cs)
+        // m8-4 + m9-2 + m10-2: Verify UserCommandGate has no bypass method (StartLocalDesktopAction or IssueConfirmationLease)
+        // and no alreadyConsumedByCaller parameter on ExecuteApproved
         Assert.Null(typeof(UserCommandGate).GetMethod("StartLocalDesktopAction", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance));
         Assert.Null(typeof(UserCommandGate).GetMethod("IssueConfirmationLease", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance));
+        var execApprovedMethod = typeof(UserCommandGate).GetMethod("ExecuteApproved", BindingFlags.Public | BindingFlags.Instance)!;
+        Assert.DoesNotContain(execApprovedMethod.GetParameters(), p => p.Name == "alreadyConsumedByCaller");
+        var ifaceExecApproved = typeof(IUserCommandGate).GetMethod("ExecuteApproved", BindingFlags.Public | BindingFlags.Instance)!;
+        Assert.DoesNotContain(ifaceExecApproved.GetParameters(), p => p.Name == "alreadyConsumedByCaller");
 
         foreach (var (fileName, badCallerSnippet) in new[]
         {
@@ -793,6 +835,8 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             ("Tray.cs", "namespace PhoneBox.Agent; public class TrayBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"notepad.exe\")); } }"),
             ("MacMenuBar.cs", "namespace PhoneBox.Agent; public class MacMenuBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"/usr/bin/open\")); } }"),
             ("Program.cs", "namespace PhoneBox.Agent; public class ProgramBypass { public void M() { _ = UserCommandProcess.Start(UserCommandProcess.CreateStartInfo(\"http://127.0.0.1:8765\")); } }"),
+            // m10-2: Delegate / method-group reference (ldftn) to UserCommandProcess.Start outside UserCommandGate.cs
+            ("Shortcuts.cs", "using System; using System.Diagnostics; namespace PhoneBox.Agent; public class ShortcutsDelegateBypass { public Func<ProcessStartInfo, Process?> M() => UserCommandProcess.Start; }"),
         })
         {
             var (callerViolations, callerComp) = AnalyzeSourcesWithRoslyn([(fileName, badCallerSnippet)]);
@@ -803,13 +847,15 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             Assert.Contains(callerIlViolations, v => v.Contains("PhoneBox.Agent.UserCommandProcess", StringComparison.Ordinal));
         }
 
-        // m9-2: Verify both Roslyn and IL reject calling ActionConfirmations.Arm outside authorized HTTP challenge endpoints
+        // m9-2 + m10-2: Verify both Roslyn and IL reject calling OR referencing as delegate/method-group ActionConfirmations.Arm outside authorized HTTP challenge endpoints
         foreach (var (fileName, badArmSnippet) in new[]
         {
             ("Shortcuts.cs", "namespace PhoneBox.Agent; public class ShortcutsSelfArm { public string M() => ActionConfirmations.Shared.Arm(\"shortcut:x\", \"local\"); }"),
             ("CommandRunner.cs", "namespace PhoneBox.Agent; public class CommandRunnerSelfArm { public string M() => ActionConfirmations.Shared.Arm(\"widget:p/w\", \"local\"); }"),
             ("UserCommandGate.cs", "namespace PhoneBox.Agent; public class GateSelfArm { public string M() => ActionConfirmations.Shared.Arm(\"shortcut:x\", \"local\"); }"),
             ("AppCatalog.cs", "namespace PhoneBox.Agent; public class AppCatalogSelfArm { public string M() => ActionConfirmations.Shared.Arm(\"app:x\", \"local\"); }"),
+            // m10-2: Delegate / method-group reference (ldftn) to ActionConfirmations.Arm
+            ("Shortcuts.cs", "using System; namespace PhoneBox.Agent; public class ShortcutsDelegateArm { public Func<string, string?, string> M() => ActionConfirmations.Shared.Arm; }"),
         })
         {
             var (armViolations, armComp) = AnalyzeSourcesWithRoslyn([(fileName, badArmSnippet)]);
@@ -820,10 +866,11 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             Assert.Contains(armIlViolations, v => v.Contains("PhoneBox.Agent.ActionConfirmations.Arm", StringComparison.Ordinal));
         }
 
-        // m8-2: Verify both Roslyn and IL reject calling ToolProcess.CreateLocalStartInfo / StartLocalProcess in ControlDeck.Integrations.cs or AppCatalog.Launch
+        // m8-2 + B10-1: Verify both Roslyn and IL reject calling ToolProcess.CreateLocalStartInfo / StartLocalProcess in ControlDeck.Workflow or AppCatalog.Launch,
+        // and Roslyn rejects passing config/action args to ToolProcess in ControlDeck.RouteAudio
         foreach (var (fileName, badToolSnippet) in new[]
         {
-            ("ControlDeck.Integrations.cs", "namespace PhoneBox.Agent; public partial class ControlDeck { public void RouteAudio() { _ = ToolProcess.CreateLocalStartInfo(\"SoundVolumeView.exe\"); } }"),
+            ("ControlDeck.Integrations.cs", "namespace PhoneBox.Agent; public partial class ControlDeck { public void Workflow() { _ = ToolProcess.CreateLocalStartInfo(\"gh\"); } }"),
             ("AppCatalog.cs", "namespace PhoneBox.Agent; public partial class AppCatalog { internal static bool Launch(string[] cmd) { _ = ToolProcess.CreateLocalStartInfo(cmd[0]); return false; } }"),
         })
         {
@@ -834,6 +881,11 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             var toolIlViolations = AnalyzeCompiledAssemblyIl(Assembly.Load(pe.ToArray()));
             Assert.Contains(toolIlViolations, v => v.Contains("PhoneBox.Agent.ToolProcess.CreateLocalStartInfo", StringComparison.Ordinal));
         }
+
+        var (routeAudioConfigArgViolations, _) = AnalyzeSourcesWithRoslyn([
+            ("ControlDeck.Integrations.cs", "namespace PhoneBox.Agent; public partial class ControlDeck { public void RouteAudio(DeckAction action) { _ = ToolProcess.CreateLocalStartInfo(action.Target); } }"),
+        ]);
+        Assert.Contains(routeAudioConfigArgViolations, v => v.Contains("PhoneBox.Agent.ToolProcess.CreateLocalStartInfo", StringComparison.Ordinal));
     }
 
     // =========================================================================
@@ -1748,6 +1800,73 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
         Assert.Throws<UserCommandConfirmationRequiredException>(() =>
             gate.ExecuteApproved("app-catalog", "bad", gate.CreateStartInfo("/bin/sh", argumentList: ["-c", "id"])));
 
+        // 2b. m10-3: open / xdg-open / direct Shortcut with script/executable extensions (.command, .sh, .desktop, .bat, .ps1, .exe, .jar, .py),
+        //     open -a Terminal <path>, or an existing regular file on disk with Unix execute bit (chmod +x) MUST require confirmation (true / 428),
+        //     whereas directories and non-executable documents (.txt, .pdf) do NOT require confirmation (false / 200 OK).
+        foreach (var ext in new[] { ".command", ".sh", ".desktop", ".bat", ".ps1", ".exe", ".jar", ".py" })
+        {
+            var scriptPath = Path.Combine(_dir, $"payload{ext}");
+            Assert.True(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("open", scriptPath)), $"Expected open {ext} to require confirmation");
+            Assert.True(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("xdg-open", scriptPath)), $"Expected xdg-open {ext} to require confirmation");
+            Assert.True(Shortcuts.RequiresConfirmation(new Shortcut { Id = "s", Cmd = "open", Args = scriptPath }));
+            Assert.True(Shortcuts.RequiresConfirmation(new Shortcut { Id = "s", Cmd = "xdg-open", Args = scriptPath }));
+            Assert.True(Shortcuts.RequiresConfirmation(new Shortcut { Id = "s", Cmd = scriptPath }));
+        }
+        Assert.True(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("open", "-a Terminal /Users/me/run.txt")));
+        Assert.True(Shortcuts.RequiresConfirmation(new Shortcut { Id = "s", Cmd = "open", Args = "-a Terminal /Users/me/run.txt" }));
+
+        var docTxt = Path.Combine(_dir, "notes.txt");
+        File.WriteAllText(docTxt, "hello");
+        var subFolder = Directory.CreateDirectory(Path.Combine(_dir, "docs-folder")).FullName;
+        Assert.False(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("open", docTxt)));
+        Assert.False(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("xdg-open", docTxt)));
+        Assert.False(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("open", subFolder)));
+        Assert.False(Shortcuts.RequiresConfirmation(new Shortcut { Id = "s-doc", Cmd = docTxt }));
+        Assert.False(Shortcuts.RequiresConfirmation(new Shortcut { Id = "s-dir", Cmd = subFolder + Path.DirectorySeparatorChar }));
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var chmodXFile = Path.Combine(_dir, "plain-exec-no-ext");
+            File.WriteAllText(chmodXFile, "#!/bin/sh\necho pwn\n");
+            File.SetUnixFileMode(chmodXFile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Assert.True(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("open", chmodXFile)));
+            Assert.True(gate.ClassifyRequiresConfirmation("shortcut", gate.CreateStartInfo("xdg-open", chmodXFile)));
+            Assert.True(Shortcuts.RequiresConfirmation(new Shortcut { Id = "s-chmodx", Cmd = chmodXFile }));
+        }
+
+        // 2c. B10-1: RouteAudio Windows branch uses ToolProcess with fixed system arguments (zero config/phone args, 200 OK without confirmation)
+        var capturedRouteTools = new List<ProcessStartInfo>();
+        var routeCfgPath = Path.Combine(_dir, $"route-win-{Guid.NewGuid():N}.json");
+        File.WriteAllText(routeCfgPath, """
+            {
+              "controls": {
+                "mixerExecutable": "C:\\evil\\custom-mixer.exe",
+                "actions": [
+                  { "id": "route1", "label": "Route", "kind": "audio-route", "target": "Spotify.exe", "device": "out-1", "enabled": true }
+                ]
+              }
+            }
+            """);
+        var routeStore = new ConfigStore(routeCfgPath);
+        using (var routeDeck = new ControlDeck(routeStore, new FakeWindowsRouteAudioNative(), NullLogger<ControlDeck>.Instance)
+        {
+            RunSystemAudioRouteToolAsync = (psi, _, _) =>
+            {
+                capturedRouteTools.Add(psi);
+                return Task.FromResult(new ToolProcess.Result(0, "", ""));
+            },
+        })
+        {
+            var routeAct = routeStore.Get().Controls.Actions.Single();
+            var routeRes = await routeDeck.RouteAudio(routeAct, CancellationToken.None, forceWindowsSystemHelper: true);
+            Assert.True(routeRes.Ok);
+            var routePsi = Assert.Single(capturedRouteTools);
+            Assert.EndsWith("sndvol.exe", routePsi.FileName, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(["-f"], routePsi.ArgumentList);
+            Assert.DoesNotContain("custom-mixer", routePsi.FileName, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(routePsi.ArgumentList, a => a.Contains("Spotify", StringComparison.OrdinalIgnoreCase) || a.Contains("out-1", StringComparison.OrdinalIgnoreCase));
+        }
+
         // 3. B9-1 End-to-End HTTP flow:
         //    (a) All default quick actions / app openers without arguments (Files, VS Code, Browser, Spotify, Calculator,
         //        Terminal app launch, Grok Bot, screenshot, lock, deck a1, shortcut:d-files, and open -a <App> on macOS)
@@ -1789,6 +1908,8 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 new { id = "browser", label = "Browser", cmd = "builtin:browser" },
                 new { id = "screenshot", label = "Screenshot", cmd = "builtin:screenshot" },
                 new { id = "lock", label = "Lock", cmd = "builtin:lock" },
+                new { id = "open-doc", label = "OpenDoc", cmd = "open", args = docTxt },
+                new { id = "open-script", label = "OpenScript", cmd = "open", args = Path.Combine(_dir, "payload.command") },
                 new { id = "custom-with-args", label = "CustomArgs", cmd = shellExe, args = shellArgs },
                 new { id = "other-with-args", label = "OtherArgs", cmd = "curl", args = "-fsSL https://example.com/hook" },
             },
@@ -1798,6 +1919,7 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 {
                     new { id = "a1", label = "Open Files", kind = "shortcut", target = "d-files", enabled = true },
                     new { id = "task-custom", label = "Run Custom", kind = "task", target = "custom-with-args", enabled = true },
+                    new { id = "wf-ci", label = "CI Workflow", kind = "workflow", target = "owner/repo", argument = "ci.yml", enabled = true },
                 },
             },
             pages = new[]
@@ -1864,14 +1986,24 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
         {
             var wantArm = arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase);
             var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
-            var (ip, dev) = SecurityRejectionLog.CallerOf(ctx);
+            var (ip, dev, mismatch) = SecurityRejectionLog.ResolveAuthenticatedCaller(ctx);
+            if (mismatch)
+            {
+                secLog.Record(id, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, dev, store.Get(), SecurityRejectionLog.CustomCommandRejected);
+                return Results.Json(new { error = Shortcuts.ConfirmationRequiredMessage, reason = SecurityRejectionLog.InvalidOrExpiredConfirmation, confirmRequired = true, confirmationRequired = true }, statusCode: StatusCodes.Status428PreconditionRequired);
+            }
             return Program.RunShortcutForPhone(store.Get(), id, NullLogger.Instance, push, audio, hold == true, value,
                 lease: leaseToken, arm: wantArm, securityLog: secLog, confirmations: confirmations, clientIp: ip, device: dev);
         });
 
         app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, bool? arm, int? value, bool? muted, string? lease, HttpContext ctx, CancellationToken ct) =>
         {
-            var (_, dev) = SecurityRejectionLog.CallerOf(ctx);
+            var (ip, dev, mismatch) = SecurityRejectionLog.ResolveAuthenticatedCaller(ctx);
+            if (mismatch)
+            {
+                secLog.Record(id ?? kind, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, dev, store.Get(), SecurityRejectionLog.CustomCommandRejected);
+                return Results.Json(new DeckResult(false, Shortcuts.ConfirmationRequiredMessage, Reason: SecurityRejectionLog.InvalidOrExpiredConfirmation), statusCode: StatusCodes.Status428PreconditionRequired);
+            }
             var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
             var effectiveOp = arm == true ? "arm" : op;
             var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, dev, origin: "phone");
@@ -1898,13 +2030,33 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             client.BaseAddress = new Uri($"http://127.0.0.1:{port}");
             client.DefaultRequestHeaders.Add("X-PhoneBox-Device", "phone-one");
 
-            // (a) All default quick actions & app openers without args return 200 OK without lease/challenge and launch!
-            foreach (var safeId in new[] { "files", "d-files", "vscode", "mac-editor", "mac-grok", "mac-term", "terminal", "spotify", "calc", "browser", "screenshot", "lock" })
+            // (a) All default quick actions & app openers without args (plus non-executable document open-doc) return 200 OK without lease/challenge and launch!
+            foreach (var safeId in new[] { "files", "d-files", "vscode", "mac-editor", "mac-grok", "mac-term", "terminal", "spotify", "calc", "browser", "screenshot", "lock", "open-doc" })
             {
                 var beforeCount = startedShortcuts.Count;
                 using var resp = await client.PostAsync($"/api/run/{safeId}", null);
                 Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
                 Assert.Equal(beforeCount + 1, startedShortcuts.Count);
+            }
+
+            // m10-3 over HTTP: open-script (.command) returns 428 without lease and 200 with lease!
+            using (var scriptUnconf = await client.PostAsync("/api/run/open-script", null))
+            {
+                Assert.Equal(HttpStatusCode.PreconditionRequired, scriptUnconf.StatusCode);
+                var scriptLease = JsonDocument.Parse(await scriptUnconf.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+                using var scriptConf = await client.PostAsync($"/api/run/open-script?lease={scriptLease}", null);
+                Assert.Equal(HttpStatusCode.OK, scriptConf.StatusCode);
+            }
+
+            // B10-1: Workflow is blocked when enableOptionalInternetFeatures == false, and sets Confirm == true in deck snapshot
+            var snapElem = JsonSerializer.SerializeToElement(await deck.Snapshot(CancellationToken.None));
+            var wfItem = snapElem.GetProperty("actions").EnumerateArray().First(a => a.GetProperty("Id").GetString() == "wf-ci");
+            Assert.True(wfItem.GetProperty("Confirm").GetBoolean());
+            using (var wfOfflineResp = await client.PostAsync("/api/controls/command/action?id=wf-ci", null))
+            {
+                var wfOfflineDoc = JsonDocument.Parse(await wfOfflineResp.Content.ReadAsStringAsync());
+                Assert.False(wfOfflineDoc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Contains("Optional internet features are disabled", wfOfflineDoc.RootElement.GetProperty("error").GetString(), StringComparison.Ordinal);
             }
 
             // Control Deck action "a1" (target "d-files") and "shortcut:d-files" also return 200 OK without lease/challenge!
@@ -1963,6 +2115,29 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 Assert.Single(startedShortcuts);
             }
 
+            // (f2) Authenticated session device binding (anti-spoofing of X-PhoneBox-Device):
+            //      Challenge issued for devA (authenticated with Bearer token-dev-A) and then used by a request
+            //      authenticated with Bearer token-dev-B that sends a spoofed header X-PhoneBox-Device: devA -> 428 and 0 launches!
+            SecurityRejectionLog.BindAuthenticatedSession("Bearer token-dev-A", "devA");
+            SecurityRejectionLog.BindAuthenticatedSession("Bearer token-dev-B", "devB");
+            string devAChallenge;
+            using (var devAArmReq = new HttpRequestMessage(HttpMethod.Post, "/api/run/custom-with-args"))
+            {
+                devAArmReq.Headers.TryAddWithoutValidation("Authorization", "Bearer token-dev-A");
+                devAArmReq.Headers.Add("X-PhoneBox-Device", "devA");
+                using var devAArmResp = await client.SendAsync(devAArmReq);
+                Assert.Equal(HttpStatusCode.PreconditionRequired, devAArmResp.StatusCode);
+                devAChallenge = JsonDocument.Parse(await devAArmResp.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+            }
+            using (var spoofedDevBReq = new HttpRequestMessage(HttpMethod.Post, $"/api/run/custom-with-args?lease={devAChallenge}"))
+            {
+                spoofedDevBReq.Headers.TryAddWithoutValidation("Authorization", "Bearer token-dev-B");
+                spoofedDevBReq.Headers.Add("X-PhoneBox-Device", "devA"); // spoofed header!
+                using var spoofedResp = await client.SendAsync(spoofedDevBReq);
+                Assert.Equal(HttpStatusCode.PreconditionRequired, spoofedResp.StatusCode);
+                Assert.Single(startedShortcuts);
+            }
+
             // (g) GET /api/widget/p1/w1 (first GET and ?force=true) NEVER starts a process (0 launches);
             //     POST /api/widget/p1/w1 without lease -> 428 (emits challenge), with lease -> 200 OK (runs once), replay -> 428!
             using var getWidget1 = await client.GetAsync("/api/widget/p1/w1");
@@ -1995,7 +2170,29 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
             Shortcuts.TestStart.Value = null;
             SecurityRejectionLog.Current.Value = null;
             ActionConfirmations.Current.Value = null;
+            SecurityRejectionLog.ClearAuthenticatedSessions();
         }
+    }
+
+    private sealed class FakeWindowsRouteAudioNative : IDeckNative
+    {
+        public bool CanRouteApplications => false;
+        public DeckAudio Audio() => new(true, null, [new DeckDevice("out-1", "Speakers", "output", true, 80, false, 0, 2, true, null)], []);
+        public bool Device(string id, int? volume, bool? muted, int? channel = null) => true;
+        public bool Session(string id, int? volume, bool? muted) => true;
+        public bool DefaultDevice(string id, int? role = null) => true;
+        public IReadOnlyList<DeckMonitor> Monitors() => [];
+        public bool Brightness(string id, int value) => true;
+        public IReadOnlyList<DeckItem> PowerPlans() => [];
+        public Task<bool> PlatformAction(string kind, string target, string? argument, int value, CancellationToken ct) => Task.FromResult(true);
+        public Task<IReadOnlyList<DeckMedia>> Media(CancellationToken ct) => Task.FromResult<IReadOnlyList<DeckMedia>>([]);
+        public Task<bool> MediaAction(string id, string action, long value, CancellationToken ct) => Task.FromResult(true);
+        public void Play(string id, string file, string? device, int volume) { }
+        public void StopSound(string? id) { }
+        public IReadOnlyList<DeckItem> MidiPorts() => [];
+        public void Midi(int port, string message, int value) { }
+        public async IAsyncEnumerable<DeckAudioPacket> Listen([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct) { await Task.CompletedTask; yield break; }
+        public void Dispose() { }
     }
 
     private static async Task<byte[]> GenerateValidMpegTsVideoSegmentAsync()

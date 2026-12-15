@@ -1,4 +1,4 @@
-import { API, PANEL_HEADERS, api, applyState, bridge, buzz, curPage, D, dimmed, eInk, evSeq, fmtTime, h, en, haptic, icon, idle, nightOn, pages, toast, store, scrollBehavior, t, tp, tpv } from '../main.js';
+import { API, PANEL_HEADERS, api, applyState, askActionConfirmation, bridge, buzz, curPage, D, dimmed, eInk, evSeq, fmtTime, h, en, haptic, icon, idle, nightOn, pages, toast, store, scrollBehavior, t, tp, tpv } from '../main.js';
 import { W } from '../registry.js';
 
 let cached = null, at = 0, epoch = 0, pending = null, cachedLevels = false, pendingLevels = false;
@@ -27,7 +27,24 @@ export async function deckCommand(kind, values = {}) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) if (value != null) query.set(key, String(value));
   invalidateDeckState();
-  const result = await api(`/controls/command/${encodeURIComponent(kind)}?${query}`, 'POST', 20000);
+  let result;
+  try {
+    result = await api(`/controls/command/${encodeURIComponent(kind)}?${query}`, 'POST', 20000);
+  } catch (err) {
+    if (err?.status === 428 && !values.lease && values.op !== 'arm') {
+      let challenge = err.body?.lease || err.body?.challenge || null;
+      if (!challenge) {
+        const armQuery = new URLSearchParams();
+        for (const [k, v] of Object.entries({ ...values, op: 'arm' })) if (v != null) armQuery.set(k, String(v));
+        challenge = await api(`/controls/command/${encodeURIComponent(kind)}?${armQuery}`, 'POST', 10000).then((r) => r?.lease || r?.challenge || null).catch(() => null);
+      }
+      const confirmed = await askActionConfirmation(values.id || kind);
+      if (!confirmed) return { ok: false, cancelled: true };
+      if (!challenge) throw err;
+      return await deckCommand(kind, { ...values, op: 'confirm', lease: challenge });
+    }
+    throw err;
+  }
   if (!result.ok) {
     // the whole answer stays on the error, for a control that reports more than one outcome (mics-camera-off)
     const error = new Error(result.error || tp('Control is unavailable')); error.result = result;

@@ -64,7 +64,7 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log, I
         if (ReferenceEquals(activeGate, UserCommandGate.Shared))
         {
             var conf = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
-            if (!conf.TryConsume(lease, UserCommandGate.FormatLeaseTarget("command-widget", targetId), device, out var reason))
+            if (!UserCommandGate.Shared.TryConsumeChallenge(UserCommandGate.FormatLeaseTarget("command-widget", targetId), lease, device, out var reason, conf))
             {
                 var currentCfg = cfg.Get();
                 var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
@@ -88,7 +88,7 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log, I
                     // Checked again when the worker starts: the page may have been hidden, or the command changed,
                     // while this run waited to be scheduled. Checked once more for its result (below).
                     if (!StillCurrent(pageId, widgetId, command)) return;
-                    var res = await RunAsync(targetId, command, activeGate, lease, device, alreadyConsumed: true);
+                    var res = await RunAsync(targetId, command, activeGate, lease, device);
                     if (StillCurrent(pageId, widgetId, command))
                         _results[key] = res;
                 }
@@ -114,11 +114,11 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log, I
         if (w is null) return (UserCommandGateDecision.Allowed, null);
         var activeGate = gateOverride ?? gate ?? UserCommandGate.Current;
         var targetId = $"{pageId}/{widgetId}";
+        var callerDevice = string.IsNullOrWhiteSpace(device) ? (clientIp ?? "local") : device;
         if (ReferenceEquals(activeGate, UserCommandGate.Shared))
         {
             var conf = confirmations ?? ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
-            var callerDevice = string.IsNullOrWhiteSpace(device) ? (clientIp ?? "local") : device;
-            if (!conf.TryConsume(lease, UserCommandGate.FormatLeaseTarget("command-widget", targetId), callerDevice, out var reason))
+            if (!UserCommandGate.Shared.TryConsumeChallenge(UserCommandGate.FormatLeaseTarget("command-widget", targetId), lease, callerDevice, out var reason, conf))
             {
                 var currentCfg = cfg.Get();
                 var secLog = securityLog ?? SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
@@ -132,7 +132,7 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log, I
 
         var command = ResolveCommand(w);
         var key = $"{pageId}/{widgetId}:{command.GetHashCode()}";
-        var res = await RunAsync(targetId, command, activeGate, lease, device, alreadyConsumed: true).ConfigureAwait(false);
+        var res = await RunAsync(targetId, command, activeGate, lease, callerDevice).ConfigureAwait(false);
         if (StillCurrent(pageId, widgetId, command))
             _results[key] = res;
         return (UserCommandGateDecision.Allowed, res);
@@ -150,7 +150,7 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log, I
     private static string ResolveCommand(WidgetConfig w) =>
         (!OperatingSystem.IsWindows() && w.Str("commandUnix") is { } unix && !string.IsNullOrWhiteSpace(unix) ? unix : null) ?? w.Str("command") ?? "";
 
-    private async Task<CommandResult> RunAsync(string targetId, string command, IUserCommandGate activeGate, string? lease, string? device = null, bool alreadyConsumed = false)
+    private async Task<CommandResult> RunAsync(string targetId, string command, IUserCommandGate activeGate, string? lease, string? device = null)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -170,7 +170,7 @@ public sealed class CommandRunner(ConfigStore cfg, ILogger<CommandRunner> log, I
                    "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " + command]
                 : ["-lc", command]; // login shell: the user's PATH (docker, brew…) is available
             foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = activeGate.ExecuteApproved("command-widget", targetId, psi, lease, device, cfg: cfg.Get(), alreadyConsumedByCaller: alreadyConsumed)!;
+            using var p = activeGate.ExecuteApproved("command-widget", targetId, psi, lease, device, cfg: cfg.Get())!;
             var stdout = new Capture();
             var stderr = new Capture();
             var pumps = Task.WhenAll(stdout.Pump(p.StandardOutput.BaseStream), stderr.Pump(p.StandardError.BaseStream));
