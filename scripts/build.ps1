@@ -30,6 +30,10 @@ foreach ($rid in $targets.Keys) {
     try {
         dotnet publish (Join-Path $root 'agent\PhoneBox.Agent') -c Release -f $targets[$rid] -r $rid --self-contained true -p:PublishSingleFile=true -o $out --nologo -v q --disable-build-servers
         if ($LASTEXITCODE) { throw "publish failed for $rid" }
+        foreach ($doc in @('LICENSE', 'NOTICE')) {
+            $docPath = Join-Path $root $doc
+            if (Test-Path -LiteralPath $docPath) { Copy-Item -LiteralPath $docPath -Destination (Join-Path $out $doc) -Force }
+        }
         $zip = Join-Path $dist "PhoneBoxAgent-$version-$rid.zip"
         Compress-Archive -Path "$out\*" -DestinationPath $zip -Force
     } finally {

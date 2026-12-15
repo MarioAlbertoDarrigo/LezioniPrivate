@@ -31,7 +31,7 @@ internal sealed class OsaScriptNotifier : IMacNotifier
     internal static async Task<bool> Run(string tool, IReadOnlyList<string> args, int timeoutMs, CancellationToken ct)
     {
         if (Sh.Which(tool) is not { } path) return false;
-        var start = new ProcessStartInfo(path);
+        var start = ToolProcess.CreateLocalStartInfo(path);
         foreach (var a in args) start.ArgumentList.Add(a);
         try { return (await ToolProcess.RunAsync(start, TimeSpan.FromMilliseconds(timeoutMs), ct)).ExitCode == 0; }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

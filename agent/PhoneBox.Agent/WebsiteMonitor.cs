@@ -132,7 +132,9 @@ public sealed class WebsiteMonitor(ConfigStore config, ILogger<WebsiteMonitor> l
             {
                 var all = config.Get();
                 var cfg = all.Websites;
-                var wanted = cfg.Enabled ? InUse(all).ToDictionary(s => s.Id!, StringComparer.Ordinal) : [];
+                var wanted = cfg.Enabled
+                    ? InUse(all).Where(s => NetworkGuard.IsAllowed(all, s.Url)).ToDictionary(s => s.Id!, StringComparer.Ordinal)
+                    : [];
                 var finished = new List<Task>();
                 foreach (var (id, link) in _links)
                     if (!wanted.TryGetValue(id, out var s) || Signature(s, cfg) != link.Signature)
@@ -170,11 +172,11 @@ public sealed class WebsiteMonitor(ConfigStore config, ILogger<WebsiteMonitor> l
     private async Task RunAsync(WebsiteSite s, TimeSpan every, Link link, CancellationToken ct)
     {
         // one client per site, made with its pin: the certificate check knows which site it is for
-        using var http = NewClient(s.Fingerprint, null);
+        using var http = NewClient(s.Fingerprint, null, () => NetworkGuard.IsInternetAllowed(config.Get()));
         while (!ct.IsCancellationRequested)
         {
             WebsiteStatus status;
-            try { status = await CheckAsync(http, s, ct); }
+            try { status = await CheckAsync(http, s, ct, cfg: config.Get()); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             if (link.Last?.ErrorKind != status.ErrorKind || link.Last?.State != status.State)
                 log.LogInformation("website {Name}: {State} {Kind}", s.Name, status.State, status.ErrorKind ?? ""); // never the address
@@ -189,8 +191,15 @@ public sealed class WebsiteMonitor(ConfigStore config, ILogger<WebsiteMonitor> l
     /// <summary>
     /// One check of <paramref name="s"/>: up or down, with the status code, the time to the headers and the kind of a failure.
     /// The whole check, reading the page for its word too, ends within <paramref name="limit"/> (<see cref="CheckLimit"/>).
+    /// Redirects (up to <see cref="MaxRedirects"/>) are followed manually and re-validated with <see cref="NetworkGuard"/> at every hop.
     /// </summary>
-    internal static async Task<WebsiteStatus> CheckAsync(HttpClient http, WebsiteSite s, CancellationToken ct, TimeSpan? limit = null)
+    internal static async Task<WebsiteStatus> CheckAsync(
+        HttpClient http,
+        WebsiteSite s,
+        CancellationToken ct,
+        TimeSpan? limit = null,
+        AgentConfig? cfg = null,
+        Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var watch = Stopwatch.StartNew();
@@ -200,14 +209,36 @@ public sealed class WebsiteMonitor(ConfigStore config, ILogger<WebsiteMonitor> l
         deadline.CancelAfter(limit ?? CheckLimit);
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, s.Url);
-            using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-            var ms = (int)Math.Min(int.MaxValue, watch.ElapsedMilliseconds);
-            var code = (int)res.StatusCode;
-            var expected = s.ExpectStatus is { } want ? code == want : code is >= 200 and < 400;
-            if (!expected) return new(s.Id!, s.Name!, Down, code, ms, "status", now);
-            if (s.Contains is { } word && !await ContainsAsync(res, word, deadline.Token)) return new(s.Id!, s.Name!, Down, code, ms, "word", now);
-            return new(s.Id!, s.Name!, Up, code, ms, null, now);
+            var allowInternet = cfg is null ? NetworkGuard.IsInternetAllowed(null) : NetworkGuard.IsInternetAllowed(cfg);
+            if (cfg is null && NetworkGuard.CurrentResolver == NetworkGuard.DefaultDnsResolveAsync && resolve is null)
+                allowInternet = true;
+            var currentUrl = s.Url!;
+            if (!Uri.TryCreate(currentUrl, UriKind.Absolute, out var currentUri)
+                || currentUri.Scheme is not ("http" or "https")
+                || !string.IsNullOrEmpty(currentUri.UserInfo))
+                throw new NetworkGuard.NotLocalException("invalid site URL");
+
+            for (var hop = 0; ; hop++)
+            {
+                await NetworkGuard.ResolveAddressesAsync(currentUrl, allowInternet, resolve, deadline.Token);
+                using var req = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+                var code = (int)res.StatusCode;
+                if (code is 301 or 302 or 303 or 307 or 308 && hop < MaxRedirects && res.Headers.Location is { } loc)
+                {
+                    var nextUri = loc.IsAbsoluteUri ? loc : new Uri(currentUri, loc);
+                    if (nextUri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(nextUri.UserInfo))
+                        throw new NetworkGuard.NotLocalException("redirected to disallowed URI");
+                    currentUrl = loc.IsAbsoluteUri ? loc.OriginalString : nextUri.AbsoluteUri;
+                    currentUri = nextUri;
+                    continue;
+                }
+                var ms = (int)Math.Min(int.MaxValue, watch.ElapsedMilliseconds);
+                var expected = s.ExpectStatus is { } want ? code == want : code is >= 200 and < 400;
+                if (!expected) return new(s.Id!, s.Name!, Down, code, ms, "status", now);
+                if (s.Contains is { } word && !await ContainsAsync(res, word, deadline.Token)) return new(s.Id!, s.Name!, Down, code, ms, "word", now);
+                return new(s.Id!, s.Name!, Up, code, ms, null, now);
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -243,6 +274,7 @@ public sealed class WebsiteMonitor(ConfigStore config, ILogger<WebsiteMonitor> l
     /// <summary>The kind of a failure, for the phone and the settings page; never its text, which can name the address.</summary>
     internal static string ErrorKind(Exception e) => e switch
     {
+        _ when Find<NetworkGuard.NotLocalException>(e) is not null => "notLocal",
         _ when Find<AuthenticationException>(e) is not null => "tls",
         _ when Find<SocketException>(e) is { } s => s.SocketErrorCode switch
         {
@@ -262,46 +294,47 @@ public sealed class WebsiteMonitor(ConfigStore config, ILogger<WebsiteMonitor> l
     }
 
     /// <summary>
-    /// A client for one site: a few redirects, no cookies, a timeout. The certificate is checked as the system does, or,
-    /// with <paramref name="pin"/>, must be exactly the pinned one. <paramref name="seen"/>, when given, gets the
-    /// fingerprint of the certificate the site presented, accepted or not (for Test).
+    /// A client for one site: no automatic redirects (CheckAsync follows and re-validates each hop), no cookies, a timeout.
+    /// The certificate is checked as the system does, or, with <paramref name="pin"/>, must be exactly the pinned one.
+    /// <paramref name="seen"/>, when given, gets the fingerprint of the certificate the site presented, accepted or not (for Test).
     /// </summary>
-    internal static HttpClient NewClient(string? pin, Action<string>? seen)
+    internal static HttpClient NewClient(
+        string? pin,
+        Action<string>? seen,
+        Func<bool>? allowInternet = null,
+        Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null)
     {
         var pinned = pin is null ? null : Convert.FromHexString(pin);
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = MaxRedirects,
-            UseCookies = false,
-            ConnectTimeout = TimeSpan.FromSeconds(8),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            AutomaticDecompression = DecompressionMethods.All,
-            SslOptions = new SslClientAuthenticationOptions
+        var handler = NetworkGuard.CreateHttpHandler(
+            allowInternet ?? (() => true),
+            resolve,
+            connectTimeout: TimeSpan.FromSeconds(8),
+            pooledLifetime: TimeSpan.FromMinutes(5),
+            certificateCallback: (_, certificate, _, errors) =>
             {
-                RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
-                {
-                    if (certificate is null) return false;
-                    var hash = SHA256.HashData(certificate.GetRawCertData());
-                    seen?.Invoke(Convert.ToHexString(hash).ToLowerInvariant());
-                    return pinned is null ? errors == SslPolicyErrors.None : CryptographicOperations.FixedTimeEquals(hash, pinned);
-                },
-            },
-        };
-        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+                if (certificate is null) return false;
+                var hash = SHA256.HashData(certificate.GetRawCertData());
+                seen?.Invoke(Convert.ToHexString(hash).ToLowerInvariant());
+                return pinned is null ? errors == SslPolicyErrors.None : CryptographicOperations.FixedTimeEquals(hash, pinned);
+            });
+        var http = NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(15));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
         return http;
     }
 
     /// <summary>Settings › Test: one check of the site typed on the page, with the certificate it presented.</summary>
-    internal static async Task<WebsiteTestResult> TestAsync(WebsiteSite? sent, CancellationToken ct)
+    internal static async Task<WebsiteTestResult> TestAsync(
+        WebsiteSite? sent,
+        CancellationToken ct,
+        AgentConfig? cfg = null,
+        Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null)
     {
         if (sent is null || (!string.IsNullOrWhiteSpace(sent.Fingerprint) && MqttConfig.CleanFingerprint(sent.Fingerprint) is null)
             || WebsiteConfig.Normalized(sent) is not { } s) return new(false, null, null, "config", null);
         s.Id = "test";
         string? fingerprint = null;
-        using var http = NewClient(s.Fingerprint, f => fingerprint ??= f);
-        var r = await CheckAsync(http, s, ct);
+        using var http = NewClient(s.Fingerprint, f => fingerprint ??= f, () => cfg is null || NetworkGuard.IsInternetAllowed(cfg), resolve);
+        var r = await CheckAsync(http, s, ct, cfg: cfg, resolve: resolve);
         return new(r.State == Up, r.Code, r.Ms, r.ErrorKind, fingerprint);
     }
 }

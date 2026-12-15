@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">最近一条通知未能送达 Mac；它会保留两分钟</string>
     <string name="bridge_access_idle">已允许通知访问，但 Android 尚未启动监听服务。请再次打开此屏幕，或检查 PhoneBox 的电池设置。</string>
     <string name="no_clock_app">未找到时钟应用</string>
+    <string name="licenses_short">许可证</string>
+    <string name="licenses_button">开源许可证</string>
+    <string name="pair_manual_button">手动配对码（IP:端口 + 8 位字符）</string>
+    <string name="pair_manual_short">手动配对码</string>
+    <string name="pair_manual_host_label">主机 / IP 与端口：</string>
+    <string name="pair_manual_code_label">一次性手动配对码（8 位字符，5 分钟有效，最多 5 次尝试）：</string>
+    <string name="pair_apk_ci_note">注意：目前尚无公开版本；请从 GitHub Actions CI 构建产物下载测试 APK。</string>
+    <string name="pair_sas_message">确认前请检查电脑上为 %2$s（%3$s）显示的 6 位确认码是否为 %1$s。</string>
 </resources>

@@ -64,6 +64,16 @@ android {
     }
 }
 
+val syncRootLicenses by tasks.registering(Copy::class) {
+    val repoRoot = rootDir.parentFile
+    from(File(repoRoot, "LICENSE"), File(repoRoot, "NOTICE"))
+    into(file("src/main/assets"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncRootLicenses)
+}
+
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

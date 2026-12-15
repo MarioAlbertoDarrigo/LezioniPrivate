@@ -41,15 +41,10 @@ internal sealed class RadioLogoCache : IDisposable
         }
         else
         {
-            var handler = new SocketsHttpHandler
-            {
-                AutomaticDecompression = DecompressionMethods.All,
-                ConnectTimeout = TimeSpan.FromSeconds(4),
-                AllowAutoRedirect = false,
-                UseProxy = false,
-                ConnectCallback = ConnectPublicEndpointAsync,
-            };
-            _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+            var handler = NetworkGuard.CreateCustomSocketsHttpHandler(
+                connectCallback: ConnectPublicEndpointAsync,
+                connectTimeout: TimeSpan.FromSeconds(4));
+            _http = NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(6));
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
             _ownsHttp = true;
         }
@@ -58,9 +53,9 @@ internal sealed class RadioLogoCache : IDisposable
     /// <summary>
     /// Resolves and caches a station logo or monogram SVG fallback for a radio control action.
     /// </summary>
-    public async Task<RadioLogo> GetAsync(DeckAction action, bool allowOnlineLookup = false, CancellationToken ct = default)
+    public async Task<RadioLogo> GetAsync(DeckAction action, bool allowOnlineLookup = false, CancellationToken ct = default, bool allowNetworkIcon = true)
     {
-        var key = CacheKey(action, allowOnlineLookup);
+        var key = CacheKey(action, allowOnlineLookup && allowNetworkIcon);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (_memory.TryGetValue(key, out var hit) && hit.ExpiresAt > now)
             return new(hit.Bytes, hit.Mime, hit.IsFallback);
@@ -69,7 +64,7 @@ internal sealed class RadioLogoCache : IDisposable
         var lazy = _inflight.GetOrAdd(key, _ =>
         {
             created = new Lazy<Task<RadioLogo>>(
-                () => ResolveSharedAsync(key, action, allowOnlineLookup, created!),
+                () => ResolveSharedAsync(key, action, allowOnlineLookup && allowNetworkIcon, allowNetworkIcon, created!),
                 LazyThreadSafetyMode.ExecutionAndPublication);
             return created;
         });
@@ -78,12 +73,12 @@ internal sealed class RadioLogoCache : IDisposable
 
     /// <summary>Runs the deduplicated logo resolution with a hard 8-second timeout fallback.</summary>
     private async Task<RadioLogo> ResolveSharedAsync(
-        string key, DeckAction action, bool allowOnlineLookup, Lazy<Task<RadioLogo>> self)
+        string key, DeckAction action, bool allowOnlineLookup, bool allowNetworkIcon, Lazy<Task<RadioLogo>> self)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
         {
-            return await ResolveAndCacheAsync(key, action, allowOnlineLookup, cts.Token);
+            return await ResolveAndCacheAsync(key, action, allowOnlineLookup, allowNetworkIcon, cts.Token);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -99,7 +94,7 @@ internal sealed class RadioLogoCache : IDisposable
     }
 
     /// <summary>Checks the disk cache, fetches a logo, or falls back to a monogram SVG.</summary>
-    private async Task<RadioLogo> ResolveAndCacheAsync(string key, DeckAction action, bool allowOnlineLookup, CancellationToken ct)
+    private async Task<RadioLogo> ResolveAndCacheAsync(string key, DeckAction action, bool allowOnlineLookup, bool allowNetworkIcon, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -109,7 +104,7 @@ internal sealed class RadioLogoCache : IDisposable
             return new(disk.Bytes, disk.Mime, IsFallback: false);
         }
 
-        if (await FetchLogoAsync(action, allowOnlineLookup, ct) is { } fetched)
+        if (allowNetworkIcon && await FetchLogoAsync(action, allowOnlineLookup, ct) is { } fetched)
         {
             WriteDisk(key, fetched.Bytes, fetched.Mime);
             StoreMemory(key, fetched.Bytes, fetched.Mime, now + DiskTtlMs, isFallback: false, now);
@@ -327,15 +322,15 @@ internal sealed class RadioLogoCache : IDisposable
         var host = context.DnsEndPoint.Host;
         var addresses = IPAddress.TryParse(host, out var parsed)
             ? [parsed]
-            : await Dns.GetHostAddressesAsync(host, ct);
+            : await NetworkGuard.CurrentResolver(host, ct);
         var allowed = addresses.Where(IsPublicIpAddress).ToArray();
         if (allowed.Length == 0)
             throw new InvalidOperationException("Blocked connection to non-public address");
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        var socket = NetworkGuard.CreateRawSocket(allowed[0].AddressFamily);
         try
         {
             await socket.ConnectAsync(allowed, context.DnsEndPoint.Port, ct);
-            return new NetworkStream(socket, ownsSocket: true);
+            return NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
         }
         catch
         {

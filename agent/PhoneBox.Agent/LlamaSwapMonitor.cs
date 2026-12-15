@@ -90,17 +90,16 @@ public sealed class LlamaSwapMonitor(ConfigStore config, ILogger<LlamaSwapMonito
     internal TimeSpan StreamRetryMax { get; init; } = TimeSpan.FromSeconds(30);
 
     private HttpClient? _http;
-    private HttpClient Http => _http ??= NewHttpClient(HttpHandler);
+    private HttpClient Http => _http ??= NewHttpClient(HttpHandler, allowInternet: () => NetworkGuard.IsInternetAllowed(config?.Get()));
 
     // The /api/events stream is long-lived: the poll client's 8-second timeout would hang it up, so it gets its own.
     private HttpClient? _sseHttp;
-    private HttpClient SseHttp => _sseHttp ??= NewHttpClient(HttpHandler, infinite: true);
+    private HttpClient SseHttp => _sseHttp ??= NewHttpClient(HttpHandler, infinite: true, allowInternet: () => NetworkGuard.IsInternetAllowed(config?.Get()));
 
-    private static HttpClient NewHttpClient(HttpMessageHandler? handler, bool infinite = false)
+    private static HttpClient NewHttpClient(HttpMessageHandler? handler, bool infinite = false, Func<bool>? allowInternet = null)
     {
-        var owner = handler is null ? new SocketsHttpHandler { AllowAutoRedirect = false } : null;
-        var http = new HttpClient(handler ?? owner!) { Timeout = infinite ? System.Threading.Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(8) };
-        http.MaxResponseContentBufferSize = MaxBodyBytes;
+        var owner = handler is null ? NetworkGuard.CreateHttpHandler(allowInternet ?? (() => true)) : null;
+        var http = NetworkGuard.WrapHttpClient(handler ?? owner!, timeout: infinite ? System.Threading.Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(8), maxResponseBufferBytes: MaxBodyBytes, disposeHandler: handler is null);
         http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
         return http;
     }

@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">آخرین اعلان به Mac نرسید؛ به مدت دو دقیقه نگه داشته می‌شود</string>
     <string name="bridge_access_idle">دسترسی به اعلان‌ها مجاز است، اما اندروید هنوز شنونده را شروع نکرده است. این صفحه را دوباره باز یا تنظیم باتری PhoneBox را بررسی کنید.</string>
     <string name="no_clock_app">برنامه ساعتی یافت نشد</string>
+    <string name="licenses_short">مجوزها</string>
+    <string name="licenses_button">مجوزهای متن‌باز</string>
+    <string name="pair_manual_button">کد دستی (IP:درگاه + ۸ نویسه)</string>
+    <string name="pair_manual_short">کد دستی</string>
+    <string name="pair_manual_host_label">میزبان / IP و درگاه:</string>
+    <string name="pair_manual_code_label">کد دستی یک‌بارمصرف (۸ نویسه، ۵ دقیقه، حداکثر ۵ تلاش):</string>
+    <string name="pair_apk_ci_note">توجه: هنوز نسخه عمومی منتشر نشده است؛ فایل APK آزمایشی را از خروجی‌های CI در GitHub Actions دریافت کنید.</string>
+    <string name="pair_sas_message">پیش از تأیید، بررسی کنید که رایانه کد تأیید ۶ رقمی %1$s را برای %2$s (%3$s) نمایش دهد.</string>
 </resources>

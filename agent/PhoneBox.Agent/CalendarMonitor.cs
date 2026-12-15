@@ -27,7 +27,9 @@ public sealed record CalendarSnapshot(IReadOnlyList<CalendarEvent> Events, long 
 public sealed class CalendarMonitor(ConfigStore config, ILogger<CalendarMonitor> log) : BackgroundService
 {
     private const int DaysAhead = 14;
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient Http = NetworkGuard.CreateHttpClient(() => true, timeout: TimeSpan.FromSeconds(20));
+    private HttpClient? _guardedHttp;
+    internal HttpClient? Client { get; init; }
     private volatile CalendarSnapshot _snap = new([], 0, []);
     private string _sourcesKey = "";
 
@@ -56,12 +58,14 @@ public sealed class CalendarMonitor(ConfigStore config, ILogger<CalendarMonitor>
 
     private readonly Dictionary<string, List<CalendarEvent>> _lastGood = [];
 
-    private async Task Refresh(List<CalendarSource> sources, CancellationToken ct)
+    internal async Task Refresh(List<CalendarSource> sources, CancellationToken ct)
     {
         var events = new List<CalendarEvent>();
         var errors = new List<string>();
         var from = DateTime.UtcNow.Date.AddDays(-1);
         var to = from.AddDays(DaysAhead + 1);
+        var cfg = config.Get();
+        var http = Client ?? (_guardedHttp ??= NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(config.Get()), timeout: TimeSpan.FromSeconds(20)));
         foreach (var src in sources)
         {
             var name = string.IsNullOrWhiteSpace(src.Name) ? "Calendar" : src.Name;
@@ -69,7 +73,12 @@ public sealed class CalendarMonitor(ConfigStore config, ILogger<CalendarMonitor>
             {
                 var url = src.Url.Trim();
                 if (url.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url[9..];
-                var text = await Http.GetStringAsync(url, ct);
+                if (!await NetworkGuard.CanConnectAsync(cfg, url, ct))
+                {
+                    errors.Add($"{name}: internet disabled");
+                    continue;
+                }
+                var text = await http.GetStringAsync(url, ct);
                 var source = CalendarEvent.SourceOf(src.Url);
                 var fresh = Ics.Parse(text, from, to).Select(e => e with { Calendar = name, Color = src.Color ?? "#60a5fa", Source = source }).ToList();
                 _lastGood[src.Url] = fresh;

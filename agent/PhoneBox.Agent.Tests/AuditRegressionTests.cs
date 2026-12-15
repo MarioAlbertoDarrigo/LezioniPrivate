@@ -83,9 +83,9 @@ public sealed class AuditRegressionTests : IDisposable
         Write("");
         var cfg = new ConfigStore(path);
         var push = Push();
-        var engine = new RuleEngine(cfg, push, new SessionMonitor(NullLogger<SessionMonitor>.Instance), new MediaMonitor(NullLogger<MediaMonitor>.Instance),
+        var engine = new RuleEngine(cfg, push, new MediaMonitor(NullLogger<MediaMonitor>.Instance),
             new SystemMonitor(NullLogger<SystemMonitor>.Instance), new PrivacyMonitor(NullLogger<PrivacyMonitor>.Instance), new CalendarMonitor(cfg, NullLogger<CalendarMonitor>.Instance),
-            new ObsMonitor(cfg, NullLogger<ObsMonitor>.Instance), new QuotaMonitor(NullLogger<QuotaMonitor>.Instance), new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
+            new ObsMonitor(cfg, NullLogger<ObsMonitor>.Instance), new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
             new BatteryMonitor(NullLogger<BatteryMonitor>.Instance), new PingMonitor(), new AudioControl(), NullLogger<RuleEngine>.Instance);
         return (engine, push, Write);
     }
@@ -188,7 +188,7 @@ public sealed class AuditRegressionTests : IDisposable
         File.WriteAllText(path, JsonSerializer.Serialize(new { pages = new[] { new { id = "p", title = "P", widgets = new[] {
             new { id = "bg", type = "command", x = 0, y = 0, w = 6, h = 3, options = new { command, commandUnix, interval = 60 } }
         } } } }));
-        var runner = new CommandRunner(new ConfigStore(path), NullLogger<CommandRunner>.Instance);
+        var runner = new CommandRunner(new ConfigStore(path), NullLogger<CommandRunner>.Instance, UserCommandGate.CreateTestApprovedGate());
         var sw = Stopwatch.StartNew();
         runner.Get("p", "bg");
         CommandResult? r = null;

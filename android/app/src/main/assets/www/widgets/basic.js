@@ -1,4 +1,4 @@
-import { $, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
+import { $, API, D, LEVEL_COLOR, alarmWake, approvals, askActionConfirmation, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
 import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
 import { invalidateDeckState, deckState, listenToggleButton } from './controls.js';
@@ -80,7 +80,7 @@ function bindCpuDetails(box) {
 // Data kinds: tick (every second), fast (4×/s), state, weather, quotas, work, procs, push, notes.
 
 W.clock = {
-  bare: true, needs: ['tick', 'state', 'weather', 'quotas', 'work'],
+  bare: true, needs: ['tick', 'state', 'weather'],
   create(box, { o }) {
     const status = o.status !== false ? h('div', 'status') : null;
     const hh = h('span', 'hh', '--'), colon = h('span', 'colon', ':'), mm = h('span', 'mm', '--'), ss = h('span', 'sec'), ap = h('span', 'ap');
@@ -776,570 +776,6 @@ W.meters = {
       theme() { box.style.setProperty('--c', cssVar('--ram')); },
       update() {
         render(D.state?.pc);
-      },
-    };
-  },
-};
-
-W.quotas = {
-  needs: ['quotas', 'tick'],
-  /**
-   * Creates the AI Quotas widget instance with optional paged provider rotation.
-   */
-  create(box, { o }) {
-    const tokens = (n) => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
-    const grid = h('div', 'q-grid', h('div', 'empty', tp('Quota data arrives once the computer is connected.')));
-    box.append(grid);
-    let last = 0;
-    let offset = 0;
-    let lastRotate = Date.now();
-
-    const isRotateEnabled = () => {
-      if (o.rotate !== undefined && o.rotate !== null) return !!o.rotate;
-      if (cfg.codexBar?.rotate !== undefined && cfg.codexBar?.rotate !== null) return !!cfg.codexBar.rotate;
-      return true;
-    };
-
-    const getPageSize = () => {
-      if (o.pageSize !== undefined && o.pageSize !== null && o.pageSize !== '') {
-        const n = Number(o.pageSize);
-        return Number.isFinite(n) ? Math.max(0, Math.min(6, Math.floor(n))) : 2;
-      }
-      return cfg.codexBar?.pageSize ?? 2;
-    };
-
-    const getRotateInterval = () => {
-      if (!isRotateEnabled()) return 0;
-      if (o.rotateInterval !== undefined && o.rotateInterval !== null && o.rotateInterval !== '') {
-        const n = Number(o.rotateInterval);
-        return Number.isFinite(n) ? Math.max(2, Math.min(300, n)) : 8;
-      }
-      return cfg.codexBar?.rotateInterval ?? 8;
-    };
-
-    const getProviders = () => providersFor(o);
-
-    const isOverviewEnabled = () => o.showOverview === true;
-
-    // on unless the widget turns it off: older layouts have no such option
-    const isSessionDetailsEnabled = () => o.sessionDetails !== false;
-
-    const getItems = () => {
-      const want = getProviders();
-      const items = quotaProviders().filter((p) => quotaWanted(want, p.id));
-      if (isOverviewEnabled() && D.quotas?.overview) {
-        return [{ id: '__overview__', isOverview: true, overview: D.quotas.overview }, ...items];
-      }
-      return items;
-    };
-
-    const fmtCurrency = (amount, code = 'USD') => {
-      const n = Number(amount || 0);
-      const cur = (code || 'USD').toUpperCase();
-      try { return new Intl.NumberFormat(LOCALE, { style: 'currency', currency: cur }).format(n); }
-      catch (_) { return `${cur === 'USD' ? '$' : cur + ' '}${n.toFixed(2)}`; }
-    };
-
-    const renderOverviewCard = (ov, flexVal) => {
-      const card = h('div', 'q-card q-overview-card');
-      card.style.setProperty('--q', '#f97316');
-      card.style.flex = flexVal;
-      const days = ov.windowDays || 30;
-      const age = ov.updatedAt ? Math.max(0, Date.now() - ov.updatedAt) : null;
-      const updStr = age != null ? `checked ${age < 60_000 ? 'just now' : fmtDur(age) + ' ago'}` : '';
-      card.appendChild(h('div', 'q-head',
-        h('span', 'q-logo', emo('📊')),
-        h('span', 'q-name', tp('Overview')),
-        h('span', 'q-plan', tpv('{n}-day spend', { n: days })),
-        updStr ? h('span', 'q-upd', updStr) : null
-      ));
-      const summary = h('div', 'q-ov-hero',
-        h('div', 'q-ov-stat', h('span', 'q-ov-lbl', tp('Estimated spend')), h('strong', 'q-ov-val', fmtCurrency(ov.totalCost, ov.currencyCode))),
-        h('div', 'q-ov-stat', h('span', 'q-ov-lbl', tp('Recorded tokens')), h('strong', 'q-ov-val', tokens(ov.totalTokens || 0)))
-      );
-      card.appendChild(summary);
-      const details = h('div', 'q-details q-ov-details');
-      for (const s of (ov.subscriptions || []).slice(0, 3)) {
-        details.appendChild(h('div', 'q-detail',
-          h('span', null, s.name),
-          h('strong', null, `${tokens(s.tokens)} · ${fmtCurrency(s.cost, s.currencyCode || ov.currencyCode)}`)
-        ));
-      }
-      for (const m of (ov.topModels || []).slice(0, 2)) {
-        details.appendChild(h('div', 'q-detail q-breakdown',
-          h('span', null, m.modelName || m.name),
-          h('strong', null, fmtCurrency(m.cost, m.currencyCode || ov.currencyCode))
-        ));
-      }
-      if (details.childNodes.length) card.appendChild(details);
-      const count = ov.providerCount ?? (ov.subscriptions || []).length;
-      card.appendChild(h('div', 'q-foot', h('span', null, `${count} ${count === 1 ? 'provider' : 'providers'}`), h('span')));
-      return card;
-    };
-
-    const render = () => {
-      if (!D.quotas) return;
-      const want = getProviders();
-      const list = getItems();
-      grid.replaceChildren();
-      if (!list.length) { grid.appendChild(h('div', 'empty', want.length ? tp('Quota data is unavailable for the selected providers') : tp('No quota providers enabled'))); return; }
-
-      const ps = getPageSize();
-      const needsPaging = isRotateEnabled() && ps > 0 && list.length > ps;
-      if (offset >= list.length) offset = 0;
-
-      let visible = list;
-      if (needsPaging) {
-        visible = [];
-        for (let i = 0; i < ps; i++) {
-          visible.push(list[(offset + i) % list.length]);
-        }
-      }
-
-      for (const p of visible) {
-        if (p.isOverview) {
-          grid.appendChild(renderOverviewCard(p.overview, needsPaging && ps === 2 ? '1 1 0' : '1.5'));
-          continue;
-        }
-        const st = Q_STYLE[p.id.split('@')[0]] || { color: '#94a3b8', logo: '●' };
-        const card = h('div', 'q-card' + (p.limits.length >= 4 ? ' q-card-compact' : ''));
-        card.style.setProperty('--q', document.body.dataset.theme === 'white' ? st.light || 'var(--muted)' : st.color);
-        card.style.flex = needsPaging && ps === 2 ? '1 1 0' : String(Math.max(1, p.limits.length) + 0.3);
-        card.appendChild(h('div', 'q-head', h('span', 'q-logo', st.logo), h('span', 'q-name', p.name), h('span', 'q-plan', p.id === 'ollama' ? quotaText(p.plan) : p.plan),
-          p.updatedAt ? h('span', 'q-upd', fmtDur(Date.now() - p.updatedAt) + ' ago') : null));
-        const compact = p.limits.length >= 4;
-        const rings = h('div', 'q-rings' + (compact ? ' q-rings-grid' : ''));
-        rings.style.setProperty('--n', String(Math.max(1, p.limits.length)));
-        for (const l of p.limits) {
-          const pace = paceInfo(l);
-          const dial = h('div', 'q-dial');
-          if (l.percent >= 95 || l.severity === 'critical') dial.style.setProperty('--qc', 'var(--err)');
-          else if (l.percent >= 80 || l.severity === 'warning') dial.style.setProperty('--qc', 'var(--warn)');
-          dial.innerHTML = ringSvg(l.percent, pace?.elapsed); // numbers only
-          dial.appendChild(h('div', 'q-pct', String(Math.round(l.percent)), h('small', null, '%')));
-          rings.appendChild(h('div', 'q-ring', dial, h('div', 'q-meta', h('div', 'q-label', quotaText(l.label)), p.id === 'codex' ? h('div', 'q-left', tpv('{n}% left', { n: Math.max(0, Math.round(100 - l.percent)) })) : null, h('div', 'q-reset', fmtReset(l.resetsAt) || quotaText(l.resetDescription) || ''),
-            pace ? h('div', 'q-pace ' + pace.cls, pace.text) : null)));
-        }
-        if (!p.limits.length) rings.appendChild(h('div', 'q-reset', tp('No data')));
-        card.append(rings);
-        if (p.id === 'codex' && p.codex && isSessionDetailsEnabled()) {
-          const c = p.codex;
-          const details = h('div', 'q-details');
-          if (c.model) details.append(h('div', 'q-detail', h('span', null, tp('Latest local session')), h('strong', null, c.model + (c.effort ? ` · ${c.effort}` : ''))));
-          if (c.totalTokens != null) details.append(h('div', 'q-detail', h('span', null, tp('Session tokens')), h('strong', null, tokens(c.totalTokens))));
-          if (c.totalInput != null || c.totalOutput != null) details.append(h('div', 'q-detail q-breakdown', tpv('In {in} · Out {out} · Cached {cached} · Reasoning {reasoning}', { in: tokens(c.totalInput), out: tokens(c.totalOutput), cached: tokens(c.totalCached), reasoning: tokens(c.totalReasoning) })));
-          if (c.lastInput != null && c.contextWindow) details.append(h('div', 'q-detail q-breakdown', tpv('Last input {n} / {max} context window', { n: tokens(c.lastInput), max: tokens(c.contextWindow) })));
-          if (details.childNodes.length) card.append(details);
-        }
-        card.append(h('div', 'q-foot', h('span', p.extra?.startsWith('Limit reached') ? 'q-alert' : null, quotaText(p.extra) || ''), p.error ? h('span', 'q-err', p.error) : h('span')));
-
-        grid.appendChild(card);
-      }
-
-      if (needsPaging) {
-        const dots = h('div', 'q-dots');
-        for (let i = 0; i < list.length; i++) {
-          const dot = h('span', 'q-dot' + (i === offset ? ' active' : ''));
-          dot.onclick = (e) => {
-            e.stopPropagation();
-            offset = i;
-            lastRotate = Date.now();
-            render();
-            haptic();
-          };
-          dots.appendChild(dot);
-        }
-        grid.appendChild(dots);
-      }
-    };
-
-    grid.onclick = () => {
-      const ps = getPageSize();
-      const list = getItems();
-      if (ps > 0 && list.length > ps) {
-        offset = (offset + 1) % list.length;
-        lastRotate = Date.now();
-        render();
-        haptic();
-      }
-    };
-
-    /**
-     * Checks whether an enclosing Smart Stack widget has paused rotation.
-     */
-    const isStackPaused = () => box.closest('.w-stack')?.dataset.stackPaused === '1';
-
-    return {
-      /**
-       * Updates quota display and advances paged provider rotation on ticks.
-       */
-      update(kind) {
-        if (kind === 'tick') {
-          const sec = getRotateInterval();
-          if (isStackPaused()) {
-            lastRotate = Date.now();
-          } else if (sec > 0 && Date.now() - lastRotate >= sec * 1000) {
-            const ps = getPageSize();
-            const list = getItems();
-            if (ps > 0 && list.length > ps) {
-              offset = (offset + 1) % list.length;
-              lastRotate = Date.now();
-              render();
-            }
-          }
-          if (Date.now() - last > 30_000) { last = Date.now(); render(); }
-          return;
-        }
-        last = Date.now();
-        render();
-      },
-    };
-  },
-};
-
-W.codexbar = W.quotas;
-
-W.sessions = {
-  needs: ['work', 'tick'],
-  create(box, { o }) {
-    // The WorkBuddy light lives in this widget's own header and only exists while WorkBuddy sessions and task
-    // progress are both shared. A grey dot would say "nothing to report", not "this is turned off".
-    // Nothing is judged before the first work frame, so the dot is hidden until one arrives: a green dot on a phone
-    // that cannot see the computer would claim "all clear" about work it knows nothing about.
-    const light = cfg.workBuddy?.sessions === true && cfg.workBuddy.showProgress === true ? h('span', 'wb-light') : null;
-    let openDetail = null;
-    if (light) light.hidden = true;
-    // The last colour written, not the dataset's: the first paint must name itself to a screen reader even when it is
-    // green, which is also the colour a fresh span would carry — a comparison against the DOM would skip that write.
-    let painted = null;
-    const sum = h('span', 'w-sum');
-    const head = h('div', 'w-head', h('span', 's-label', t('w.sessions')), light, sum);
-    // Grid (the default): as many sessions side by side as fit; List: one per row, with room for the whole title (#1147)
-    const list = h('div', 's-list' + (o.layout === 'list' ? ' s-rows' : ''), h('div', 'empty', t('sess.waitingData')));
-    box.append(head, list);
-    box.style.setProperty('--c', '#d97757');
-    const tokens = (n) => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
-    const statusText = (s) => s.status === 'busy' ? t('sess.working') : s.status === 'waiting' ? t('sess.waiting') : s.status === 'shell' ? t('sess.shell') : s.status === 'completed' ? t('sess.completed') : s.status === 'failed' ? t('sess.failed') : s.status === 'stopped' ? t('sess.stopped') : s.status === 'unknown' ? tp('unknown') : s.outcome === 'completed' ? t('sess.completed') : s.outcome === 'failed' ? t('sess.failed') : s.outcome === 'aborted' ? t('sess.aborted') : t('sess.idle');
-    // The tool each session comes from: one glyph in the list, a glyph and a name in the details panel.
-    const toolIcon = (tool) => tool === 'claude' ? '✳' : tool === 'codex' ? '◎' : tool === 'cursor' ? '◆' : tool === 'opencode' ? '◈' : tool === 'antigravity' ? Q_STYLE.antigravity.logo : tool === 'grok' ? Q_STYLE.grok.logo : tool === 'workbuddy' ? '❖' : tool === 'pi' ? 'π' : tool === 'gentle-shell' ? '❯' : tool === 'vibe' ? '◇' : tool === 'zcode' ? '⬡' : tool === 'minimax-code' ? '✻' : tool === 'commandcode' ? '⌘' : tool === 'hermes' ? '☿' : tool === 'cline' ? '⌬' : '◎';
-    const toolTitle = (tool) => tool === 'claude' ? 'Claude Code' : tool === 'codex' ? 'Codex' : tool === 'cursor' ? 'Cursor' : tool === 'opencode' ? 'OpenCode' : tool === 'antigravity' ? 'Antigravity' : tool === 'grok' ? 'Grok' : tool === 'workbuddy' ? 'WorkBuddy' : tool === 'pi' ? 'Pi' : tool === 'gentle-shell' ? 'Gentle Shell' : tool === 'vibe' ? 'Mistral Vibe' : tool === 'zcode' ? 'zcode' : tool === 'minimax-code' ? 'MiniMax Code' : tool === 'commandcode' ? 'Command Code' : tool === 'hermes' ? 'Hermes' : tool === 'cline' ? 'Cline' : 'Codex';
-    const ageText = (since) => Date.now() - since < 60_000 ? 'just now' : shortDur(Date.now() - since) + ' ago';
-    // A session's title is the main label and the project folder goes under it: Claude Code sends it only while
-    // Settings › Claude Code › "Show session titles on the phone" is on, OpenCode only while "Show OpenCode session
-    // titles" is on, Antigravity only while "Show Antigravity chat titles on the phone" is on, and Hermes only while
-    // "Show Hermes session titles" is on; without a title the folder is the label, as before.
-    const titleOf = (s) => s.title || s.project || s.name;
-    const folderOf = (s) => (s.title ? s.project : '');
-    // A Claude Code chat's recent steps, last exchange and message list. The agent sends them only when Settings › Claude Code
-    // › "Show the conversation on the phone" is on. Returns the function that stops the refresh.
-    const conversationSection = (panel, s) => {
-      const box = h('div', 'session-conv');
-      panel.append(box);
-      let data = null, expanded = false, gone = false, asked = 0, applied = 0;
-      let labels = []; // the time label of each step on screen, so they can move on without drawing everything again
-      const stepAge = (st) => (st.running ? (st.at ? 'running ' + shortDur(Date.now() - st.at) : 'running') : st.at ? ageText(st.at) : '');
-      const refreshLabels = () => { for (const [el, st] of labels) el.textContent = stepAge(st); };
-      const toolName = (n) => n.startsWith('mcp__') ? n.slice(5).replace(/__/g, ' › ') : n;
-      const clip = (text, n) => text.length > n ? text.slice(0, n) + '…' : text;
-      const message = (m, full) => h('div', 'conv-msg ' + m.role,
-        h('span', 'conv-who', m.role === 'user' ? tp('You') : 'Claude'),
-        h('div', full ? 'conv-text' : 'conv-text clamp', full ? m.text : clip(m.text, 500)));
-      const render = () => {
-        const prevList = box.querySelector('.conv-list');
-        // a list read to its end follows the chat as new messages come in; one scrolled back stays where it is (#460)
-        const atEnd = !prevList || prevList.scrollHeight - prevList.scrollTop - prevList.clientHeight < 24;
-        const top = prevList && !atEnd ? prevList.scrollTop : null;
-        labels = [];
-        if (!data.enabled) {
-          box.replaceChildren(h('p', 'session-note', tp('The conversation is off. Turn it on in Settings › Claude Code › Show the conversation on the phone.')));
-          return;
-        }
-        const messages = data.messages || [], steps = data.steps || [];
-        const kids = [];
-        if (steps.length) {
-          kids.push(h('div', 'conv-h', tp('Recent steps')));
-          for (const st of [...steps].reverse().slice(0, 6)) {
-            const age = h('span', 'cs-a', stepAge(st));
-            labels.push([age, st]);
-            kids.push(h('div', 'conv-step' + (st.running ? ' on' : ''), h('span', 'cs-t', toolName(st.tool)), h('span', 'cs-d', st.detail || ''), age));
-          }
-        }
-        if (!messages.length) kids.push(h('p', 'session-note', tp('No messages yet.')));
-        else if (expanded) {
-          kids.push(h('div', 'conv-h', tp('Conversation')), h('div', 'conv-list', messages.map((m) => message(m, true))));
-        } else {
-          const lastOf = (role) => [...messages].reverse().find((m) => m.role === role);
-          kids.push(h('div', 'conv-h', tp('Last exchange')));
-          for (const m of [lastOf('user'), lastOf('assistant')]) if (m) kids.push(message(m, false));
-        }
-        if (messages.length) {
-          const toggle = h('button', 'conv-toggle', expanded ? tp('Hide the conversation') : tpv('Show the conversation ({n})', { n: messages.length }));
-          toggle.type = 'button';
-          toggle.addEventListener('click', () => { haptic(); expanded = !expanded; render(); });
-          kids.push(toggle);
-        }
-        box.replaceChildren(...kids);
-        const list = box.querySelector('.conv-list');
-        if (list) list.scrollTop = top ?? list.scrollHeight; // a new view starts at the newest message, and keeps up with it
-      };
-      const load = async () => {
-        const mine = ++asked;
-        try {
-          const d = await api('/work/conversation?id=' + encodeURIComponent(s.id), 'GET', 5000);
-          // A slower earlier request can finish after a newer one: its answer is older, and must not replace it (for
-          // example a "turned off" answer that has already been shown).
-          if (gone || mine < applied) return;
-          applied = mine;
-          // the messages are drawn again only when they changed, to keep the scroll position and the focus; the ages
-          // of the steps move on with the clock either way
-          if (JSON.stringify(d) !== JSON.stringify(data)) { data = d; render(); } else refreshLabels();
-        } catch (_) {
-          if (!gone && !data) box.replaceChildren(h('p', 'session-note', tp('Could not read the conversation.')));
-        }
-      };
-      load();
-      const timer = setInterval(load, 3000);
-      return () => { gone = true; clearInterval(timer); };
-    };
-    // WorkBuddy's setup check: three lines — the hook, the approval switch and the heartbeat's
-    // age. All of them come from the agent's own "work" frame (D.work.workbuddy: booleans the
-    // agent judged — the hook's settings path names the user's home folder and never travels),
-    // so the card also works over Wi-Fi and USB and never phones home for the path. Anything
-    // that cannot be read says "unknown" rather than "on": a check that fails must not pass
-    // itself (fail-loud). Values go in with textContent only. The card follows the latest
-    // "work" frame every second while it is open, so the heartbeat's age keeps counting and
-    // turns stale when the agent says so; it returns the function that stops that.
-    const workbuddyCheck = (panel, first) => {
-      const box = h('div', 'session-conv wb-check');
-      panel.append(box);
-      const render = () => {
-        // a session the latest frame no longer lists (its process exited) has no heartbeat to report: unknown
-        const live = D.work?.sessions ? D.work.sessions.find((x) => x.id === first.id) : first;
-        const s = live || { id: first.id };
-        const wb = D.work?.workbuddy || null; // the agent's booleans; null when the agent is older
-        // the heartbeat the row's own freshness is judged on; since is a status-change time and can differ.
-        // Its age is counted on the computer's clock (agentClock), never the phone's. 0 means the file
-        // had no time at all: there is nothing to judge, so it reads unknown, not stale.
-        const beat = s.heartbeat > 0 ? s.heartbeat : s.since > 0 ? s.since : null;
-        const beatAge = beat != null ? Math.max(0, Math.round((agentClock() - beat) / 1000)) : null;
-        const rows = [
-          [tp('Hook'), wb == null ? null : wb.installed === true ? tp('installed') : wb.installed === false ? tp('not installed') : null],
-          [tp('Agent setting'), wb == null ? null : wb.approvals === true ? tp('on') : wb.approvals === false ? tp('off') : null],
-          // the agent's recent flag is only as fresh as the last frame: when the feed stops, the age
-          // keeps counting and passes the same 90 s window, so an old "recent" turns stale too.
-          // The flag rides the status files only (a transcript row has no process and no
-          // flag — its write time ages by itself and is the row's own clock), so a
-          // chat found only through its transcript never reads stale here either.
-          [tp('Last heartbeat'), beatAge == null ? null
-            : (s.pid != null && s.recent === false) || beatAge > 90 ? tp('stale') : tpv('{n}s ago', { n: beatAge })],
-        ];
-        box.replaceChildren(h('div', 'conv-h', tp('WorkBuddy check')), ...rows.map(([label, text]) => {
-          const strong = h('strong', null, text ?? tp('unknown'));
-          if (text == null || text === tp('stale')) strong.classList.add('wb-unknown');
-          return h('div', 'wb-check-row', h('span', null, label), strong);
-        }));
-      };
-      render();
-      const timer = setInterval(render, 1000);
-      return () => clearInterval(timer);
-    };
-    // WorkBuddy's usage: what the model calls cost, today and this month, plus the busiest
-    // models. Everything comes from the agent's own "work" frame (D.work.workbuddy.usage,
-    // sent only while Settings has it on — the agent reads the usage transcripts then, and
-    // sends nothing otherwise), so the card follows the same frames the check above follows
-    // and never phones home. A null block means the switch is off or the agent is older: it
-    // says nothing rather than "you used nothing" — that is a claim, not an absence.
-    // Values go in with textContent only. With no block the card is not drawn at all — not even its heading — and it
-    // appears on the next frame that carries one.
-    const workbuddyUsage = (panel) => {
-      const box = h('div', 'session-conv wb-check wb-usage');
-      box.hidden = true;
-      panel.append(box);
-      // numbers in the panel's language: grouped counts, compact token totals ("100 M", "1,2 Mrd."), and credit with two
-      // decimals and no currency sign — WorkBuddy reports it as a bare credit figure, so the word "credits" is the unit.
-      // An old WebView without compact notation ignores the option and prints the whole grouped number instead.
-      const fmt = (opts) => { try { return new Intl.NumberFormat(LOCALE, opts); } catch (e) { return new Intl.NumberFormat('en', opts); } };
-      const count = fmt({ maximumFractionDigits: 0 });
-      const compact = fmt({ notation: 'compact', maximumFractionDigits: 1 });
-      const decimal = fmt({ minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const num = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
-      const tokenText = (n) => tpv('{n} tokens', { n: compact.format(num(n)) });
-      const creditText = (n) => tpv('{n} credits', { n: decimal.format(num(n)) });
-      const render = () => {
-        const u = D.work?.workbuddy?.usage || null;
-        box.hidden = !u;
-        if (!u) { box.replaceChildren(); return; }
-        const period = (label, p) => h('div', 'wb-check-row', h('span', null, label),
-          h('strong', null, p == null ? '—' : `${tokenText(p.tokens)} · ${creditText(p.credit)} · ${tpv('{n} calls', { n: count.format(num(p.calls)) })}`));
-        const kids = [h('div', 'conv-h', tp('WorkBuddy usage')), period(tp('Today'), u.today), period(tp('This month'), u.month)];
-        const models = Array.isArray(u.models) ? u.models : [];
-        // the file's per-model totals are not split by day or month: the heading says they cover all time
-        if (models.length > 0) kids.push(h('div', 'conv-h', tp('Busiest models, all time')));
-        for (const m of models) {
-          kids.push(h('div', 'wb-check-row wb-usage-model', h('span', null, m.name || '—'),
-            h('strong', null, `${tokenText(m.tokens)} · ${creditText(m.credit)}`)));
-        }
-        box.replaceChildren(...kids);
-      };
-      render();
-      const timer = setInterval(render, 1000);
-      return () => clearInterval(timer);
-    };
-    const openDetails = (s) => {
-      haptic();
-      if (openDetail) { const prev = openDetail; openDetail = null; prev.dismiss(); }
-      const backdrop = h('div', 'session-backdrop');
-      const panel = h('div', 'session-panel');
-      panel.setAttribute('role', 'dialog');
-      panel.setAttribute('aria-modal', 'true');
-      const title = h('h2', null, titleOf(s));
-      const close = h('button', 'session-close', icon('x'));
-      close.setAttribute('aria-label', tp('Close session details'));
-      let stopConversation = () => {};
-      let stopUsage = () => {}; // the usage block's frame follower, stopped with the panel
-      const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
-      const dismiss = () => { stopConversation(); stopUsage(); backdrop.remove(); document.removeEventListener('keydown', onKey); if (openDetail && openDetail.dismiss === dismiss) openDetail = null; };
-      close.addEventListener('click', dismiss);
-      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) dismiss(); });
-      panel.append(h('div', 'session-panel-head', h('span', null, toolIcon(s.tool) + ' ' + toolTitle(s.tool)), close), title);
-      const rows = [
-        ['Folder', folderOf(s) || null],
-        ['Status', statusText(s)],
-        ['Started', s.startedAt ? ageText(s.startedAt) : null],
-        ['Last activity', s.since ? ageText(s.since) : null],
-        ['Current turn', s.status === 'busy' && s.turnStartedAt ? shortDur(Date.now() - s.turnStartedAt) : null],
-        ['Model', s.model], ['Reasoning', s.effort],
-        ['Session tokens', s.totalTokens != null ? tokens(s.totalTokens) : null],
-        ['Input / output', s.inputTokens != null || s.outputTokens != null ? `${tokens(s.inputTokens)} / ${tokens(s.outputTokens)}` : null],
-        ['Cached input', s.cachedInputTokens != null ? tokens(s.cachedInputTokens) : null],
-        ['Reasoning output', s.reasoningTokens != null ? tokens(s.reasoningTokens) : null],
-        ['Last input / context window', s.lastInputTokens != null && s.contextWindow ? `${tokens(s.lastInputTokens)} / ${tokens(s.contextWindow)}` : null],
-        // Pi (and friends) without a known context window: the current context size on its own
-        ['Context', s.lastInputTokens != null && s.contextWindow == null ? tokens(s.lastInputTokens) : null],
-        // Vibe reports the context window without a last-input figure
-        ['Context window', s.lastInputTokens == null && s.contextWindow != null ? tokens(s.contextWindow) : null],
-        ['Recent tool', s.lastTool],
-      ];
-      // a small label over each value, four to a row: the facts take one line instead of four
-      panel.append(h('div', 'session-grid', rows.filter(([, value]) => value != null)
-        .map(([label, value]) => h('div', 'session-cell', h('span', null, tp(label)), h('strong', null, value)))));
-      if (s.tool === 'codex' || s.tool === 'grok' || s.tool === 'vibe' || (s.tool === 'antigravity' && s.totalTokens != null) || ((s.tool === 'pi' || s.tool === 'gentle-shell' || s.tool === 'hermes') && s.totalTokens != null)) panel.append(h('p', 'session-note', tp('Token totals are for this local session, not your account allowance.')));
-      if (s.tool === 'workbuddy') {
-        stopConversation = workbuddyCheck(panel, s);
-        // the usage block under the check card, from the same frames the check follows
-        stopUsage = workbuddyUsage(panel);
-      }
-      // WorkBuddy step list: each step's name and status, shown when titles are shared
-      const prog = D.work?.progress?.[s.id];
-      if (prog && prog.steps && prog.steps.length > 0) {
-        panel.append(h('div', 'session-section', tp('Steps')));
-        const list = h('div', 'session-steps');
-        for (const step of prog.steps) {
-          const mark = step.status === 'completed' ? '✓' : step.status === 'in_progress' ? '◌' : '○';
-          const cls = 'step-row step-' + step.status;
-          const sub = step.subject || '—';
-          list.append(h('div', cls, h('span', 'step-mark', mark), h('span', 'step-subject', sub)));
-        }
-        panel.append(list);
-      }
-      if (s.tool === 'claude') stopConversation = conversationSection(panel, s);
-      backdrop.append(panel);
-      document.body.append(backdrop);
-      close.focus();
-      document.addEventListener('keydown', onKey);
-      openDetail = { id: s.id, titleEl: title, hadTitle: !!s.title, dismiss };
-    };
-    return {
-      update() {
-        const sessions = D.work?.sessions;
-        // Without a work frame there is nothing to judge: the dot goes away instead of keeping the colour of a frame
-        // the phone no longer has. A green one there would claim "all clear" about a computer it cannot see.
-        if (!sessions) { if (light) light.hidden = true; return; }
-        // The light follows only WorkBuddy's rows and its own prompts (lightOf decides); the headline and the list below
-        // keep describing every tool. Written only when the colour changes: the dot is meant to be ignored until it
-        // moves, so nothing here may cause a repaint for its own sake. The count is taken here rather than passed in as
-        // approvals.length, because a Claude prompt must not paint this dot red for a chat that is not on it.
-        if (light) {
-          const verdict = lightOf(sessions, approvals.filter(isWorkBuddyApproval).length, agentClock());
-          light.hidden = false;
-          if (verdict !== painted) {
-            painted = verdict;
-            light.dataset.light = verdict;
-            // the dot is decorative to a screen reader, but the answer itself is worth naming
-            light.setAttribute('role', 'img');
-            light.setAttribute('aria-label', tp(verdict === 'red' ? 'Needs attention' : verdict === 'amber' ? 'Work in progress' : 'All clear'));
-          }
-        }
-        const counts = { waiting: 0, busy: 0, shell: 0, idle: 0 };
-        sessions.forEach((s) => (counts[s.status] = (counts[s.status] || 0) + 1));
-        // the statuses that mean a turn is over count together as finished; unknown gets its own
-        // fragment so a list of rows never reads as "no open sessions"
-        const done = (counts.completed || 0) + (counts.failed || 0) + (counts.stopped || 0);
-        sum.textContent = [
-          counts.busy + counts.shell ? tpv('{n} working', { n: counts.busy + counts.shell }) : '',
-          counts.waiting ? tpv('{n} waiting', { n: counts.waiting }) : '',
-          counts.idle ? tpv('{n} idle', { n: counts.idle }) : '',
-          done ? tpv('{n} finished', { n: done }) : '',
-          counts.unknown ? tpv('{n} unknown', { n: counts.unknown }) : '',
-        ].filter(Boolean).join(' · ')
-          // rows that are all terminal or unknown are still sessions: the headline
-          // names them instead of contradicting the list with "no open sessions"
-          || (sessions.length ? tpv('{n} sessions', { n: sessions.length }) : t('w.noOpenSessions'));
-        const sorted = [...sessions].sort((a, b) => (S_ORDER[a.status] ?? 9) - (S_ORDER[b.status] ?? 9) || b.since - a.since);
-        // How far a session row itself draws a chat's step list: the agent's switch (a "compact"
-        // or "full" row needs its per-step data). An older agent sends no field, which reads as
-        // off here — the row stays as it was, and the steps keep living in the details panel.
-        const detail = D.work?.workbuddy?.progressDetail === 'compact' ? 'compact'
-          : D.work?.workbuddy?.progressDetail === 'full' ? 'full' : 'off';
-        const rows = sorted.length ? sorted.map((s) => {
-          // a stale row is one the agent itself judged not recent (WorkBuddy's flag, judged on the
-          // computer's clock — the phone never compares its own clock to the computer's): it dims
-          // and gets the badge, because the dot it shows is only as fresh as the feed. Other tools
-          // (Claude, Codex…) send no such flag and never go stale — a since that records the last
-          // status change grows on its own while a busy session keeps working.
-          // The flag rides the status files only: a row built from a transcript carries no process
-          // and no flag (its write time is the row's own clock), so a quiet chat never wears the
-          // badge a dead heartbeat earns.
-          const stale = s.tool === 'workbuddy' && s.pid != null && s.recent === false;
-          // How far a WorkBuddy chat's own task list has got, keyed by the row's id. The agent sends an entry only
-          // for a chat that has a list, so a row without one draws nothing rather than an empty "0/0" — a chat with
-          // no plan is the ordinary case, not a state worth a line.
-          const prog = s.tool === 'workbuddy' ? (D.work?.progress?.[s.id] || null) : null;
-          // compact: a per-step segment bar under the meta line, one segment per step in its state (the agent
-          // sends the states without the names when names are not shared); an older agent's frame has no list,
-          // and the bar then draws plain blocks
-          const bar = prog && detail === 'compact' && prog.total > 0 ? h('span', 'sess-steps sess-steps-bar',
-            prog.steps?.length ? prog.steps.map((st) => h('i', 'step-seg ' + st.status)) : Array.from({ length: Math.min(prog.total, 50) }, () => h('i', 'step-seg'))) : null;
-          // full: every step's name and status expanded under the meta line, in the list's own order
-          const list = prog && detail === 'full' && prog.steps?.length ? h('span', 'sess-steps sess-steps-list',
-            prog.steps.map((st) => h('span', 'sess-step ' + st.status,
-              h('span', 'sess-step-mark', st.status === 'completed' ? '✓' : st.status === 'in_progress' ? '◌' : '○'),
-              h('span', 'sess-step-subject', st.subject || '—')))) : null;
-          const row = h('button', 'sess ' + s.status + (stale ? ' stale' : ''),
-            h('span', 'st'), h('span', 'tl ' + s.tool, toolIcon(s.tool)),
-            // inside the name's column, so the bar and the list sit under the meta line across its width
-            h('span', 'sess-main', h('span', 'nm', titleOf(s)), h('span', 'sess-meta', [
-              folderOf(s),
-              [s.model, s.effort].filter(Boolean).join(' · ') || statusText(s),
-              // the running step's name, unless the full list below already shows it (past the 50 steps sent, it doesn't)
-              prog ? tpv('{done}/{total} steps', { done: prog.done, total: prog.total })
-                + (prog.current && (detail !== 'full' || !prog.steps?.some((st) => st.status === 'in_progress')) ? ' · ' + prog.current : '') : '',
-            ].filter(Boolean).join(' · ')), bar, list),
-            h('span', 'ds', shortDur(Date.now() - s.since)),
-            stale ? h('span', 'stale-badge', tp('stale')) : null);
-          row.type = 'button';
-          row.addEventListener('click', () => openDetails(s));
-          return row;
-        }) : [h('div', 'empty', t('w.noAiSessions'))];
-        list.replaceChildren(...rows);
-        // keep an open details dialog's heading in sync with the latest frame: a title that was shared and is now
-        // removed (title sharing turned off) closes the dialog instead of keeping the stale title. A session missing
-        // from a frame leaves the dialog open, as before: it may have just ended while it is being read.
-        if (openDetail) {
-          const s = sessions.find((x) => x.id === openDetail.id);
-          if (s && openDetail.hadTitle && !s.title) { const d = openDetail; openDetail = null; d.dismiss(); }
-          else if (s) { openDetail.titleEl.textContent = titleOf(s); openDetail.hadTitle = !!s.title; }
-        }
       },
     };
   },
@@ -2269,26 +1705,66 @@ W.command = {
     const out = h('div', 'cmd-o', '…'), foot = h('div', 'cmd-f', '');
     box.append(h('div', 'w-title', o.title || en('Command')), out, foot);
     let last = 0, busy = false, res = null;
-    const load = async (force) => {
+    const applyResult = (r) => {
+      res = r;
+      const text = res.output ?? '';
+      out.textContent = text || (res.running ? t('w.running') : t('w.noOutput'));
+      const short = text.length <= 14 && !text.includes('\n');
+      out.classList.toggle('big', short);
+      box.classList.toggle('bad', res.ok === false && !res.confirmationRequired);
+      if (res?.at) foot.textContent = (res.running ? 'refreshing · ' : '') + ago(res.at) + (res.durationMs ? ` · ${Math.round(res.durationMs)} ms` : '');
+    };
+    const load = async () => {
       if (busy) return;
       busy = true;
       try {
-        res = await api(`/widget/${encodeURIComponent(page.id)}/${encodeURIComponent(w.id)}${force ? '?force=true' : ''}`, 'GET', 4000);
-        const text = res.output ?? '';
-        out.textContent = text || (res.running ? t('w.running') : t('w.noOutput'));
-        const short = text.length <= 14 && !text.includes('\n');
-        out.classList.toggle('big', short);
-        box.classList.toggle('bad', res.ok === false);
+        const r = await api(`/widget/${encodeURIComponent(page.id)}/${encodeURIComponent(w.id)}`, 'GET', 4000);
+        applyResult(r);
       } catch (_) { if (!res) out.textContent = online ? t('w.unavailable') : '—'; }
       busy = false;
     };
-    box.addEventListener('click', () => { haptic(); last = Date.now(); load(true).then(() => setTimeout(() => load(false), 1500)); });
+    const executeWithConfirmation = async () => {
+      if (busy) return;
+      haptic();
+      last = Date.now();
+      const basePath = `/widget/${encodeURIComponent(page.id)}/${encodeURIComponent(w.id)}`;
+      let challenge = null;
+      try {
+        const r = await api(basePath, 'POST', 5000);
+        applyResult(r);
+        return;
+      } catch (err) {
+        if (err?.status !== 428) {
+          toast(err?.body?.error || err?.message || t('w.unavailable'), 'err');
+          return;
+        }
+        challenge = err.body?.lease || err.body?.challenge || null;
+      }
+      if (!challenge) {
+        challenge = await api(`${basePath}?arm=true`, 'POST', 5000).then((r) => r?.lease || r?.challenge || null).catch(() => null);
+      }
+      const confirmed = await askActionConfirmation(o.title || en('Command'));
+      if (!confirmed) return;
+      if (!challenge) {
+        toast(t('w.unavailable'), 'err');
+        return;
+      }
+      try {
+        const r = await api(`${basePath}?lease=${encodeURIComponent(challenge)}`, 'POST', 20000);
+        applyResult(r);
+        last = Date.now();
+      } catch (err) {
+        box.classList.add('bad');
+        toast(err?.body?.error || err?.message || t('w.unavailable'), 'err');
+      }
+    };
+    box.addEventListener('click', executeWithConfirmation);
     return {
       update() {
         if (res?.at) foot.textContent = (res.running ? 'refreshing · ' : '') + ago(res.at) + (res.durationMs ? ` · ${Math.round(res.durationMs)} ms` : '');
         if (!online || Date.now() - last < (res?.running || !res?.at ? 2000 : 5000)) return;
         last = Date.now();
-        load(false);
+        load();
       },
     };
   },

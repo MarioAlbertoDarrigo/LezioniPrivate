@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">Notifikasi terakhir tidak sampai ke Mac; disimpan selama dua menit</string>
     <string name="bridge_access_idle">Akses notifikasi diizinkan, tetapi Android belum memulai pendengarnya. Buka layar ini lagi, atau periksa pengaturan baterai PhoneBox.</string>
     <string name="no_clock_app">Aplikasi jam tidak ditemukan</string>
+    <string name="licenses_short">Lisensi</string>
+    <string name="licenses_button">Lisensi sumber terbuka</string>
+    <string name="pair_manual_button">Kode manual (IP:port + 8 karakter)</string>
+    <string name="pair_manual_short">Kode manual</string>
+    <string name="pair_manual_host_label">Host / IP dan port:</string>
+    <string name="pair_manual_code_label">Kode manual sekali pakai (8 karakter, 5 mnt, maks. 5 percobaan):</string>
+    <string name="pair_apk_ci_note">Catatan: belum ada rilis publik; unduh APK uji dari artefak CI GitHub Actions.</string>
+    <string name="pair_sas_message">Pastikan komputer menampilkan kode konfirmasi 6 digit %1$s untuk %2$s (%3$s) sebelum mengonfirmasi.</string>
 </resources>

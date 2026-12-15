@@ -99,7 +99,7 @@ internal static partial class WifiAdb
         if (!await Gate.WaitAsync(0, ct) && !(auto?.YieldToManual() == true && await Gate.WaitAsync(Timeout, ct))) return new(false, "busy");
         try
         {
-            var start = new ProcessStartInfo(exe);
+            var start = ToolProcess.CreateLocalStartInfo(exe);
             start.ArgumentList.Add(pair ? "pair" : "connect");
             start.ArgumentList.Add(address);
             string? kind;

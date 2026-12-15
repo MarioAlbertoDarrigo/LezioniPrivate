@@ -60,9 +60,11 @@ public static class HaAddress
         string[] ips = [];
         try
         {
-            var task = (dns ?? (h => System.Net.Dns.GetHostAddressesAsync(h, System.Net.Sockets.AddressFamily.InterNetwork)))(host);
+            var task = (dns ?? (h => NetworkGuard.CurrentResolver(h, CancellationToken.None)))(host);
             if (task.Wait(TimeSpan.FromSeconds(2)))
-                ips = task.Result.Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(a))
+                ips = task.Result.Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+                        && !System.Net.IPAddress.IsLoopback(a)
+                        && NetworkGuard.IsPrivateOrLanIp(a))
                     .Select(a => a.ToString()).ToArray();
         }
         catch { /* not found: the phone has only the name */ }
@@ -90,11 +92,11 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
     public const int VoiceTimeoutSeconds = 30;
     internal TimeSpan VoiceTimeout { get; set; } = TimeSpan.FromSeconds(VoiceTimeoutSeconds);
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
-    private static readonly HttpClient VoiceHttp = new(new HttpClientHandler { AllowAutoRedirect = false })
-        { Timeout = TimeSpan.FromSeconds(VoiceTimeoutSeconds) };
-    internal Func<HttpRequestMessage, HttpCompletionOption, CancellationToken, Task<HttpResponseMessage>> SendAsync { get; set; } =
-        (request, completion, ct) => VoiceHttp.SendAsync(request, completion, ct);
+    private static readonly HttpClient Http = NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(null), timeout: TimeSpan.FromSeconds(10));
+    private static readonly HttpClient VoiceHttp = NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(null), timeout: TimeSpan.FromSeconds(VoiceTimeoutSeconds));
+    private readonly HttpClient _http = NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(config.Get()), timeout: TimeSpan.FromSeconds(10));
+    private readonly HttpClient _voiceHttp = NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(config.Get()), timeout: TimeSpan.FromSeconds(VoiceTimeoutSeconds));
+    internal Func<HttpRequestMessage, HttpCompletionOption, CancellationToken, Task<HttpResponseMessage>>? SendAsync { get; set; }
     private Dictionary<string, HaEntity> _states = [];
     private DateTime _statesAt = DateTime.MinValue;
     private string _cacheKey = "";
@@ -160,6 +162,8 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
             || !Uri.TryCreate(ha.Url, UriKind.Absolute, out var address)
             || address.Scheme is not ("http" or "https"))
             return new(400, "Set up Home Assistant in Settings › General", ErrorCode: "setupRequired");
+        if (!await NetworkGuard.CanConnectAsync(cfg, ha.Url, ct))
+            return new(403, "Optional internet features are disabled for non-local Home Assistant hosts", ErrorCode: "internetDisabled");
 
         var language = w.Str("language")?.Trim();
         if (language is { Length: > 20 }) language = null;
@@ -173,7 +177,8 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(VoiceTimeout);
-            using var res = await SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            var sender = SendAsync ?? ((r, c, t) => _voiceHttp.SendAsync(r, c, t));
+            using var res = await sender(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (!res.IsSuccessStatusCode)
                 return new(502, "Home Assistant did not answer", ErrorCode: "upstream");
 
@@ -278,6 +283,8 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
     private async Task<(string? Error, List<(string Id, HaEntity? Entity)> States)> ReadStatesAsync(AgentConfig cfg, IEnumerable<string> ids, bool fresh = false)
     {
         var ha = cfg.HomeAssistant;
+        if (!await NetworkGuard.CanConnectAsync(cfg, ha.Url))
+            return ("Optional internet features are disabled for non-local Home Assistant hosts", []);
         var allowed = Widgets(cfg).SelectMany(EntitiesOf).ToHashSet();
         var server = $"{ha.Url!.TrimEnd('/')}\n{ha.Token}";
         var key = $"{server}\n{string.Join(',', allowed.OrderBy(x => x, StringComparer.Ordinal))}";
@@ -289,7 +296,7 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
                 try
                 {
                     using var req = Request(HttpMethod.Get, "/api/states", ha);
-                    using var res = await Http.SendAsync(req);
+                    using var res = await _http.SendAsync(req);
                     if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Home Assistant answered {(int)res.StatusCode} {res.ReasonPhrase}");
                     using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
                     var map = new Dictionary<string, HaEntity>();
@@ -336,13 +343,16 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
     /// <summary>Every entity Home Assistant knows (id and name), for the entity picker in Settings. Local only: the phone never gets this.</summary>
     public async Task<object> ListEntitiesAsync()
     {
-        var ha = config.Get().HomeAssistant;
+        var cfg = config.Get();
+        var ha = cfg.HomeAssistant;
         if (string.IsNullOrWhiteSpace(ha.Url) || string.IsNullOrWhiteSpace(ha.Token))
             return new { configured = false, error = "Set up Home Assistant in Settings › General", entities = Array.Empty<object>() };
+        if (!await NetworkGuard.CanConnectAsync(cfg, ha.Url))
+            return new { configured = true, error = "Optional internet features are disabled for non-local Home Assistant hosts", entities = Array.Empty<object>() };
         try
         {
             using var req = Request(HttpMethod.Get, "/api/states");
-            using var res = await Http.SendAsync(req);
+            using var res = await _http.SendAsync(req);
             if (!res.IsSuccessStatusCode) return new { configured = true, error = $"Home Assistant answered {(int)res.StatusCode} {res.ReasonPhrase}", entities = Array.Empty<object>() };
             using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
             var list = new List<HaListing>();
@@ -364,16 +374,19 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
     /// </summary>
     public async Task<object> ListDashboardsAsync()
     {
-        var ha = config.Get().HomeAssistant;
+        var cfg = config.Get();
+        var ha = cfg.HomeAssistant;
         if (string.IsNullOrWhiteSpace(ha.Url) || string.IsNullOrWhiteSpace(ha.Token)
             || !Uri.TryCreate(ha.Url.TrimEnd('/') + "/api/websocket", UriKind.Absolute, out var http) || http.Scheme is not ("http" or "https"))
             return new { configured = false, error = "Set up Home Assistant in Settings › General", views = Array.Empty<object>() };
+        if (!await NetworkGuard.CanConnectAsync(cfg, HaAddress.ForPhone(ha.Url) ?? ha.Url))
+            return new { configured = true, error = "Optional internet features are disabled for non-local Home Assistant hosts", phoneUrl = HaAddress.ForPhone(ha.Url), alternatives = HaAddress.Alternatives(HaAddress.ForPhone(ha.Url)), views = Array.Empty<object>() };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var ct = timeout.Token;
         try
         {
-            using var ws = new System.Net.WebSockets.ClientWebSocket();
-            await ws.ConnectAsync(new UriBuilder(http) { Scheme = http.Scheme == "https" ? "wss" : "ws" }.Uri, ct);
+            using var ws = NetworkGuard.CreateClientWebSocket();
+            await ws.ConnectAsync(new UriBuilder(http) { Scheme = http.Scheme == "https" ? "wss" : "ws" }.Uri, _http, ct);
             var nextId = 0;
             async Task<JsonElement> Receive()
             {
@@ -482,6 +495,8 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
         if (string.IsNullOrWhiteSpace(ha.Url) || string.IsNullOrWhiteSpace(ha.Token)
             || !Uri.TryCreate(ha.Url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))
             return "Set up Home Assistant in Settings › General";
+        if (!NetworkGuard.IsAllowed(cfg, ha.Url))
+            return "Optional internet features are disabled for non-local Home Assistant hosts";
         var domain = id.Split('.')[0];
         var state = "";
         if (domain is "lock" or "vacuum")
@@ -520,7 +535,7 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
             using var req = Request(HttpMethod.Post, $"/api/services/{svcDomain}/{service}", ha);
             req.Content = new StringContent(JsonSerializer.Serialize(new { entity_id = id }), Encoding.UTF8, "application/json");
             submitted = true;
-            using var res = await Http.SendAsync(req);
+            using var res = await _http.SendAsync(req);
             log.LogInformation("home assistant: {Service} {Id} -> {Code}", $"{svcDomain}.{service}", id, (int)res.StatusCode);
             return res.IsSuccessStatusCode ? null : $"Home Assistant answered {(int)res.StatusCode}";
         }
@@ -544,13 +559,15 @@ public sealed class HomeAssistant(ConfigStore config, ILogger<HomeAssistant> log
         if (!Uri.TryCreate(settings.Url, UriKind.Absolute, out var address)
             || address.Scheme is not ("http" or "https"))
             return new("Home Assistant address must be an absolute HTTP or HTTPS URL", false);
+        if (!await NetworkGuard.CanConnectAsync(config.Get(), settings.Url))
+            return new("Optional internet features are disabled for non-local Home Assistant hosts", false);
         var submitted = false;
         try
         {
             using var req = Request(HttpMethod.Post, $"/api/services/homeassistant/{(on ? "turn_on" : "turn_off")}", settings);
             req.Content = new StringContent(JsonSerializer.Serialize(new { entity_id = id }), Encoding.UTF8, "application/json");
             submitted = true;
-            using var res = await Http.SendAsync(req);
+            using var res = await _http.SendAsync(req);
             _statesAt = DateTime.MinValue;
             return new(res.IsSuccessStatusCode ? null : $"Home Assistant answered {(int)res.StatusCode}", true);
         }

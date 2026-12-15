@@ -38,7 +38,7 @@ public sealed class ControlDeckCommandTests
         public Fixture(string controls="{}")
         {
             Directory.CreateDirectory(_directory);var path=Path.Combine(_directory,"config.json");
-            File.WriteAllText(path,"{\"controls\":"+controls+"}");
+            File.WriteAllText(path,"{\"enableOptionalInternetFeatures\":true,\"controls\":"+controls+"}");
             Deck=new(new ConfigStore(path),Native,NullLogger<ControlDeck>.Instance,()=>Now);
         }
         public Task<DeckResult> Act(string kind,string id,int? value=null,string? op=null)=>Deck.Act(kind,id,op,value,null,null,default);
@@ -316,7 +316,7 @@ public sealed class ControlDeckCommandTests
         {
             var cfgPath=Path.Combine(dir,"config.json");
             File.WriteAllText(cfgPath,"""
-                {"controls":{
+                {"enableOptionalInternetFeatures":true,"controls":{
                   "actions":[
                     {"id":"pl1","label":"Chill","kind":"playlist","target":"spotify:playlist:37i9dQZF1DX4WYpdgoIcn6","enabled":false},
                     {"id":"r1","label":"Disabled Radio","kind":"radio","target":"https://example.com/1","value":70,"enabled":false},

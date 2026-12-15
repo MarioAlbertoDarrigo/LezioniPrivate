@@ -21,6 +21,12 @@
 #ifndef SourceNotices
   #error Pass /DSourceNotices=path\to\THIRD-PARTY-NOTICES.txt
 #endif
+#ifndef SourceLicense
+  #define SourceLicense "..\..\LICENSE"
+#endif
+#ifndef SourceNotice
+  #define SourceNotice "..\..\NOTICE"
+#endif
 #ifndef SourceSqlite
   #error Pass /DSourceSqlite=path\to\e_sqlite3.dll
 #endif
@@ -35,9 +41,9 @@ AppName=PhoneBox
 AppVersion={#AppVersion}
 AppVerName=PhoneBox {#AppVersion}
 AppPublisher=PhoneBox
-AppPublisherURL=https://github.com/ersinkoc/phonebox
-AppSupportURL=https://github.com/ersinkoc/phonebox/issues
-AppUpdatesURL=https://github.com/ersinkoc/phonebox/releases
+AppPublisherURL=https://github.com/MarioAlbertoDarrigo/LezioniPrivate
+AppSupportURL=https://github.com/MarioAlbertoDarrigo/LezioniPrivate/issues
+AppUpdatesURL=https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases
 DefaultDirName={localappdata}\PhoneBox\app
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -64,6 +70,8 @@ Name: "autostart"; Description: "Start PhoneBox with Windows"; Flags: unchecked
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceNotices}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceLicense}"; DestDir: "{app}"; DestName: "LICENSE"; Flags: ignoreversion
+Source: "{#SourceNotice}"; DestDir: "{app}"; DestName: "NOTICE"; Flags: ignoreversion
 ; SQLite's native library, which the agent loads from its own folder (Microsoft.Data.Sqlite). It stays loose next to the
 ; executable on Windows; see the note in PhoneBox.Agent.csproj.
 Source: "{#SourceSqlite}"; DestDir: "{app}"; Flags: ignoreversion

@@ -4,10 +4,9 @@ import Foundation
 /// (android/app/src/main/java/net/oxog/phonebox/deskpanel/AgentLink.kt, `PairLink`).
 ///
 /// Accepted forms:
-/// - `https://ersinkoc.github.io/phonebox/pair/#v=1&pc=…&fp=…&port=…&h=…&c=…`
-///   (the QR code itself; the data is in the fragment so it never reaches a web server)
 /// - `phonebox://pair?v=1&pc=…&fp=…&port=…&h=…&c=…`
-///   (the "Open in PhoneBox" button on that page)
+/// - `phonebox://pair#v=1&pc=…&fp=…&port=…&h=…&c=…`
+///   (100% local URI scheme with no external web server dependency)
 ///
 /// The fingerprint is the SHA-256 of the agent's self-signed TLS certificate (lower-case hex). The code is the
 /// one-time pairing code that `POST /api/pair/claim` trades for the agent's Wi-Fi token.
@@ -42,12 +41,14 @@ public struct PairLink: Equatable, Identifiable, Sendable {
         let host = (components.host ?? "").lowercased()
 
         let raw: String
-        if scheme == "https" && host == "ersinkoc.github.io" && components.path.hasPrefix("/phonebox/pair") {
-            guard let fragment = components.percentEncodedFragment else { return nil }
-            raw = fragment
-        } else if scheme == "phonebox" && host == "pair" {
-            guard let query = components.percentEncodedQuery else { return nil }
-            raw = query
+        if scheme == "phonebox" && host == "pair" {
+            if let query = components.percentEncodedQuery, !query.isEmpty {
+                raw = query
+            } else if let fragment = components.percentEncodedFragment, !fragment.isEmpty {
+                raw = fragment
+            } else {
+                return nil
+            }
         } else {
             return nil
         }

@@ -165,7 +165,7 @@ public sealed partial class OtherGames
     /// </summary>
     internal static ProcessStartInfo UrlStart(string url, string? source = null, Func<string, string?>? which = null)
     {
-        if (!OperatingSystem.IsLinux()) return new ProcessStartInfo { FileName = url, UseShellExecute = true };
+        if (!OperatingSystem.IsLinux()) return UserCommandGate.Current.CreateStartInfo(url, useShellExecute: true);
 #if WINDOWS
         which ??= _ => null;
 #else
@@ -178,7 +178,7 @@ public sealed partial class OtherGames
             "lutris" when which("lutris") is { } lutris => [lutris],
             _ => ["xdg-open"],
         };
-        var start = new ProcessStartInfo(command[0]) { UseShellExecute = false, WorkingDirectory = AppPaths.NeutralCwd };
+        var start = UserCommandGate.Current.CreateStartInfo(command[0], useShellExecute: false, workingDirectory: AppPaths.NeutralCwd);
         foreach (var a in command[1..]) start.ArgumentList.Add(a);
         start.ArgumentList.Add(url);
         return start;

@@ -33,7 +33,7 @@ public sealed class CommandVisibilityTests
     {
         using var f = new CommandVisibilityFixture();
         Func<Task>? queued = null;
-        var runner = new CommandRunner(f.Store, NullLogger<CommandRunner>.Instance)
+        var runner = new CommandRunner(f.Store, NullLogger<CommandRunner>.Instance, UserCommandGate.CreateTestApprovedGate())
         {
             StartWorker = work => { queued = work; return Task.CompletedTask; },
         };
@@ -78,7 +78,7 @@ public sealed class CommandVisibilityTests
 
             File.WriteAllText(cfgPath, MakeJson(true, winCmd, unixCmd));
             var store = new ConfigStore(cfgPath);
-            var runner = new CommandRunner(store, NullLogger<CommandRunner>.Instance);
+            var runner = new CommandRunner(store, NullLogger<CommandRunner>.Instance, UserCommandGate.CreateTestApprovedGate());
             var resultsField = typeof(CommandRunner).GetField("_results", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             var runningField = typeof(CommandRunner).GetField("_running", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             var results = (System.Collections.Concurrent.ConcurrentDictionary<string, CommandResult>)resultsField.GetValue(runner)!;
@@ -142,7 +142,7 @@ public sealed class CommandVisibilityFixture : IDisposable
         Directory.CreateDirectory(_dir);
         _marker = Path.Combine(_dir, "ran");
         _store = new ConfigStore(Path.Combine(_dir, "config.json"));
-        Runner = new CommandRunner(_store, NullLogger<CommandRunner>.Instance);
+        Runner = new CommandRunner(_store, NullLogger<CommandRunner>.Instance, UserCommandGate.CreateTestApprovedGate());
     }
 
     public void Configure(bool enabled)

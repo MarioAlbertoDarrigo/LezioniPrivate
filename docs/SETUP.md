@@ -185,7 +185,7 @@ The settings are at <http://127.0.0.1:8765>, on Windows also from the tray icon.
 
 If another program needs port 8765, choose another one under *Settings › System › Local port*, click **Save**, then
 **Restart to apply**: the settings page then opens at the new address, and the AI agent hooks you installed (Claude
-Code, Codex, Cursor, WorkBuddy, Pi) are moved to it when the agent starts. Hooks in a WSL distro that is not running
+Code, Codex, Cursor, Pi) are moved to it when the agent starts. Hooks in a WSL distro that is not running
 then stay on the old port: start the distro, then restart the agent. The
 [GitHub Copilot CLI bridge](COPILOT-CLI.md#3-connect-it-to-phonebox) is not moved: set its `PHONEBOX_URL` to the new
 address yourself. Spotify's redirect address contains the port, so change it in your Spotify app too. The phones are

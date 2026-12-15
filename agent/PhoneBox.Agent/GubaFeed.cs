@@ -22,17 +22,15 @@ public static partial class GubaFeed
     [GeneratedRegex(@"\A[0-9]{6}\z")]
     private static partial Regex CodeRe();
 
-    private static readonly HttpClient Http = new(new HttpClientHandler
-    {
-        AllowAutoRedirect = false,
-        AutomaticDecompression = System.Net.DecompressionMethods.All,
-    })
-    { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
+    private static readonly HttpClient Http = NetworkGuard.CreateHttpClient(() => true, timeout: TimeSpan.FromSeconds(3), maxResponseBufferBytes: 4 * 1024 * 1024);
 
     /// <summary>Latest posts for a 6-digit stock code (e.g. "002317").
     /// <paramref name="count"/> is how many the widget wants (1..15).
     /// When the feed is rate-limited, the last successful list is served (staleness
     /// beats an empty widget).</summary>
+    public static Task<(List<object>? Posts, long Updated, string? Error)> LatestAsync(string? code, AgentConfig config, int count = 10) =>
+        config.EnableOptionalInternetFeatures ? LatestAsync(code, count) : Task.FromResult<(List<object>?, long, string?)>((null, 0, "disabled"));
+
     public static async Task<(List<object>? Posts, long Updated, string? Error)> LatestAsync(string? code, int count = 10)
     {
         code = (code ?? "").Trim();

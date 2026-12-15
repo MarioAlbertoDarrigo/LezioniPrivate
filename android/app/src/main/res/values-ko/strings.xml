@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">마지막 알림이 Mac에 도착하지 못했습니다. 2분 동안 보관됩니다</string>
     <string name="bridge_access_idle">알림 접근은 허용되었지만 Android가 아직 리스너를 시작하지 않았습니다. 이 화면을 다시 열거나 PhoneBox의 배터리 설정을 확인하세요.</string>
     <string name="no_clock_app">시계 앱을 찾을 수 없습니다</string>
+    <string name="licenses_short">라이선스</string>
+    <string name="licenses_button">오픈소스 라이선스</string>
+    <string name="pair_manual_button">수동 코드 (IP:포트 + 8자)</string>
+    <string name="pair_manual_short">수동 코드</string>
+    <string name="pair_manual_host_label">호스트 / IP 및 포트:</string>
+    <string name="pair_manual_code_label">일회용 수동 코드 (8자, 유효기간 5분, 최대 5회 시도):</string>
+    <string name="pair_apk_ci_note">참고: 아직 공개 릴리스가 없습니다. GitHub Actions CI 아티팩트에서 테스트 APK를 다운로드하세요.</string>
+    <string name="pair_sas_message">확인하기 전에 컴퓨터에 %2$s (%3$s)의 6자리 확인 코드 %1$s이(가) 표시되는지 확인하세요.</string>
 </resources>

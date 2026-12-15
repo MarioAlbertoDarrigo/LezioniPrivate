@@ -334,9 +334,9 @@ test('a rule waits while the panel is in use and then goes on request', async ({
   await page.goto('/panel/');
   await expect(page.locator('.w').first()).toBeVisible();
   await page.mouse.click(5, 300);                             // somebody is using the panel
-  await page.evaluate(() => window.PhoneBoxDemo.emit('goto', { page: 4, rule: 'claude', name: 'Claude needs me', hold: true }));
+  await page.evaluate(() => window.PhoneBoxDemo.emit('goto', { page: 4, rule: 'music', name: 'Music playing', hold: true }));
   await expect(page.locator('#navChip')).toHaveClass(/on/);
-  await expect(page.locator('#ncText')).toContainText('Claude needs me');
+  await expect(page.locator('#ncText')).toContainText('Music playing');
   await expect(page.locator('#navCard')).not.toHaveClass(/on/);
   await page.locator('#ncGo').click();
   await expect.poll(() => activeDot(page)).toBe(3);
@@ -434,15 +434,15 @@ test('turning off confirmHighRiskSecondTap allows high-risk Allow on the first t
   await expect(prompt).toBeHidden(); // first tap answers
 });
 
-test('a Codex permission prompt shows the Codex mark, project and working directory', async ({ page }) => {
+test('a permission prompt shows the agent mark, project and working directory', async ({ page }) => {
   await page.goto('/panel/');
   await expect(page.locator('.w').first()).toBeVisible();
-  await page.evaluate(() => window.PhoneBoxDemo.ask({ source: 'Codex', project: 'phonebox', cwd: '/Users/me/Desktop/applications/phonebox',
+  await page.evaluate(() => window.PhoneBoxDemo.ask({ source: 'Cursor', project: 'phonebox', cwd: '/Users/me/Desktop/applications/phonebox',
     tool: 'Run a command', detail: 'npm test', description: 'Run the test suite' }));
   const prompt = page.locator('#approval');
   await expect(prompt).toBeVisible();
-  await expect(page.locator('#apLogo')).toHaveText('◎');
-  await expect(page.locator('#apSource')).toHaveText('Codex');
+  await expect(page.locator('#apLogo')).toHaveText('◆');
+  await expect(page.locator('#apSource')).toHaveText('Cursor');
   await expect(page.locator('#apProject')).toHaveText('phonebox');
   await expect(page.locator('#apCwd')).toHaveText('/Users/me/Desktop/applications/phonebox');
   await prompt.getByRole('button', { name: 'Deny' }).click();
@@ -753,8 +753,9 @@ test('the pairing page hands a checked link to the app and clears it from the ad
   await expect(page.locator('#hosts')).toHaveText('192.168.1.10, 100.64.0.7 (port 8766)');
   await expect(page.locator('#check')).toHaveText('ABAB ABAB');
   const href = await page.locator('#open').getAttribute('href');
+  const expectedFallback = encodeURIComponent(new URL('/pair/?cannot-open=1', baseURL).href);
   expect(href).toBe(`intent://pair?v=1&pc=Desk%20PC&fp=${fp}&port=8766&h=192.168.1.10%2C100.64.0.7&c=${'A'.repeat(22)}`
-    + '#Intent;scheme=phonebox;package=net.oxog.phonebox.deskpanel;S.browser_fallback_url=https%3A%2F%2Fersinkoc.github.io%2Fphonebox%2Fpair%2F%3Fcannot-open%3D1;end');
+    + `#Intent;scheme=phonebox;package=net.oxog.phonebox.deskpanel;S.browser_fallback_url=${expectedFallback};end`);
   // the button stays pinned to the app's package; the plain link is a separate choice for browsers that open a store (#175)
   await expect(page.locator('#plainWrap')).toBeVisible();
   expect(await page.locator('#plain').getAttribute('href')).toBe(`phonebox://pair?v=1&pc=Desk%20PC&fp=${fp}&port=8766&h=192.168.1.10%2C100.64.0.7&c=${'A'.repeat(22)}`);

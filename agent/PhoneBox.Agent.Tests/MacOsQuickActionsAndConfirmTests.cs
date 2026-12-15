@@ -229,7 +229,7 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
         File.WriteAllText(cfgPath, cfgJson);
 
         var store = new ConfigStore(cfgPath);
-        var procMonitor = new ProcessMonitor(NullLogger<ProcessMonitor>.Instance, new SessionMonitor(NullLogger<SessionMonitor>.Instance));
+        var procMonitor = new ProcessMonitor(NullLogger<ProcessMonitor>.Instance);
         using var deck = new ControlDeck(store, new AudioControl(() => null), new MediaMonitor(NullLogger<MediaMonitor>.Instance),
             NullLogger<ControlDeck>.Instance, new SpotifyControl(store, new AgentEndpoint(19886), new HttpClient()),
             new PlexControl(store, new HttpClient()), _push, new ObsMonitor(store, NullLogger<ObsMonitor>.Instance));
@@ -295,9 +295,11 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, dev, origin: "phone");
             if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
                 return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
-            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
-                || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
+            if (!res.Ok && res.Reason == SecurityRejectionLog.AutomatedTriggerBlocked)
                 return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation
+                || res.Error == Shortcuts.ConfirmationRequiredMessage))
+                return Results.Json(res, statusCode: StatusCodes.Status428PreconditionRequired);
             return Results.Json(res);
         });
 
@@ -315,9 +317,11 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, dev, origin: "phone");
             if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
                 return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
-            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
-                || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
+            if (!res.Ok && res.Reason == SecurityRejectionLog.AutomatedTriggerBlocked)
                 return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation
+                || res.Error == Shortcuts.ConfirmationRequiredMessage))
+                return Results.Json(res, statusCode: StatusCodes.Status428PreconditionRequired);
             return Results.Json(res);
         });
 
@@ -332,18 +336,18 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
             client.DefaultRequestHeaders.Add("X-PhoneBox-Device", "phone-alpha");
 
-            // (a) Direct call with ?confirmed=true / header / op=confirm without arming -> 403 missing_confirmation
+            // (a) Direct call with ?confirmed=true / header / op=confirm without arming -> 428 missing_confirmation
             using (var req = new HttpRequestMessage(HttpMethod.Post, "/api/run/shutdown?confirmed=true&confirm=true"))
             {
                 req.Headers.Add("X-PhoneBox-Confirmed", "true");
                 var resp = await client.SendAsync(req);
-                Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+                Assert.Equal(HttpStatusCode.PreconditionRequired, resp.StatusCode);
             }
             var noArgsUnconfirmed = await client.PostAsync("/api/run/script-no-args", null);
-            Assert.Equal(HttpStatusCode.Forbidden, noArgsUnconfirmed.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, noArgsUnconfirmed.StatusCode);
             Assert.Empty(executed);
 
-            // (b) Arm -> get lease -> 1st call succeeds (200), 2nd and 3rd calls with same lease fail (403 invalid_or_expired_confirmation)
+            // (b) Arm -> get lease -> 1st call succeeds (200), 2nd and 3rd calls with same lease fail (428 invalid_or_expired_confirmation)
             var armResp = await client.PostAsync("/api/run/shutdown?arm=true", null);
             Assert.Equal(HttpStatusCode.OK, armResp.StatusCode);
             var armJson = await armResp.Content.ReadFromJsonAsync<JsonElement>();
@@ -356,48 +360,48 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
 
             var replay2 = await client.PostAsync($"/api/run/shutdown?lease={lease1}", null);
             var replay3 = await client.PostAsync($"/api/run/shutdown?lease={lease1}", null);
-            Assert.Equal(HttpStatusCode.Forbidden, replay2.StatusCode);
-            Assert.Equal(HttpStatusCode.Forbidden, replay3.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, replay2.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, replay3.StatusCode);
             var replay2Body = await replay2.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, replay2Body.GetProperty("reason").GetString());
             Assert.Equal(["shutdown"], executed);
 
-            // (c) Expired challenge (TTL > 30s) -> 403 invalid_or_expired_confirmation
+            // (c) Expired challenge (TTL > 30s) -> 428 invalid_or_expired_confirmation
             var armExp = await (await client.PostAsync("/api/run/clean?arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
             var expLease = armExp.GetProperty("lease").GetString()!;
             nowMs += 30_001;
             var expiredRun = await client.PostAsync($"/api/run/clean?lease={expLease}", null);
-            Assert.Equal(HttpStatusCode.Forbidden, expiredRun.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, expiredRun.StatusCode);
             var expiredBody = await expiredRun.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, expiredBody.GetProperty("reason").GetString());
 
-            // (d) Challenge used for a different action ID -> 403 invalid_or_expired_confirmation
+            // (d) Challenge used for a different action ID -> 428 invalid_or_expired_confirmation
             var armDiffTarget = await (await client.PostAsync("/api/run/shutdown?arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
             var diffTargetLease = armDiffTarget.GetProperty("lease").GetString()!;
             var wrongTargetRun = await client.PostAsync($"/api/run/restart?lease={diffTargetLease}", null);
-            Assert.Equal(HttpStatusCode.Forbidden, wrongTargetRun.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, wrongTargetRun.StatusCode);
             var wrongTargetBody = await wrongTargetRun.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, wrongTargetBody.GetProperty("reason").GetString());
 
-            // (e) Challenge used from a different device -> 403 invalid_or_expired_confirmation
+            // (e) Challenge used from a different device -> 428 invalid_or_expired_confirmation
             var armDiffDev = await (await client.PostAsync("/api/run/restart?arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
             var diffDevLease = armDiffDev.GetProperty("lease").GetString()!;
             using (var wrongDevReq = new HttpRequestMessage(HttpMethod.Post, $"/api/run/restart?lease={diffDevLease}"))
             {
                 wrongDevReq.Headers.Add("X-PhoneBox-Device", "phone-beta");
                 var wrongDevResp = await client.SendAsync(wrongDevReq);
-                Assert.Equal(HttpStatusCode.Forbidden, wrongDevResp.StatusCode);
+                Assert.Equal(HttpStatusCode.PreconditionRequired, wrongDevResp.StatusCode);
                 var wrongDevBody = await wrongDevResp.Content.ReadFromJsonAsync<JsonElement>();
                 Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, wrongDevBody.GetProperty("reason").GetString());
             }
 
-            // (f) ControlDeck Task (touch-sc): unconfirmed -> 403 Forbidden + file not created; arm + confirm -> 200 OK + file created; replay -> 403
+            // (f) ControlDeck Task (touch-sc): unconfirmed -> 428 PreconditionRequired + file not created; arm + confirm -> 200 OK + file created; replay -> 428
             var taskUnconfirmed = await client.PostAsync("/api/controls/command/action?id=task-touch", null);
-            Assert.Equal(HttpStatusCode.Forbidden, taskUnconfirmed.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, taskUnconfirmed.StatusCode);
             Assert.False(File.Exists(touchFile));
 
             var taskAliasUnconfirmed = await client.PostAsync("/api/controls/task/task-touch", null);
-            Assert.Equal(HttpStatusCode.Forbidden, taskAliasUnconfirmed.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, taskAliasUnconfirmed.StatusCode);
             Assert.False(File.Exists(touchFile));
 
             var taskArm = await (await client.PostAsync("/api/controls/task/task-touch?arm=true", null)).Content.ReadFromJsonAsync<JsonElement>();
@@ -410,7 +414,7 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
             Assert.True(File.Exists(touchFile));
 
             var taskReplay = await client.PostAsync($"/api/controls/task/task-touch?op=confirm&lease={taskLease}", null);
-            Assert.Equal(HttpStatusCode.Forbidden, taskReplay.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, taskReplay.StatusCode);
             var taskReplayBody = await taskReplay.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(SecurityRejectionLog.InvalidOrExpiredConfirmation, taskReplayBody.GetProperty("reason").GetString());
 
@@ -515,13 +519,11 @@ public sealed class MacOsQuickActionsAndConfirmTests : IDisposable
 
             // 2. Real RuleEngine evaluation firing both rules (term and shutdown) blocks both and logs automated_trigger_blocked
             var engine = new RuleEngine(store, _push,
-                new SessionMonitor(NullLogger<SessionMonitor>.Instance),
                 new MediaMonitor(NullLogger<MediaMonitor>.Instance),
                 new SystemMonitor(NullLogger<SystemMonitor>.Instance),
                 new PrivacyMonitor(NullLogger<PrivacyMonitor>.Instance),
                 new CalendarMonitor(store, NullLogger<CalendarMonitor>.Instance),
                 new ObsMonitor(store, NullLogger<ObsMonitor>.Instance),
-                new QuotaMonitor(NullLogger<QuotaMonitor>.Instance),
                 new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
                 new BatteryMonitor(NullLogger<BatteryMonitor>.Instance),
                 new PingMonitor(), _audio,

@@ -25,7 +25,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     private static readonly string ExeName = OperatingSystem.IsWindows() ? "PhoneBoxAgent.exe" : "PhoneBoxAgent";
     private static readonly string Downloads = Path.Combine(AppPaths.LocalDir, "updates");
     internal string DownloadsDir { get; init; } = Downloads;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(5) };
+    private readonly HttpClient _http = NetworkGuard.CreateHttpClient(() => NetworkGuard.IsInternetAllowed(cfg.Get()), timeout: TimeSpan.FromMinutes(5));
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private Release? _latest;
@@ -98,6 +98,9 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             _lastCheck, _state, _error);
     }
 
+    internal static bool IsBackgroundCheckEnabled(AgentConfig c) =>
+        c.EnableOptionalInternetFeatures && (c.Updates.Check || c.Updates.Auto);
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
@@ -109,16 +112,20 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         var nextCheck = DateTime.MinValue;
         while (!ct.IsCancellationRequested)
         {
-            if (DateTime.UtcNow >= nextCheck)
+            var current = cfg.Get();
+            if (IsBackgroundCheckEnabled(current))
             {
-                await CheckAsync(ct);
-                // a failed check (GitHub answering 504 now and then) is retried soon instead of in 6 hours
-                nextCheck = DateTime.UtcNow + (_error?.StartsWith("Update check failed") == true ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(6));
+                if (DateTime.UtcNow >= nextCheck)
+                {
+                    await CheckAsync(ct);
+                    // a failed check (GitHub answering 504 now and then) is retried soon instead of in 6 hours
+                    nextCheck = DateTime.UtcNow + (_error?.StartsWith("Update check failed") == true ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(6));
+                }
+                // an automatic agent update goes first: an APK download holds the same gate for minutes and must not
+                // hold up the agent's own update when no phone is waiting on it (#1274)
+                if (current.Updates.Auto) await ApplyAsync(ct, automatic: true);
+                if (Status().AppUpdate) await PrefetchPhoneApkAsync(ct);
             }
-            // an automatic agent update goes first: an APK download holds the same gate for minutes and must not
-            // hold up the agent's own update when no phone is waiting on it (#1274)
-            if (cfg.Get().Updates.Auto) await ApplyAsync(ct, automatic: true);
-            if (Status().AppUpdate) await PrefetchPhoneApkAsync(ct);
             await Task.Delay(TimeSpan.FromMinutes(1), ct);
         }
     }
@@ -578,7 +585,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         try
         {
             await ExtractAppAsync(dmg, staging, ct);
-            var verify = new ProcessStartInfo("/usr/bin/codesign");
+            var verify = ToolProcess.CreateLocalStartInfo("/usr/bin/codesign");
             foreach (var arg in new[] { "--verify", "--deep", "--strict", staging }) verify.ArgumentList.Add(arg);
             var signed = await ToolProcess.RunAsync(verify, TimeSpan.FromMinutes(1), ct);
             if (signed.ExitCode != 0) throw new InvalidOperationException("the new PhoneBox.app's signature does not verify; the update was not installed: " + (signed.Output + signed.Error).Trim());
@@ -588,7 +595,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             var running = await DesignatedRequirementAsync(app, ct);
             if (!CodeHashOnly(running))
             {
-                var pin = new ProcessStartInfo("/usr/bin/codesign");
+                var pin = ToolProcess.CreateLocalStartInfo("/usr/bin/codesign");
                 foreach (var arg in new[] { "--verify", "-R=" + running, staging }) pin.ArgumentList.Add(arg);
                 var pinned = await ToolProcess.RunAsync(pin, TimeSpan.FromMinutes(1), ct);
                 if (pinned.ExitCode != 0) throw new InvalidOperationException("the new PhoneBox.app is not signed by the same identity as the running one; the update was not installed: " + (pinned.Output + pinned.Error).Trim());
@@ -612,7 +619,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <summary>The designated requirement codesign reports for a signed app or binary; throws when it cannot be read.</summary>
     internal static async Task<string> DesignatedRequirementAsync(string path, CancellationToken ct)
     {
-        var start = new ProcessStartInfo("/usr/bin/codesign");
+        var start = ToolProcess.CreateLocalStartInfo("/usr/bin/codesign");
         foreach (var arg in new[] { "-d", "-r-", path }) start.ArgumentList.Add(arg);
         var result = await ToolProcess.RunAsync(start, TimeSpan.FromMinutes(1), ct);
         // A lookup that failed is not "ad hoc": it must not turn the identity check off
@@ -647,7 +654,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         Directory.CreateDirectory(mount);
         try
         {
-            var attach = new ProcessStartInfo("/usr/bin/hdiutil");
+            var attach = ToolProcess.CreateLocalStartInfo("/usr/bin/hdiutil");
             foreach (var arg in new[] { "attach", dmg, "-nobrowse", "-readonly", "-noverify", "-mountpoint", mount }) attach.ArgumentList.Add(arg);
             var attached = await ToolProcess.RunAsync(attach, TimeSpan.FromMinutes(2), ct);
             // "Resource temporarily unavailable" (EAGAIN): the disk image service is busy for a moment; try again
@@ -661,7 +668,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             {
                 var source = Path.Combine(mount, "PhoneBox.app");
                 if (!Directory.Exists(source)) throw new InvalidOperationException("the disk image has no PhoneBox.app");
-                var copy = new ProcessStartInfo("/usr/bin/ditto"); // keeps the signature, permissions and extended attributes
+                var copy = ToolProcess.CreateLocalStartInfo("/usr/bin/ditto"); // keeps the signature, permissions and extended attributes
                 copy.ArgumentList.Add(source);
                 copy.ArgumentList.Add(destination);
                 var copied = await ToolProcess.RunAsync(copy, TimeSpan.FromMinutes(2), ct);
@@ -669,7 +676,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             }
             finally
             {
-                var detach = new ProcessStartInfo("/usr/bin/hdiutil");
+                var detach = ToolProcess.CreateLocalStartInfo("/usr/bin/hdiutil");
                 foreach (var arg in new[] { "detach", mount, "-force" }) detach.ArgumentList.Add(arg);
                 try { await ToolProcess.RunAsync(detach, TimeSpan.FromMinutes(1), CancellationToken.None); } catch { }
             }
@@ -824,9 +831,12 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     public static bool IsGitHubApi(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The GitHub CLI's token (gh auth token), or null when gh is missing or not signed in.</summary>
+    internal static bool AllowGhTokenFallback => false;
+
+    /// <summary>The GitHub CLI's token (gh auth token), or null when disabled, missing or not signed in.</summary>
     internal static async Task<string?> GhTokenAsync(CancellationToken ct)
     {
+        if (!AllowGhTokenFallback) return null;
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1021,7 +1031,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// </summary>
     private static async Task<string> Run(string file, string[] args, CancellationToken ct, TimeSpan? timeout = null)
     {
-        var start = new ProcessStartInfo(file);
+        var start = ToolProcess.CreateLocalStartInfo(file);
         foreach (var arg in args) start.ArgumentList.Add(arg);
         var result = await ToolProcess.RunAsync(start, timeout ?? TimeSpan.FromMinutes(3), ct);
         return result.Output + result.Error;
@@ -1305,7 +1315,7 @@ public static class AppRestart
 
     internal static ProcessStartInfo StartInfo(string executable, string[] args)
     {
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory };
+        var start = ToolProcess.CreateLocalStartInfo(executable, useShellExecute: false, workingDirectory: AppContext.BaseDirectory);
         if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
             // only a framework-dependent agent runs under dotnet; Assembly.Location is empty in a single-file app
             start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, typeof(AppRestart).Assembly.GetName().Name + ".dll"));

@@ -55,6 +55,8 @@ publish() { # publish <rid> <out dir>
   # Same switches as .github/workflows/release.yml: self-contained, one file, native libraries kept loose.
   dotnet publish "$proj" -c Release -f net10.0 -r "$rid" --self-contained true -p:PublishSingleFile=true \
     -o "$out" --nologo -v q --disable-build-servers
+  [ -f "$root/LICENSE" ] && cp -f "$root/LICENSE" "$out/LICENSE"
+  [ -f "$root/NOTICE" ] && cp -f "$root/NOTICE" "$out/NOTICE"
 }
 
 make_dmg() { # make_dmg <rid> <published dir>

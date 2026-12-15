@@ -440,11 +440,11 @@ public sealed partial class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log,
 
     private static async Task<Stream> ConnectTrackServerAsync(IPEndPoint endpoint, CancellationToken ct)
     {
-        var socket = new Socket(endpoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        var socket = NetworkGuard.CreateRawSocket(endpoint.AddressFamily);
         try
         {
             await socket.ConnectAsync(endpoint, ct);
-            return new NetworkStream(socket, ownsSocket: true);
+            return NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
         }
         catch
         {
@@ -674,7 +674,7 @@ public sealed partial class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log,
         _setHere.Clear();
         _pending.Clear();
         _restarted = true;
-        try { await ToolProcess.RunAsync(new ProcessStartInfo(adb) { ArgumentList = { "kill-server" } }, TimeSpan.FromSeconds(3), ct); }
+        try { await ToolProcess.RunAsync(ToolProcess.CreateLocalStartInfo(adb, argumentList: ["kill-server"]), TimeSpan.FromSeconds(3), ct); }
         catch (Exception ex) when (ex is IOException or TimeoutException or System.ComponentModel.Win32Exception) { }
         if (pid is not { } id || CalledOffForInstall()) return;
         try
@@ -809,18 +809,16 @@ public sealed partial class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log,
             if (OperatingSystem.IsWindows())
             {
                 // by its full path: a lookup on PATH starts in the agent's own folder, where a planted netstat.exe would win
-                var netstat = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netstat.exe"))
-                {
-                    ArgumentList = { "-ano", "-p", "TCP" },
-                    WorkingDirectory = AppPaths.NeutralCwd,
-                };
+                var netstat = ToolProcess.CreateLocalStartInfo(Path.Combine(Environment.SystemDirectory, "netstat.exe"),
+                    workingDirectory: AppPaths.NeutralCwd,
+                    argumentList: ["-ano", "-p", "TCP"]);
                 return ListenerFromNetstat((await ToolProcess.RunAsync(netstat, TimeSpan.FromSeconds(5), ct)).Output, port);
             }
             // by their full paths too (a bare name is looked up in the agent's folder first); many Linux distributions
             // don't install lsof, while ss comes with iproute2
             if (FirstExisting("/usr/sbin/lsof", "/usr/bin/lsof", "/sbin/lsof", "/bin/lsof") is { } lsofPath)
             {
-                var lsof = new ProcessStartInfo(lsofPath) { ArgumentList = { "-nP", $"-iTCP:{port}", "-sTCP:LISTEN", "-t" } };
+                var lsof = ToolProcess.CreateLocalStartInfo(lsofPath, argumentList: ["-nP", $"-iTCP:{port}", "-sTCP:LISTEN", "-t"]);
                 // lsof that can't start or hangs leaves ss to try (a stop's cancellation still ends the lookup)
                 try
                 {
@@ -831,7 +829,7 @@ public sealed partial class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log,
             }
             if (OperatingSystem.IsLinux() && FirstExisting("/usr/bin/ss", "/bin/ss", "/usr/sbin/ss", "/sbin/ss") is { } ssPath)
             {
-                var ss = new ProcessStartInfo(ssPath) { ArgumentList = { "-Hltnp", "sport", "=", $":{port}" } };
+                var ss = ToolProcess.CreateLocalStartInfo(ssPath, argumentList: ["-Hltnp", "sport", "=", $":{port}"]);
                 return ListenerFromSs((await ToolProcess.RunAsync(ss, TimeSpan.FromSeconds(5), ct)).Output);
             }
             return null;
@@ -1621,12 +1619,12 @@ public sealed partial class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log,
     }
 
     internal static Task<string> Adb(string adb, string args, CancellationToken ct, bool anyExit = false) =>
-        RunAdb(new ProcessStartInfo(adb, args), ct, anyExit);
+        RunAdb(ToolProcess.CreateLocalStartInfo(adb, args), ct, anyExit);
 
     /// <summary>The same with each argument kept separate (a serial is passed as it is).</summary>
     internal static Task<string> Adb(string adb, IEnumerable<string> args, CancellationToken ct, bool anyExit = false)
     {
-        var psi = new ProcessStartInfo(adb);
+        var psi = ToolProcess.CreateLocalStartInfo(adb);
         foreach (var a in args) psi.ArgumentList.Add(a);
         return RunAdb(psi, ct, anyExit);
     }

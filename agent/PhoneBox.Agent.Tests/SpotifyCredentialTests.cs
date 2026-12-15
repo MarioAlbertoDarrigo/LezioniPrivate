@@ -21,7 +21,7 @@ public sealed class SpotifyCredentialTests : IDisposable
 
     private void Configure(string client, string? manual)
     {
-        var error = _store.Save(JsonSerializer.Serialize(new { controls = new { spotifyClientId = client, spotifyToken = manual } }));
+        var error = _store.Save(JsonSerializer.Serialize(new { enableOptionalInternetFeatures = true, controls = new { spotifyClientId = client, spotifyToken = manual } }));
         if (error is not null) throw new Exception(error);
     }
 

@@ -211,10 +211,18 @@ test('spectrum bars climb to a new frame instead of jumping to it', async ({ pag
   await stopFrames(page);
   await page.clock.runFor(4000);
   expect(await lit(page)).toBe(0);
-  await pushFrame(page, Array(48).fill(100));
-  await page.clock.runFor(40);
-  const early = await lit(page);
+  const early = await page.evaluate((b) => new Promise((resolve) => {
+    window.dispatchEvent(new CustomEvent('phonebox-spectrum', { detail: { b } }));
+    requestAnimationFrame(() => {
+      const c = document.querySelector('.w-spectrum canvas');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 200) n++;
+      resolve(n);
+    });
+  }), Array(48).fill(100));
   await page.clock.runFor(400);
+  await page.waitForTimeout(350);
   const settled = await lit(page);
   // one frame in, the bars are on their way and not there yet
   expect(early).toBeGreaterThan(0);

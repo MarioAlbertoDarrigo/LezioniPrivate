@@ -61,7 +61,7 @@ public sealed class GiteaMonitor : BackgroundService
     private volatile string? _rejectedAccount; // the address and token Gitea refused: no call with them until either changes
 
     public GiteaMonitor(ConfigStore config, ILogger<GiteaMonitor> log)
-        : this(config, log, new HttpClientHandler { AllowAutoRedirect = false }, TimeProvider.System) { }
+        : this(config, log, NetworkGuard.CreateHttpHandler(() => NetworkGuard.IsInternetAllowed(config.Get())), TimeProvider.System) { }
 
     /// <summary>No redirects: the token goes to the server the user named and nowhere else.</summary>
     internal GiteaMonitor(ConfigStore config, ILogger<GiteaMonitor> log, HttpMessageHandler handler, TimeProvider time)
@@ -69,7 +69,7 @@ public sealed class GiteaMonitor : BackgroundService
         _config = config;
         _log = log;
         _time = time;
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
+        _http = NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(20), maxResponseBufferBytes: 4 * 1024 * 1024);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
     }
 
@@ -88,14 +88,14 @@ public sealed class GiteaMonitor : BackgroundService
 
     private static string AccountOf(AgentConfig c) => (c.Gitea.Host ?? "") + ":" + (c.Gitea.Token ?? "");
 
-    private static bool IsActive(AgentConfig c, string account) => c.Gitea.Enabled && Wanted(c) && AccountOf(c) == account;
+    private static bool IsActive(AgentConfig c, string account) => NetworkGuard.IsAllowed(c, c.Gitea.Host) && c.Gitea.Enabled && Wanted(c) && AccountOf(c) == account;
 
     /// <summary>The cached snapshot for the phone; never calls Gitea. Empty while Gitea is off or unused, or after the address or token changed.</summary>
     public GiteaSnapshot Snapshot()
     {
         var c = _config.Get();
         var published = _published;
-        if (!c.Gitea.Enabled || !Wanted(c) || published.Account != AccountOf(c)) return Empty(null);
+        if (!NetworkGuard.IsAllowed(c, c.Gitea.Host) || !c.Gitea.Enabled || !Wanted(c) || published.Account != AccountOf(c)) return Empty(null);
         // the notification titles only travel while a widget asks for them
         return NotesWanted(c) ? published.Value : published.Value with { NotificationItems = [] };
     }
@@ -113,7 +113,7 @@ public sealed class GiteaMonitor : BackgroundService
     internal async Task Tick(CancellationToken ct)
     {
         var c = _config.Get();
-        if (!c.Gitea.Enabled || !Wanted(c))
+        if (!c.Gitea.Enabled || !Wanted(c) || !await NetworkGuard.CanConnectAsync(c, c.Gitea.Host, ct))
         {
             Reset(null);
             return;

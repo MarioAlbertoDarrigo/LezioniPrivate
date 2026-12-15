@@ -104,55 +104,6 @@ public class ConfigTests
         Assert.False(publicConfig.TryGetProperty("batteries", out _));
     }
 
-    [Fact]
-    public void ExtraClaudeCredentialDirsDropBlankAndRepeatedEntries()
-    {
-        var c = Load("""{"claude":{"extraCredentialDirs":[{"label":" work ","dir":" ~/.claude-work "},{"label":"","dir":"/x"},{"label":"y","dir":""},{"label":"again","dir":"~/.claude-work/"},{"label":"relative","dir":"claude-x"},{"label":"default","dir":"~/.claude"},null]}}""");
-        var d = Assert.Single(c.Claude.ExtraCredentialDirs);
-        Assert.Equal("work", d.Label);
-        Assert.Equal("~/.claude-work", d.Dir);
-        Assert.Empty(Load("{}").Claude.ExtraCredentialDirs);
-    }
-
-    [Fact]
-    public void ExtraClaudeLabelsAreUniqueAndShortBecauseTheyMakeTheCardId()
-    {
-        string Dir(string name) => Path.Combine(Path.GetTempPath(), name); // fully qualified on every platform
-        var c = Load(JsonSerializer.Serialize(new { claude = new { extraCredentialDirs = new[]
-        {
-            new { label = "Work", dir = Dir("a") }, new { label = " work ", dir = Dir("b") },
-            new { label = "a-label-longer-than-twenty", dir = Dir("c") }, new { label = "home", dir = Dir("d") },
-        } } }));
-        Assert.Equal(["Work", "home"], c.Claude.ExtraCredentialDirs.Select(d => d.Label));
-    }
-
-    [Fact]
-    public void ExtraClaudeFoldersAreComparedByTheirFullPath()
-    {
-        var work = Path.Combine(Path.GetTempPath(), "claude-work");
-        var c = Load(JsonSerializer.Serialize(new { claude = new { extraCredentialDirs = new[]
-        {
-            new { label = "work", dir = work },
-            new { label = "dots", dir = Path.Combine(Path.GetTempPath(), "x", "..", "claude-work") },
-            new { label = "here", dir = Path.Combine(Path.GetTempPath(), ".", "claude-work") + Path.DirectorySeparatorChar },
-            new { label = "home", dir = "~/x/../.claude" },
-            new { label = "dot", dir = "~/./.claude" },
-        } } }));
-        Assert.Equal("work", Assert.Single(c.Claude.ExtraCredentialDirs).Label);
-    }
-
-    [Fact]
-    public void AnExtraClaudeFolderThatCantBeMadeFullIsDroppedAndTheRestIsKept()
-    {
-        var c = Load(JsonSerializer.Serialize(new { claude = new { extraCredentialDirs = new[]
-        {
-            // throws in GetFullPath on every platform, like a path past the Windows length limit does there
-            new { label = "nul", dir = Path.Combine(Path.GetTempPath(), "a\0b") },
-            new { label = "work", dir = Path.Combine(Path.GetTempPath(), "claude-work") },
-        } } }));
-        Assert.Equal("work", Assert.Single(c.Claude.ExtraCredentialDirs).Label);
-    }
-
     [Fact(DisplayName = "A batteries section that is not an object reads as the defaults, and the rest still loads")]
     public void ABatteriesSectionThatIsNotAnObjectReadsAsTheDefaults()
     {
@@ -342,68 +293,8 @@ public class ConfigTests
         Assert.Equal(70, defaults.FinishSoundVolume);
         Assert.Equal(100, Load("""{ "display": { "finishSoundVolume": 999 } }""").Display.FinishSoundVolume);
         Assert.Equal(10, Load("""{ "display": { "finishSoundVolume": -5 } }""").Display.FinishSoundVolume);
-        Assert.Equal(10, Load("""{ "display": { "finishSoundVolume": 0 } }""").Display.FinishSoundVolume);
+        Assert.Equal(10, Load("""{ "display": { "finishSoundVolume": 0 } } }""".Replace(" } }", " }")).Display.FinishSoundVolume);
         Assert.Equal(50, Load("""{ "display": { "finishSoundVolume": 50 } }""").Display.FinishSoundVolume);
-    }
-
-    /// <summary>WorkBuddy's Allow always is a security switch: only a JSON true turns it on, and any other value reads
-    /// as off instead of failing the file (which would keep a previous true in force).</summary>
-    [Theory]
-    [InlineData("true", true)]
-    [InlineData("false", false)]
-    [InlineData("0", false)]
-    [InlineData("1", false)]
-    [InlineData("\"no\"", false)]
-    [InlineData("\"true\"", false)]
-    [InlineData("null", false)]
-    [InlineData("[true]", false)]
-    [InlineData("""{"on":true}""", false)]
-    public void WorkBuddyAlwaysAllowIsOnOnlyForTrue(string value, bool expected)
-    {
-        Assert.False(Load("{}").WorkBuddy.AlwaysAllow);
-        var path = Path.Combine(Path.GetTempPath(), $"phonebox-cfg-{Guid.NewGuid():N}.json");
-        try
-        {
-            var store = new ConfigStore(path);
-            Assert.Null(store.Save("""{ "workBuddy": { "alwaysAllow": true, "timeoutSec": 40 } }"""));
-            Assert.True(store.Get().WorkBuddy.AlwaysAllow);
-            // a later hand edit to any other value turns it off, and the rest of the file still counts
-            Assert.Null(store.Save($$"""{ "workBuddy": { "alwaysAllow": {{value}}, "timeoutSec": 41 } }"""));
-            Assert.Equal(expected, store.Get().WorkBuddy.AlwaysAllow);
-            Assert.Equal(41, store.Get().WorkBuddy.TimeoutSec);
-        }
-        finally { File.Delete(path); }
-    }
-
-    [Theory]
-    [InlineData("0", false)]
-    [InlineData("1", false)]
-    [InlineData("\"yes\"", false)]
-    [InlineData("null", false)]
-    [InlineData("[true]", false)]
-    [InlineData("{\"on\":true}", false)]
-    [InlineData("true", true)]
-    public void VibePhoneApprovalsIsOnOnlyForTrue(string value, bool expected)
-    {
-        var config = Load($$$"""{"vibe":{"phoneApprovals":{{{value}}},"timeoutSec":90}}""");
-        Assert.Equal(expected, config.Vibe.PhoneApprovals);
-        Assert.Equal(90, config.Vibe.TimeoutSec); // the rest of the section still loads
-    }
-
-    [Theory]
-    [InlineData("null", 90)]
-    [InlineData("\"soon\"", 90)]
-    [InlineData("{}", 90)]
-    [InlineData("[90]", 90)]
-    [InlineData("90", 90)]
-    [InlineData("120.4", 120)]
-    [InlineData("5", 10)]     // Normalize still clamps to 10–3600
-    [InlineData("9999", 3600)]
-    public void VibeTimeoutSecReadsAs90ForNonNumbers(string value, int expected)
-    {
-        var config = Load($$$"""{"vibe":{"phoneApprovals":true,"timeoutSec":{{{value}}}}}""");
-        Assert.True(config.Vibe.PhoneApprovals);
-        Assert.Equal(expected, config.Vibe.TimeoutSec);
     }
 
     [Theory]
@@ -488,21 +379,6 @@ public class ConfigTests
         Assert.Equal(on, Load($$"""{ "display": { "notifySound": {{value}} } }""").Display.NotifySound);
         var rules = Load($$"""{ "rules": [ { "when": "always", "then": "notify" }, { "when": "always", "then": "notify", "sound": {{value}} } ] }""").Rules;
         Assert.Equal([false, on], rules.Select(r => r.Sound));
-    }
-
-    // #1220: a hand-edited Always allow countdown that is not a number keeps the rest of the file (and its switches) loading
-    [Theory]
-    [InlineData("null", 10)]
-    [InlineData("\"5\"", 10)]
-    [InlineData("{}", 10)]
-    [InlineData("4.6", 5)]
-    [InlineData("-3", 0)]
-    [InlineData("600", 60)]
-    public void WorkBuddyAlwaysCountdownThatIsNotANumberReadsAsTen(string value, int expected)
-    {
-        var c = Load($$"""{ "workBuddy": { "phoneApprovals": true, "alwaysCountdownSec": {{value}} } }""");
-        Assert.Equal(expected, c.WorkBuddy.AlwaysCountdownSec);
-        Assert.True(c.WorkBuddy.PhoneApprovals);
     }
 
     // #1210: a tone for each sound; a missing, unknown or non-text value is that sound's own default
@@ -1104,8 +980,8 @@ public class LanTests
     [InlineData("/api/settings/shortcut-icon", false)]
     [InlineData("/api/claude/hook", false)]
     [InlineData("/api/codex/hook", false)]
-    [InlineData("/api/hooks/copilot/permission", true)]
-    [InlineData("/api/hooks/copilot/permission/0a1b", true)]
+    [InlineData("/api/hooks/copilot/permission", false)]
+    [InlineData("/api/hooks/copilot/permission/0a1b", false)]
     [InlineData("/api/hooks/copilot/permission/history", false)]
     [InlineData("/api/obs-test", false)]
     [InlineData("/api/ha/test", false)]
@@ -1123,8 +999,8 @@ public class LanTests
     [InlineData("/api/notify", true)]
     [InlineData("/api/goto/2", true)]
     [InlineData("/api/refresh", true)]
-    [InlineData("/api/hooks/copilot/permission", true)]
-    [InlineData("/api/hooks/copilot/permission/0a1b", true)]
+    [InlineData("/api/hooks/copilot/permission", false)]
+    [InlineData("/api/hooks/copilot/permission/0a1b", false)]
     [InlineData("/api/hooks/copilot/permission/history", false)]
     [InlineData("/api/hooks/copilot/permission/History", false)]
     [InlineData("/api/hooks/copilot/permission/a/b", false)]
@@ -1587,80 +1463,6 @@ public class SharedProvidersConfigTests
             File.Delete(path);
             File.Delete(path + ".bak");
         }
-    }
-
-    [Theory]
-    [InlineData("""["claude","bogus","grok"]""", new[] { "claude", "grok" })] // unknown ids are dropped
-    [InlineData("""["opencode","ollama"]""", new[] { "opencode", "ollama" })] // OpenCode through CodexBar (#1295)
-    [InlineData("""["codex","codex","claude","codex"]""", new[] { "codex", "claude" })] // duplicates are removed
-    [InlineData("null", new string[0])] // null becomes an empty list
-    [InlineData("[]", new string[0])] // an empty list stays empty
-    [InlineData("""["Claude","GROK"]""", new string[0])] // ids are matched exactly, as the checkboxes save them
-    public void SharedListIsNormalized(string providers, string[] expected)
-    {
-        var cfg = SavedConfig($$$"""{"codexBar":{"providers":{{{providers}}}}}""");
-        Assert.Equal(expected, cfg.CodexBar.Providers);
-    }
-
-    [Theory]
-    // a widget without its own list follows the shared one
-    [InlineData("""{"type":"clock","options":{"status":true}}""", """["claude"]""", false)]
-    [InlineData("""{"type":"clock","options":{"status":true}}""", """["claude","grok"]""", true)]
-    [InlineData("""{"type":"quotas","options":{}}""", """["claude"]""", false)]
-    [InlineData("""{"type":"quotas","options":{}}""", """["grok"]""", true)]
-    // its own list wins
-    [InlineData("""{"type":"clock","options":{"status":true,"providers":["grok"]}}""", """["claude"]""", true)]
-    [InlineData("""{"type":"quotas","options":{"providers":["claude"]}}""", """["grok"]""", false)]
-    // a Smart Stack card follows the same way
-    [InlineData("""{"type":"stack","options":{"widgets":[{"type":"quotas","enabled":true}]}}""", """["claude"]""", false)]
-    [InlineData("""{"type":"stack","options":{"widgets":[{"type":"quotas","enabled":true}]}}""", """["grok"]""", true)]
-    public void WidgetWithoutProvidersFollowsSharedListForGrok(string widget, string shared, bool grok)
-    {
-        var c = SavedConfig($$"""{"codexBar":{"providers":{{shared}}},"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{{widget.Insert(1, "\"id\":\"w\",\"x\":0,\"y\":0,\"w\":6,\"h\":4,")}}]}]}""");
-        Assert.Equal(grok, c.ShowGrokQuota());
-    }
-
-    [Theory]
-    // a widget without its own list follows the shared one
-    [InlineData("""{"type":"clock","options":{"status":true}}""", """["claude"]""", false)]
-    [InlineData("""{"type":"clock","options":{"status":true}}""", """["claude","antigravity"]""", true)]
-    [InlineData("""{"type":"clock","options":{"status":false}}""", """["antigravity"]""", false)]
-    [InlineData("""{"type":"quotas","options":{}}""", """["claude"]""", false)]
-    [InlineData("""{"type":"quotas","options":{}}""", """["antigravity"]""", true)]
-    [InlineData("""{"type":"codexbar","options":{}}""", """["antigravity"]""", true)]
-    [InlineData("""{"type":"quotaring","options":{"provider":"antigravity"}}""", """["claude"]""", true)]
-    [InlineData("""{"type":"quotaring","options":{"provider":"claude"}}""", """["antigravity"]""", false)]
-    // its own list wins
-    [InlineData("""{"type":"clock","options":{"status":true,"providers":["antigravity"]}}""", """["claude"]""", true)]
-    [InlineData("""{"type":"quotas","options":{"providers":["claude"]}}""", """["antigravity"]""", false)]
-    // a Smart Stack card follows the same way; disabled children do not enable polling
-    [InlineData("""{"type":"stack","options":{"widgets":[{"type":"quotas","enabled":true}]}}""", """["claude"]""", false)]
-    [InlineData("""{"type":"stack","options":{"widgets":[{"type":"quotas","enabled":true}]}}""", """["antigravity"]""", true)]
-    [InlineData("""{"type":"stack","options":{"widgets":[{"type":"quotas","enabled":false}]}}""", """["antigravity"]""", false)]
-    public void WidgetWithoutProvidersFollowsSharedListForAntigravity(string widget, string shared, bool antigravity)
-    {
-        var c = SavedConfig($$"""{"codexBar":{"providers":{{shared}}},"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{{widget.Insert(1, "\"id\":\"w\",\"x\":0,\"y\":0,\"w\":6,\"h\":4,")}}]}]}""");
-        Assert.Equal(antigravity, c.ShowAntigravityQuota());
-    }
-
-    [Fact]
-    public void DisabledPageDoesNotEnableAntigravityQuotaPolling()
-    {
-        var c = SavedConfig("""{"codexBar":{"providers":["antigravity"]},"pages":[{"id":"p1","title":"P1","enabled":true,"widgets":[]},{"id":"p2","title":"P2","enabled":false,"widgets":[{"id":"w","type":"quotas","x":0,"y":0,"w":6,"h":4,"options":{}}]}]}""");
-        Assert.False(c.ShowAntigravityQuota());
-    }
-
-    [Theory]
-    [InlineData("ai")]
-    [InlineData("codexbar")]
-    public void TemplatePagesFollowTheSharedList(string template)
-    {
-        // a page made from a template keeps no Providers list, so its quotas widget follows the shared one
-        var c = SavedConfig($$"""{"codexBar":{"providers":["claude"]},"pages":[{"template":"{{template}}"}]}""");
-        var quotas = Assert.Single(c.Pages[0].Widgets!, w => w.Type == "quotas");
-        Assert.Null(quotas.Opt("providers"));
-        Assert.False(c.ShowGrokQuota());
-        Assert.False(c.ShowAntigravityQuota());
     }
 }
 

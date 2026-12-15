@@ -62,7 +62,7 @@ public sealed class ImmichPhotoTests : IDisposable
         var path = Path.Combine(_dir, "config.json");
         var widgets = widget ? $$"""[{"id":"w","type":"photos","x":0,"y":0,"w":6,"h":4,"options":{{options}}}]""" : "[]";
         File.WriteAllText(path, $$"""
-            {"photos":{"source":"{{source}}","immichUrl":"{{url}}","immichKey":"{{key}}","immichAlbum":"{{album}}","immichAlbumName":"apple"},
+            {"enableOptionalInternetFeatures":true,"photos":{"source":"{{source}}","immichUrl":"{{url}}","immichKey":"{{key}}","immichAlbum":"{{album}}","immichAlbumName":"apple"},
              "pages":[{"id":"p","title":"P","widgets":{{widgets}}}]}
             """);
         var store = new ConfigStore(path);
@@ -334,7 +334,7 @@ public sealed class ImmichPhotoTests : IDisposable
         var path = Path.Combine(_dir, "config.json");
         var widgets = widget ? """[{"id":"w","type":"photos","x":0,"y":0,"w":6,"h":4}]""" : "[]";
         File.WriteAllText(path, $$"""
-            {"photos":{"source":"immich","immichUrl":"{{Server}}/","immichKey":"{{Key}}","immichAlbum":"{{album}}"},
+            {"enableOptionalInternetFeatures":true,"photos":{"source":"immich","immichUrl":"{{Server}}/","immichKey":"{{Key}}","immichAlbum":"{{album}}"},
              "pages":[{"id":"p","title":"P","widgets":{{widgets}}}]}
             """);
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(++_configEdits)); // the store notices a newer file

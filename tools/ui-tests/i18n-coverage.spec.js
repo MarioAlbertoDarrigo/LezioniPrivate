@@ -199,11 +199,11 @@ test('settings.html keeps no English literal in a position that reaches the scre
   // The trigger, action and preset tables are looked up through tc()/tl(), so their English text is correct here: it is
   // the key. Everything else must go through t().
   const LOOKED_UP_BY_TEXT = new Set([
-    'an AI session needs me', 'an AI session is working', 'music or video plays', 'an app is running',
+    'music or video plays', 'an app is running',
     'an app is in front', 'the microphone is in use', 'the camera is in use', 'a calendar event is on', 'a calendar event starts in',
     'OBS is recording or streaming', 'the CPU is busy', 'the CPU temperature is above',
     'the phone battery temperature is above', 'I am away from the PC', 'it is between',
-    'a pushed value', 'an AI quota is above', 'a GitHub review is requested', 'CI fails on my pull request',
+    'a pushed value', 'a GitHub review is requested', 'CI fails on my pull request',
     'a device battery is below', 'the network is slow', 'a website is down', 'a Trello card is due (today or overdue)', 'there is unread mail', 'always (use the days and hours below)',
     'show the page', 'show a notification', 'push a value', 'run a shortcut',
     'Control Deck',

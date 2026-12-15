@@ -936,31 +936,28 @@ distro through `wsl.exe`. If that fails, the distro stays listed with the hook a
 `settings.json` that is a symlink (dotfiles managed with stow or home-manager) can't be followed from Windows:
 PhoneBox leaves it, and the file it points to, alone and says so, and the hooks then have to be added inside the
 distro. *Remove hook* rewrites only a file that has PhoneBox's hooks; any other file, an empty one too, stays exactly
-as it is.
-
-WorkBuddy has its own controls under **Settings › General › AI coding agent permission prompts**.
-Turn on **Ask on the phone** in the WorkBuddy section. Enable **Allow WorkBuddy approvals on the phone**
-in an AI sessions widget on an enabled page. Save the settings, then click **Install hook** in the WorkBuddy
-section. The installer uses the saved timeout and writes a `PermissionRequest` hook to `~/.workbuddy/settings.json`
-and keeps the existing settings. Restart WorkBuddy after installation and use its default permission mode to see prompts.
+as it is. has its own controls under **Settings › General › AI coding agent permission prompts**.
+Turn on **Ask on the phone** in the section. Enable **Allow approvals on the phone**
+in an AI sessions widget on an enabled page. Save the settings, then click **Install hook** in the
+section. The installer uses the saved timeout and writes a `PermissionRequest` hook to `~/./settings.json`
+and keeps the existing settings. Restart after installation and use its default permission mode to see prompts.
 To avoid duplicate prompts, remove any old PhoneBox entry you copied manually before installing this one.
 The event provides the session ID, working directory, tool name and tool input. The phone returns Allow or Deny.
-If the phone does not answer, WorkBuddy keeps its own approval flow.
+If the phone does not answer keeps its own approval flow.
 [Tencent hook reference](https://cloud.tencent.com/document/product/1831/137030#permissionrequest).
 
 **Offer Always allow on the phone for requests that only read files on this computer** (off by default) adds a third
-button to WorkBuddy's card when the request only reads this computer's files (Read, Glob, Grep, LS) or updates
-WorkBuddy's task list (TodoWrite). Fetching or searching the web never gets it: a remembered WebFetch or WebSearch would
+button to's card when the request only reads this computer's files (Read, Glob, Grep, LS) or updates's task list (TodoWrite). Fetching or searching the web never gets it: a remembered WebFetch or WebSearch would
 let any later address through without a card. Commands, file writes, MCP tools and questions never get it either. The button arms after
 **Seconds before Allow always can be pressed** (10 by default; the agent refuses an earlier tap too). A tap allows the
-request and remembers its workspace and tool in `~/.workbuddy/phonebox-always.json` (up to 256 pairs); the next
+request and remembers its workspace and tool in `~/./phonebox-always.json` (up to 256 pairs); the next
 request for the same tool in the same workspace folder is allowed without a card, and the agent's log says so with
 the tool and the folder name. A folder inside it, next to it or above it is a different workspace. **Allowed always**
 under the switch lists what was remembered, with **Forget** for one pair and **Forget all**, which deletes the file.
 While the switch is off nothing remembered is applied, every request shows a card and nothing new is remembered; the
 list stays, so it can still be cleared. Claude Code's card keeps its two buttons.
 
-**Show WorkBuddy sessions** is a separate switch. It reads the live process status files under `~/.workbuddy/sessions`
+**Show sessions** is a separate switch. It reads the live process status files under `~/./sessions`
 and displays the workspace name and activity. No chat titles or conversation text are read from those files.
 
 Pi and Gentle Shell ask through a Pi extension, not another session source: they share one session format and one
@@ -1219,8 +1216,8 @@ off, with the reason in the agent's log.
 }
 ```
 
-**Page switches are calm.** The phone counts down before a rule changes the page (*"Claude needs me — switching to
-AI in 3…"*, tap **Stay** to keep the page or **Go now**), waits while you are using the panel, keeps a minimum time
+**Page switches are calm.** The phone counts down before a rule changes the page (*"Music — switching to
+Music in 3…"*, tap **Stay** to keep the page or **Go now**), waits while you are using the panel, keeps a minimum time
 between two automatic switches and lets the higher-priority rule go first; rules that end before their turn are
 dropped, so a burst of rules never bounces the screen back and forth. Settings › General › Page switching sets the
 countdown, how long to wait after a touch, the minimum time between switches, the home page and how long a rule may
@@ -1239,7 +1236,7 @@ as usual. Rules and webhooks still interrupt the rotation, which continues after
 
 With **only while it lasts**, the effect ends with the condition: the phone goes back to the page it was on (unless
 you moved on yourself) and stays on the rule's page instead of returning home when idle; a pushed value is removed
-again. The editor starts from examples (Claude needs me → AI page, music → Music page, on air during calls, CPU busy,
+again. The editor starts from examples (music → Music page, on air during calls, CPU busy,
 away → Ambient, evenings → Calm, doorbell, quota warning, review requested, CI failed, workday mornings, low battery,
 too warm). The Test button runs one-shot actions. Use **Show the night screen** to dim the phone while a
 rule is active, such as after five minutes away from the PC. A tap temporarily wakes the screen. The

@@ -367,23 +367,19 @@ public sealed class BambuMonitor(ConfigStore config, ILogger<BambuMonitor> log) 
         Func<string, CancellationToken, Task<IPAddress[]>>? resolve)
     {
         var host = printer.Host!;
-        IPAddress[] addresses;
-        if (IPAddress.TryParse(host, out var ip)) addresses = [ip];
-        // RFC 6761 §6.4: .invalid is a special-use domain name that must always be treated as non-existent,
-        // even on networks or test boxes whose DNS resolver intercepts unknown names.
-        else if (host.TrimEnd('.').EndsWith(".invalid", StringComparison.OrdinalIgnoreCase)
-                 || host.TrimEnd('.').Equals("invalid", StringComparison.OrdinalIgnoreCase))
-            throw new MqttFailure("dns");
-        else
+        try
         {
-            try { addresses = await (resolve ?? Dns.GetHostAddressesAsync)(host, ct); }
-            catch (SocketException) { throw new MqttFailure("dns"); }
+            var addresses = await NetworkGuard.ResolveAddressesAsync(host, allowInternet: false, resolve, ct);
+            return new BambuPrinter { Name = printer.Name, Host = addresses[0].ToString(), Serial = printer.Serial, AccessCode = printer.AccessCode, Fingerprint = printer.Fingerprint };
         }
-        if (addresses.Length == 0) throw new MqttFailure("dns");
-        if (addresses.Any(WidgetFeedProxy.IsPublicAddress)) throw new MqttFailure("notLocal");
-        // the connection goes to the address checked here, not to a second lookup of the name (the certificate is pinned,
-        // so the address does not have to match it)
-        return new BambuPrinter { Name = printer.Name, Host = addresses[0].ToString(), Serial = printer.Serial, AccessCode = printer.AccessCode, Fingerprint = printer.Fingerprint };
+        catch (SocketException)
+        {
+            throw new MqttFailure("dns");
+        }
+        catch (NetworkGuard.NotLocalException)
+        {
+            throw new MqttFailure("notLocal");
+        }
     }
 
     /// <summary>The MQTT settings for a printer: its own server, TLS pinned to its certificate, the fixed user and its code.</summary>
@@ -450,9 +446,9 @@ public sealed class BambuMonitor(ConfigStore config, ILogger<BambuMonitor> log) 
         string? seen = null;
         try
         {
-            using var tcp = new TcpClient();
-            await tcp.ConnectAsync(host, port, timeout.Token);
-            await using var tls = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false, (_, certificate, _, _) =>
+            using var socket = await NetworkGuard.ConnectSocketAsync(host, port, allowInternet: false, ct: timeout.Token);
+            await using var netStream = NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
+            await using var tls = new SslStream(netStream, leaveInnerStreamOpen: false, (_, certificate, _, _) =>
             {
                 if (certificate is not null) seen = Convert.ToHexString(SHA256.HashData(certificate.GetRawCertData())).ToLowerInvariant();
                 return seen is not null; // read, not trusted: the connection is closed right after

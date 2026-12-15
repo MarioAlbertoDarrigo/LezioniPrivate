@@ -18,26 +18,76 @@ public sealed partial class ControlDeck
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] private delegate int VmGet([MarshalAs(UnmanagedType.LPStr)] string name, out float value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] private delegate int VmSet([MarshalAs(UnmanagedType.LPStr)] string name, float value);
 
-    private async Task<DeckResult> Workflow(DeckAction action, CancellationToken ct)
+    internal Func<ProcessStartInfo, TimeSpan, CancellationToken, Task<ToolProcess.Result>> RunSystemAudioRouteToolAsync { get; init; } =
+        (psi, timeout, token) => ToolProcess.RunAsync(psi, timeout, token);
+
+    internal static ProcessStartInfo CreateWindowsFixedRouteAudioStartInfo() =>
+        ToolProcess.CreateLocalStartInfo(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sndvol.exe"),
+            argumentList: ["-f"]);
+
+    private async Task<DeckResult> Workflow(DeckAction action, CancellationToken ct, string? op = null, string? lease = null, string? device = null, string? origin = null)
     {
+        var cfgNow = _config.Get();
+        if (!cfgNow.EnableOptionalInternetFeatures)
+            return new(false, "Optional internet features are disabled for GitHub workflows");
         if (!Regex.IsMatch(action.Target, @"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z")
             || !Regex.IsMatch(action.Argument ?? "", @"\A[A-Za-z0-9_.-]+\z")) return new(false, "Configure a repository and workflow filename");
         var gh = ToolProcess.Find("gh"); if (gh is null) return new(false, "Install and sign in to GitHub CLI on the computer");
-        var start = new ProcessStartInfo(gh);
+
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+        if (!string.Equals(origin ?? "phone", "phone", StringComparison.OrdinalIgnoreCase))
+        {
+            secLog.Record(action.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? (origin ?? "automated"), cfgNow, SecurityRejectionLog.CustomCommandRejected);
+            return new(false, Shortcuts.AutomatedTriggerBlockedMessage, Reason: SecurityRejectionLog.AutomatedTriggerBlocked);
+        }
+
+        var gate = UserCommandGate.Current;
+        if (ReferenceEquals(gate, UserCommandGate.Shared))
+        {
+            var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+            var leaseTarget = $"workflow:{action.Id}";
+            if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
+                return new(true, Lease: confirmations.Arm(leaseTarget, device));
+            if (!UserCommandGate.Shared.TryConsumeChallenge(leaseTarget, lease, device, out var failureReason, confirmations))
+            {
+                secLog.Record(action.Id, failureReason, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.CustomCommandRejected);
+                var challenge = failureReason == SecurityRejectionLog.MissingConfirmation
+                    ? confirmations.Arm(leaseTarget, device)
+                    : null;
+                return new(false, Shortcuts.ConfirmationRequiredMessage, Lease: challenge, Reason: failureReason);
+            }
+        }
+
+        var start = gate.CreateStartInfo(gh, useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true, workingDirectory: AppPaths.NeutralCwd);
         foreach (var arg in new[] { "workflow", "run", action.Argument!, "--repo", action.Target }) start.ArgumentList.Add(arg);
         if (!string.IsNullOrWhiteSpace(action.Device)) { start.ArgumentList.Add("--ref"); start.ArgumentList.Add(action.Device); }
-        var result = await ToolProcess.RunAsync(start, TimeSpan.FromSeconds(20), ct);
-        _actionResults[action.Id] = result.ExitCode == 0 ? "Workflow dispatched" : "Dispatch failed";
-        return new(result.ExitCode == 0, result.ExitCode == 0 ? null : "GitHub refused the workflow; check the computer's GitHub CLI account");
+        Process? proc;
+        try
+        {
+            proc = gate.ExecuteApproved("workflow", action.Id, start, lease, device, cfg: cfgNow);
+        }
+        catch (UserCommandConfirmationRequiredException ex)
+        {
+            return new(false, Shortcuts.ConfirmationRequiredMessage, Reason: ex.ErrorCode);
+        }
+        using (proc)
+        {
+            if (proc is null) return new(false, "Dispatch failed");
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
+            try { await proc.WaitForExitAsync(cts.Token); } catch { try { proc.Kill(true); } catch { } }
+            var ok = proc.HasExited && proc.ExitCode == 0;
+            _actionResults[action.Id] = ok ? "Workflow dispatched" : "Dispatch failed";
+            return new(ok, ok ? null : "GitHub refused the workflow; check the computer's GitHub CLI account");
+        }
     }
-    private async Task<DeckResult> RouteAudio(DeckAction action, CancellationToken ct)
+    internal async Task<DeckResult> RouteAudio(DeckAction action, CancellationToken ct, bool forceWindowsSystemHelper = false)
     {
-        // Linux (pactl) moves the streams itself; Windows needs the SoundVolumeView helper
-        var native = _native.CanRouteApplications;
-        var path = _config.Get().Controls.MixerExecutable;
-        if (!native && (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(path) || !File.Exists(path)))
-            return new(false, OperatingSystem.IsWindows() ? "Configure SoundVolumeView on the computer to use application routing"
-                : OperatingSystem.IsLinux() ? "Application routing needs pactl and a running sound server on the computer"
+        // Linux (pactl) moves the streams itself; Windows uses its fixed system helper via ToolProcess (zero config/phone args, no confirmation)
+        var native = !forceWindowsSystemHelper && _native.CanRouteApplications;
+        if (!native && !OperatingSystem.IsWindows() && !forceWindowsSystemHelper)
+            return new(false, OperatingSystem.IsLinux() ? "Application routing needs pactl and a running sound server on the computer"
                 : "Application routing is not available on this computer");
         if (string.IsNullOrWhiteSpace(action.Target) || action.Target.Length > 256 || action.Device is null
             || !Audio().Devices.Any(d => d.Id == action.Device && d.Direction == "output"))
@@ -54,9 +104,8 @@ public sealed partial class ControlDeck
                 _ => new(false, "The application routing request failed"),
             };
         }
-        var start = new ProcessStartInfo(path!); // checked above: without native routing the path exists
-        foreach (var arg in new[] { "/SetAppDefault", action.Device, "all", action.Target }) start.ArgumentList.Add(arg);
-        var result = await ToolProcess.RunAsync(start, TimeSpan.FromSeconds(10), ct);
+        var start = CreateWindowsFixedRouteAudioStartInfo();
+        var result = await RunSystemAudioRouteToolAsync(start, TimeSpan.FromSeconds(10), ct);
         _actionResults[action.Id] = result.ExitCode == 0 ? "Routing requested" : "Routing request failed";
         return new(result.ExitCode == 0, result.ExitCode == 0 ? null : "The application routing request failed");
     }
@@ -143,15 +192,14 @@ public sealed partial class ControlDeck
             available = shortcut is not null; state = shortcut is null ? "Shortcut is missing" : ShortcutRunning(shortcut) ? "Running" : "Ready";
         }
         if (action.Kind is "mixer" or "mixer-mute") { state = MixerValue(action); available = state is not null; state ??= "Mixer is not connected"; }
-        if (action.Kind == "audio-route" && !_native.CanRouteApplications
-            && (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(_config.Get().Controls.MixerExecutable) || !File.Exists(_config.Get().Controls.MixerExecutable)))
-        { available = false; state = OperatingSystem.IsWindows() ? "Configure SoundVolumeView" : OperatingSystem.IsLinux() ? "Needs pactl and a sound server" : "Unavailable"; }
+        if (action.Kind == "audio-route" && !_native.CanRouteApplications && !OperatingSystem.IsWindows())
+        { available = false; state = OperatingSystem.IsLinux() ? "Needs pactl and a sound server" : "Unavailable"; }
         var cfgNow = _config.Get();
         var targetShortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
-        var confirm = action.Kind is "task" or "server"
+        var confirm = action.Kind is "task" or "server" or "workflow"
             || (targetShortcut is not null && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut));
         var rev = action.Kind == "radio"
-            ? RadioLogoCache.CacheKey(action, cfgNow.Controls.AllowOnlineRadioLogos)[..12]
+            ? RadioLogoCache.CacheKey(action, cfgNow.EnableOptionalInternetFeatures && cfgNow.Controls.AllowOnlineRadioLogos)[..12]
             : null;
         return new(action.Id, action.Label, action.Kind, state, available, rev, Confirm: confirm);
     }

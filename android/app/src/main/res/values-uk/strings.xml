@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">Останнє сповіщення не дійшло до Mac; воно зберігається дві хвилини</string>
     <string name="bridge_access_idle">Доступ до сповіщень дозволено, але Android ще не запустив слухач. Відкрийте цей екран знову або перевірте налаштування батареї PhoneBox.</string>
     <string name="no_clock_app">Застосунок «Годинник» не знайдено</string>
+    <string name="licenses_short">Ліцензії</string>
+    <string name="licenses_button">Ліцензії відкритого ПЗ</string>
+    <string name="pair_manual_button">Ручний код (IP:порт + 8 символів)</string>
+    <string name="pair_manual_short">Ручний код</string>
+    <string name="pair_manual_host_label">Хост / IP і порт:</string>
+    <string name="pair_manual_code_label">Одноразовий ручний код (8 символів, 5 хв, макс. 5 спроб):</string>
+    <string name="pair_apk_ci_note">Примітка: публічних релізів ще немає; завантажте тестовий APK з артефактів CI (GitHub Actions).</string>
+    <string name="pair_sas_message">Переконайтеся, що комп’ютер показує 6-значний код підтвердження %1$s для %2$s (%3$s) перед підтвердженням.</string>
 </resources>

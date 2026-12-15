@@ -37,14 +37,14 @@ Thông số PC, các phiên lập trình bằng AI, nhạc và điều khiển c
 Windows, Linux và macOS. Không cần root, tài khoản PhoneBox hay dịch vụ đám mây.</p>
 
 <p align="center">
-  <a href="https://ersinkoc.github.io/phonebox/"><b>Dùng thử bản demo trực tiếp</b></a> ·
-  <a href="https://github.com/ersinkoc/phonebox/releases/latest"><b>Tải xuống</b></a> ·
+  <a href="https://github.com/MarioAlbertoDarrigo/LezioniPrivate"><b>Dùng thử bản demo trực tiếp</b></a> ·
+  <a href="https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/latest"><b>Tải xuống</b></a> ·
   <a href="#bắt-đầu-nhanh"><b>Bắt đầu nhanh</b></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ersinkoc/phonebox/actions/workflows/build.yml"><img src="https://github.com/ersinkoc/phonebox/actions/workflows/build.yml/badge.svg" alt="Trạng thái bản dựng"></a>
-  <a href="https://github.com/ersinkoc/phonebox/releases/latest"><img src="https://img.shields.io/github/v/release/ersinkoc/phonebox?label=release" alt="Bản phát hành mới nhất"></a>
+  <a href="https://github.com/MarioAlbertoDarrigo/LezioniPrivate/actions/workflows/build.yml"><img src="https://github.com/MarioAlbertoDarrigo/LezioniPrivate/actions/workflows/build.yml/badge.svg" alt="Trạng thái bản dựng"></a>
+  <a href="https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/latest"><img src="https://img.shields.io/github/v/release/MarioAlbertoDarrigo/LezioniPrivate?label=release" alt="Bản phát hành mới nhất"></a>
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-.NET%2010-512bd4" alt="Windows, Linux, macOS; .NET 10">
   <img src="https://img.shields.io/badge/Android-5%2B-3ddc84" alt="Android 5+">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Giấy phép MIT"></a>
@@ -60,12 +60,12 @@ PhoneBox ghép nối một **ứng dụng Android** toàn màn hình với một
 | Dùng để | Những gì hiển thị trên điện thoại |
 |---|---|
 | **Giám sát PC** | CPU, GPU, RAM, ổ đĩa, mạng và ping; biểu đồ, chi tiết GPU và điều khiển tiến trình |
-| **Lập trình bằng AI** | Hạn mức của Claude, Codex, Grok và Antigravity, thời gian đặt lại và dự báo tốc độ tiêu thụ; các phiên Claude Code, Codex, OpenCode và Cursor cục bộ (chạy nguyên bản và bên trong WSL), cùng các phiên Grok, Antigravity, Pi, Gentle Shell, WorkBuddy và Vibe; trạng thái review và CI trên GitHub; một bộ định tuyến LLM cục bộ (llama-swap) |
+| **Lập trình bằng AI** | Hạn mức của Claude, Codex, Grok và Antigravity, thời gian đặt lại và dự báo tốc độ tiêu thụ; các phiên Claude Code, Codex, OpenCode và Cursor cục bộ (chạy nguyên bản và bên trong WSL), cùng các phiên Grok, Antigravity, Pi, Gentle Shell và Vibe; trạng thái review và CI trên GitHub; một bộ định tuyến LLM cục bộ (llama-swap) |
 | **Điều khiển cảm ứng** | Phím tắt ứng dụng và URL, tổ hợp phím và macro; điều khiển âm thanh ứng dụng, micro, đa phương tiện, OBS và hệ thống thông qua [Control Deck](CONTROL-DECK.md) |
 | **Dùng hằng ngày** | Đang phát, radio trên internet, đồng hồ, thời tiết, lịch, lượt nhắc đến trên Slack, giờ cầu nguyện, ghi chú, danh sách kiểm tra, pomodoro và hẹn giờ |
 | **Tự động hóa** | Giá trị và thông báo qua webhook, MQTT, điều khiển Home Assistant và dashboard, cùng các quy tắc phản ứng theo hoạt động trên máy tính |
 
-Chạm vào một phiên AI để xem chi tiết về mô hình, thời gian và token của nó. Bật tùy chọn nhắc cấp quyền của Codex, Claude Code, OpenCode, Cursor, Pi, Gentle Shell hoặc WorkBuddy để trả lời **Cho phép (Allow)**, **Từ chối (Deny)** (và **Luôn cho phép (Always allow)** đối với OpenCode) ngay từ điện thoại, trả lời các câu hỏi của Claude Code và OpenCode, hoặc trả lời Claude Code khi một lượt kết thúc. Tích hợp tùy chọn [CodexBar](GUIDE.md#widgets) bổ sung các nhà cung cấp hạn mức và tổng quan chi phí.
+Chạm vào một phiên AI để xem chi tiết về mô hình, thời gian và token của nó. Bật tùy chọn nhắc cấp quyền của Codex, Claude Code, OpenCode, Cursor, Pi, Gentle Shell hoặc để trả lời **Cho phép (Allow)**, **Từ chối (Deny)** (và **Luôn cho phép (Always allow)** đối với OpenCode) ngay từ điện thoại, trả lời các câu hỏi của Claude Code và OpenCode, hoặc trả lời Claude Code khi một lượt kết thúc. Tích hợp tùy chọn [CodexBar](GUIDE.md#widgets) bổ sung các nhà cung cấp hạn mức và tổng quan chi phí.
 
 <p align="center"><a href="tour-0.6.mp4"><img src="tour-0.6.gif" width="780" alt="Chuyến tham quan PhoneBox hiển thị thông báo, lời nhắc cấp quyền của Claude Code và chuyển trang tự động"></a><br>
 <sub>Một chuyến tham quan với dữ liệu demo: thông báo, lời nhắc cấp quyền và chuyển trang tự động. <a href="tour-0.6.mp4">Xem bản MP4</a></sub></p>
@@ -79,13 +79,13 @@ Bạn cần một chiếc **điện thoại Android 5+** (khuyến nghị Androi
 **Windows 10/11 x64 hoặc Windows 11 ARM64** — dán vào một cửa sổ PowerShell thông thường:
 
 ```powershell
-irm https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.ps1 | iex
+irm https://raw.githubusercontent.com/MarioAlbertoDarrigo/LezioniPrivate/main/setup.ps1 | iex
 ```
 
 **Linux hoặc macOS** — chạy bằng tài khoản người dùng của chính bạn:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MarioAlbertoDarrigo/LezioniPrivate/main/setup.sh | bash
 ```
 
 Trình cài đặt sẽ tải bản phát hành mới nhất, kiểm tra mã băm SHA-256 của nó, đề xuất các thành phần phụ thuộc còn thiếu và tùy chọn khởi động cùng lúc đăng nhập, rồi mở trang cài đặt tại <http://127.0.0.1:8765>. Nó cũng có thể cài ứng dụng Android qua USB.
@@ -102,7 +102,7 @@ Hãy đọc các script trước khi chạy chúng: [Windows](../setup.ps1) · [
 
 | USB | Chỉ Wi-Fi |
 |---|---|
-| Bật **Tùy chọn nhà phát triển → Gỡ lỗi USB**, cắm cáp dữ liệu và chấp nhận lời nhắc cấp quyền trên điện thoại. Để trình cài đặt cài ứng dụng, hoặc dùng **Cài ứng dụng điện thoại** trong **Cài đặt → Chung → Kết nối điện thoại** (hiển thị khi điện thoại chưa có ứng dụng). | Cài APK từ [bản phát hành mới nhất](https://github.com/ersinkoc/phonebox/releases/latest). Wi-Fi mặc định đang tắt: mở trang cài đặt (biểu tượng khay hệ thống, hoặc `http://127.0.0.1:8765`), bật **Chung → Wi-Fi & Tailscale → Để điện thoại kết nối mà không cần cáp USB**, bấm **Lưu**, rồi bấm **Khởi động lại để áp dụng** ở phía trên. Chọn **Ghép nối điện thoại qua Wi-Fi**, quét mã QR ghép nối và xác nhận mã kiểm tra trùng khớp. |
+| Bật **Tùy chọn nhà phát triển → Gỡ lỗi USB**, cắm cáp dữ liệu và chấp nhận lời nhắc cấp quyền trên điện thoại. Để trình cài đặt cài ứng dụng, hoặc dùng **Cài ứng dụng điện thoại** trong **Cài đặt → Chung → Kết nối điện thoại** (hiển thị khi điện thoại chưa có ứng dụng). | Cài APK từ [bản phát hành mới nhất](https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/latest). Wi-Fi mặc định đang tắt: mở trang cài đặt (biểu tượng khay hệ thống, hoặc `http://127.0.0.1:8765`), bật **Chung → Wi-Fi & Tailscale → Để điện thoại kết nối mà không cần cáp USB**, bấm **Lưu**, rồi bấm **Khởi động lại để áp dụng** ở phía trên. Chọn **Ghép nối điện thoại qua Wi-Fi**, quét mã QR ghép nối và xác nhận mã kiểm tra trùng khớp. |
 | Đánh thức và mở bảng điều khiển khi kết nối; hỗ trợ cập nhật ứng dụng qua adb. | Không cần adb hay tùy chọn nhà phát triển; chạm vào thông báo cập nhật trên bảng điều khiển để cập nhật ứng dụng qua Wi-Fi. |
 
 Ứng dụng điện thoại không có trên bất kỳ cửa hàng ứng dụng nào; nó chỉ được cung cấp qua các bản phát hành của kho này. Nó chạy trên Android 5.0
@@ -120,12 +120,12 @@ Vuốt, chạm vào các chấm chỉ trang hoặc dùng phím âm lượng củ
 <details>
 <summary><b>Các cách cài đặt khác</b></summary>
 
-- **Tải thủ công:** giải nén agent dành cho hệ điều hành của bạn từ [trang phát hành](https://github.com/ersinkoc/phonebox/releases/latest)
+- **Tải thủ công:** giải nén agent dành cho hệ điều hành của bạn từ [trang phát hành](https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/latest)
   và chạy nó. Cài APK lên điện thoại. Mã kiểm tra và thông tin nguồn gốc bản dựng đi kèm với các tệp của bản phát hành.
 - **Scoop (Windows):**
 
   ```powershell
-  scoop bucket add phonebox https://github.com/ersinkoc/phonebox
+  scoop bucket add phonebox https://github.com/MarioAlbertoDarrigo/LezioniPrivate
   scoop install main/adb phonebox/phonebox
   ```
 
@@ -255,7 +255,7 @@ Ký mã miễn phí do [SignPath.io](https://about.signpath.io/) cung cấp, ch�
 
 Những người đã thử nghiệm PhoneBox trên phần cứng của chính họ:
 
-- [anandyakshit](https://github.com/anandyakshit): hỗ trợ Android 7, trên một chiếc điện thoại Android 7.1.1 ([#73](https://github.com/ersinkoc/phonebox/issues/73)).
+- [anandyakshit](https://github.com/anandyakshit): hỗ trợ Android 7, trên một chiếc điện thoại Android 7.1.1 ([#73](https://github.com/MarioAlbertoDarrigo/LezioniPrivate/issues/73)).
 
 ## Nhà tài trợ
 
@@ -275,11 +275,11 @@ Những người đã thử nghiệm PhoneBox trên phần cứng của chính h
 
 ## Lịch sử ngôi sao
 
-<a href="https://www.star-history.com/#ersinkoc/phonebox&Date">
+<a href="https://www.star-history.com/#MarioAlbertoDarrigo/LezioniPrivate&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ersinkoc/phonebox&type=Date&theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ersinkoc/phonebox&type=Date">
-    <img alt="Lịch sử ngôi sao của ersinkoc/phonebox" src="https://api.star-history.com/svg?repos=ersinkoc/phonebox&type=Date">
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=MarioAlbertoDarrigo/LezioniPrivate&type=Date&theme=dark">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=MarioAlbertoDarrigo/LezioniPrivate&type=Date">
+    <img alt="Lịch sử ngôi sao của MarioAlbertoDarrigo/LezioniPrivate" src="https://api.star-history.com/svg?repos=MarioAlbertoDarrigo/LezioniPrivate&type=Date">
   </picture>
 </a>
 

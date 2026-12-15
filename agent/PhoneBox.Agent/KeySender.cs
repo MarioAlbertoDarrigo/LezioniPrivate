@@ -311,7 +311,7 @@ public static class KeySender
     private static (ToolRun, string) RunProcess(string tool, string[] args, TimeSpan timeout, CancellationToken ct)
     {
         if (FindTool(tool) is not { } path) return (ToolRun.Missing, "");
-        var psi = new System.Diagnostics.ProcessStartInfo(path);
+        var psi = ToolProcess.CreateLocalStartInfo(path);
         foreach (var a in args) psi.ArgumentList.Add(a);
         try
         {

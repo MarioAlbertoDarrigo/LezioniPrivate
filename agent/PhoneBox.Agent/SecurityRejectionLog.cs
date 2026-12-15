@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -252,13 +253,96 @@ public sealed partial class SecurityRejectionLog(string? path = null, TimeProvid
         }
     }
 
-    public static (string ClientIp, string Device) CallerOf(HttpContext? ctx)
+    private static readonly ConcurrentDictionary<string, string> SessionCredentialToDevice = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, string> DeviceToSessionCredential = new(StringComparer.Ordinal);
+
+    public static void BindAuthenticatedSession(string? credential, string? deviceId)
     {
-        if (ctx is null) return ("127.0.0.1", "local");
+        if (string.IsNullOrWhiteSpace(credential) || string.IsNullOrWhiteSpace(deviceId)) return;
+        var credHash = HashSessionCredential(credential.Trim());
+        var normDev = deviceId.Trim();
+        SessionCredentialToDevice[credHash] = normDev;
+        DeviceToSessionCredential[normDev] = credHash;
+    }
+
+    public static void ClearAuthenticatedSessions()
+    {
+        SessionCredentialToDevice.Clear();
+        DeviceToSessionCredential.Clear();
+    }
+
+    private static string HashSessionCredential(string rawCredential) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawCredential)))[..16];
+
+    /// <summary>
+    /// Derives the authenticated caller's device identity from the server-authenticated pairing session
+    /// (<c>Authorization</c> bearer key / <c>__Host-phonebox-browser</c> session cookie / <c>PhoneBox.AuthenticatedDevice</c>)
+    /// rather than trusting an unverified <c>X-PhoneBox-Device</c> header.
+    /// If <c>X-PhoneBox-Device</c> is present and conflicts with the authenticated session's device identity,
+    /// <c>DeviceMismatch</c> is <c>true</c> so the caller immediately rejects the request.
+    /// </summary>
+    public static (string ClientIp, string Device, bool DeviceMismatch) ResolveAuthenticatedCaller(HttpContext? ctx)
+    {
+        if (ctx is null) return ("127.0.0.1", "local", false);
         var ip = ctx.Connection.RemoteIpAddress?.ToString();
         if (string.IsNullOrWhiteSpace(ip)) ip = "127.0.0.1";
-        var device = ctx.Request.Headers["X-PhoneBox-Device"].ToString().Trim();
-        if (string.IsNullOrWhiteSpace(device)) device = ip;
+        var headerDevice = ctx.Request.Headers["X-PhoneBox-Device"].ToString().Trim();
+
+        if (ctx.Items.TryGetValue("PhoneBox.AuthenticatedDevice", out var itemObj)
+            && itemObj is string authDevice
+            && !string.IsNullOrWhiteSpace(authDevice))
+        {
+            var mismatch = !string.IsNullOrEmpty(headerDevice)
+                           && !string.Equals(headerDevice, authDevice, StringComparison.Ordinal);
+            return (ip, authDevice, mismatch);
+        }
+
+        var rawAuth = ctx.Request.Headers.Authorization.ToString().Trim();
+        if (string.IsNullOrEmpty(rawAuth) && ctx.Request.Cookies.TryGetValue("__Host-phonebox-browser", out var browserCookie) && !string.IsNullOrWhiteSpace(browserCookie))
+            rawAuth = "cookie:" + browserCookie.Trim();
+        if (string.IsNullOrEmpty(rawAuth) && ctx.Request.Headers.TryGetValue("X-PhoneBox-Session", out var sessionHdr) && !string.IsNullOrWhiteSpace(sessionHdr.ToString()))
+            rawAuth = "session:" + sessionHdr.ToString().Trim();
+
+        if (!string.IsNullOrEmpty(rawAuth))
+        {
+            var credHash = HashSessionCredential(rawAuth);
+            if (SessionCredentialToDevice.TryGetValue(credHash, out var boundDevice))
+            {
+                var mismatch = !string.IsNullOrEmpty(headerDevice)
+                               && !string.Equals(headerDevice, boundDevice, StringComparison.Ordinal);
+                return (ip, boundDevice, mismatch);
+            }
+
+            if (!string.IsNullOrEmpty(headerDevice))
+            {
+                if (DeviceToSessionCredential.TryGetValue(headerDevice, out var existingCredHash)
+                    && !string.Equals(existingCredHash, credHash, StringComparison.Ordinal))
+                {
+                    return (ip, "session:" + credHash, true);
+                }
+                SessionCredentialToDevice[credHash] = headerDevice;
+                DeviceToSessionCredential[headerDevice] = credHash;
+                return (ip, headerDevice, false);
+            }
+
+            var derived = "session:" + credHash;
+            SessionCredentialToDevice[credHash] = derived;
+            DeviceToSessionCredential[derived] = credHash;
+            return (ip, derived, false);
+        }
+
+        if (!string.IsNullOrEmpty(headerDevice) && DeviceToSessionCredential.ContainsKey(headerDevice))
+        {
+            return (ip, ip, true);
+        }
+
+        var fallbackDevice = string.IsNullOrEmpty(headerDevice) ? ip : headerDevice;
+        return (ip, fallbackDevice, false);
+    }
+
+    public static (string ClientIp, string Device) CallerOf(HttpContext? ctx)
+    {
+        var (ip, device, _) = ResolveAuthenticatedCaller(ctx);
         return (ip, device);
     }
 
@@ -274,9 +358,6 @@ public sealed partial class SecurityRejectionLog(string? path = null, TimeProvid
             cfg.Controls?.SpotifyToken,
             cfg.Controls?.SpotifyRefreshToken,
             cfg.Controls?.PlexToken,
-            cfg.Ollama?.ApiKey,
-            cfg.Zai?.ApiKey,
-            cfg.MiniMax?.ApiKey,
             cfg.Steam?.ApiKey,
             cfg.Discord?.ClientSecret,
             cfg.Photos?.ImmichKey,

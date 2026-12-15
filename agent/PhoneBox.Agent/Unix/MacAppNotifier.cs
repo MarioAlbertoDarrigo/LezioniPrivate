@@ -211,7 +211,7 @@ internal sealed class MacAppNotifier : IMacNotifier, IWarmable, IDisposable
 
     private static async Task<(int Exit, string Output)> RunTool(string file, IReadOnlyList<string> args, string? stdin, TimeSpan timeout, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(file);
+        var psi = ToolProcess.CreateLocalStartInfo(file);
         foreach (var a in args) psi.ArgumentList.Add(a);
         var result = await ToolProcess.RunAsync(psi, timeout, ct, stdin);
         return (result.ExitCode, result.Output + result.Error);

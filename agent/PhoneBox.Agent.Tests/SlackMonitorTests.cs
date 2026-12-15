@@ -33,6 +33,7 @@ public sealed class SlackMonitorTests : IDisposable
     private static string Json(bool enabled = true, string? token = Token, bool widget = true, bool pageEnabled = true, bool text = true, bool toast = false) =>
         JsonSerializer.Serialize(new
         {
+            enableOptionalInternetFeatures = true,
             slack = new { enabled, token },
             // the agent keeps one page on, so the widget's page is the second one
             pages = new[]

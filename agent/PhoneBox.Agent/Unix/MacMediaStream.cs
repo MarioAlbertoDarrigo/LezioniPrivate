@@ -323,17 +323,12 @@ internal sealed class MacMediaStream : IDisposable, IAsyncDisposable
             loadedPath ?? (fileExists is null ? TryReadLoadedDylibPath : null));
         if (dylib is null) return null;
 
-        var start = new ProcessStartInfo(PerlPath)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardInputEncoding = Utf8NoBom,
-            StandardOutputEncoding = Utf8NoBom,
-            WorkingDirectory = AppPaths.NeutralCwd,
-        };
+        var start = ToolProcess.CreateLocalStartInfo(PerlPath,
+            useShellExecute: false, createNoWindow: true,
+            redirectStandardInput: true, redirectStandardOutput: true, redirectStandardError: true,
+            workingDirectory: AppPaths.NeutralCwd);
+        start.StandardInputEncoding = Utf8NoBom;
+        start.StandardOutputEncoding = Utf8NoBom;
         start.ArgumentList.Add("-MDynaLoader");
         start.ArgumentList.Add("-e");
         start.ArgumentList.Add(PerlLoader);
@@ -348,7 +343,7 @@ internal sealed class MacMediaStream : IDisposable, IAsyncDisposable
         Process? process = null;
         try
         {
-            process = Process.Start(start);
+            process = ToolProcess.StartLocalProcess(start);
             if (process is null) return null;
             _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
             return new(

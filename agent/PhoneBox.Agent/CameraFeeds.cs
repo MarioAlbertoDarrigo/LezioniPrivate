@@ -128,7 +128,7 @@ public sealed partial class CameraFeeds : IDisposable
         // ffmpeg's gdigrab is Windows only; the tests pick either way
         _desktopSupported = desktopSupported ?? OperatingSystem.IsWindows();
         _log = log;
-        _launch = launch ?? ((ffmpeg, source, onFrame) => FfmpegRun.Start(ffmpeg, source, onFrame));
+        _launch = launch ?? ((ffmpeg, source, onFrame) => FfmpegRun.Start(ffmpeg, source, onFrame, () => NetworkGuard.IsInternetAllowed(_config.Get())));
         _now = now ?? (() => Environment.TickCount64);
         _findFfmpeg = findFfmpeg ?? (() => FindFfmpeg(_config.Get().Cameras.Ffmpeg));
         _timer = new System.Threading.Timer(_ => { try { Tick(); } catch (Exception ex) { _log.LogDebug("camera: {Msg}", ex.Message); } }, null,
@@ -379,6 +379,17 @@ public sealed partial class CameraFeeds : IDisposable
 
     private void StartLocked(Feed feed, long now)
     {
+        if (feed.Source.Kind == RtspKind)
+        {
+            if (!NetworkGuard.CanConnectRtspAsync(_config.Get(), feed.Source.Url).GetAwaiter().GetResult())
+            {
+                feed.Run = null;
+                feed.State = "unreachable";
+                feed.Backoff = Math.Min(MaxBackoffMs, feed.Backoff == 0 ? 2000 : feed.Backoff * 2);
+                feed.RetryAt = now + feed.Backoff;
+                return;
+            }
+        }
         var ffmpeg = _findFfmpeg();
         if (ffmpeg is null) { feed.State = "no-ffmpeg"; feed.RetryAt = now + 10_000; return; }
         try
@@ -537,62 +548,128 @@ internal sealed class JpegSplitter(Action<byte[]> onFrame, int maxBytes = JpegSp
 internal sealed class FfmpegRun : ICameraRun
 {
     private readonly Process _p;
+    private readonly IDisposable? _relay;
     private readonly Queue<string> _errors = new();
     private volatile bool _disposed;
     private Task _stdout = Task.CompletedTask, _stderr = Task.CompletedTask;
 
-    private FfmpegRun(Process p) => _p = p;
+    private FfmpegRun(Process p, IDisposable? relay = null)
+    {
+        _p = p;
+        _relay = relay;
+    }
 
     /// <summary>Only once both pipes are read to the end, so the last error line is in before the run counts as over.</summary>
     public bool HasEnded => _disposed || (_stdout.IsCompleted && _stderr.IsCompleted);
     public string? LastError { get { lock (_errors) return _errors.Count == 0 ? null : string.Join(" | ", _errors); } }
 
-    public static FfmpegRun Start(string ffmpeg, CameraSource source, Action<byte[]> onFrame) =>
-        Start(ffmpeg, CameraFeeds.Arguments(source), onFrame);
+    public static FfmpegRun Start(
+        string ffmpeg,
+        CameraSource source,
+        Action<byte[]> onFrame,
+        Func<bool>? allowInternet = null,
+        Func<ProcessStartInfo, Process?>? processStarter = null) =>
+        Start(ffmpeg, CameraFeeds.Arguments(source), onFrame, allowInternet, processStarter);
 
     /// <summary>ffmpeg with the arguments given (a Bambu printer's camera stream needs its own).</summary>
-    public static FfmpegRun Start(string ffmpeg, IEnumerable<string> args, Action<byte[]> onFrame)
+    public static FfmpegRun Start(
+        string ffmpeg,
+        IEnumerable<string> args,
+        Action<byte[]> onFrame,
+        Func<bool>? allowInternet = null,
+        Func<ProcessStartInfo, Process?>? processStarter = null)
     {
-        var psi = new ProcessStartInfo(ffmpeg)
+        var rawArgs = args.ToList();
+        NetworkGuard.RtspLoopbackRelay? relay = null;
+        try
         {
-            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false,
-            UseShellExecute = false, CreateNoWindow = true,
-        };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        var p = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg did not start");
-        if (OperatingSystem.IsWindows()) JobObject.Track(p); // ends with the agent, even if the agent is killed
-        var run = new FfmpegRun(p);
-        run._stdout = Task.Run(async () =>
-        {
-            var split = new JpegSplitter(onFrame);
-            var buf = new byte[64 * 1024];
-            try
+            var inputIdx = rawArgs.IndexOf("-i");
+            if (inputIdx >= 0 && inputIdx + 1 < rawArgs.Count)
             {
-                int n;
-                while ((n = await p.StandardOutput.BaseStream.ReadAsync(buf)) > 0) split.Push(buf.AsSpan(0, n));
-            }
-            catch { }
-        });
-        // drained all the time: ffmpeg blocks once a full pipe isn't read
-        run._stderr = Task.Run(async () =>
-        {
-            try
-            {
-                while (await p.StandardError.ReadLineAsync() is { } line)
+                var inputTarget = rawArgs[inputIdx + 1];
+                if (inputTarget.StartsWith("rtsp://", StringComparison.OrdinalIgnoreCase)
+                    || inputTarget.StartsWith("rtsps://", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (line.Length == 0) continue;
-                    // kept whole (an address is at most 2048 characters): cutting it before Mask could leave half a password
-                    lock (run._errors) { run._errors.Enqueue(line.Length > 8192 ? line[..8192] : line); while (run._errors.Count > 3) run._errors.Dequeue(); }
+                    var skipTlsVerify = false;
+                    var tlsVerifyIdx = rawArgs.IndexOf("-tls_verify");
+                    if (tlsVerifyIdx >= 0)
+                    {
+                        skipTlsVerify = tlsVerifyIdx + 1 < rawArgs.Count && rawArgs[tlsVerifyIdx + 1] == "0";
+                        if (tlsVerifyIdx + 1 < rawArgs.Count) rawArgs.RemoveAt(tlsVerifyIdx + 1);
+                        rawArgs.RemoveAt(tlsVerifyIdx);
+                    }
+
+                    var allow = allowInternet?.Invoke() ?? NetworkGuard.IsInternetAllowed(null);
+                    relay = NetworkGuard.RtspLoopbackRelay.StartAsync(inputTarget, allow, skipTlsVerify).GetAwaiter().GetResult();
+
+                    // Recompute -i index after removing -tls_verify and rewrite to loopback relay URL
+                    var rtspTransportIdx = rawArgs.IndexOf("-rtsp_transport");
+                    if (rtspTransportIdx >= 0 && rtspTransportIdx + 1 < rawArgs.Count)
+                        rawArgs[rtspTransportIdx + 1] = "tcp";
+
+                    inputIdx = rawArgs.IndexOf("-i");
+                    rawArgs[inputIdx + 1] = relay.LocalRtspUrl;
+
+                    if (!rawArgs.Contains("-protocol_whitelist"))
+                    {
+                        rawArgs.Insert(inputIdx, "file,pipe,tcp,rtp,rtsp,crypto,data");
+                        rawArgs.Insert(inputIdx, "-protocol_whitelist");
+                    }
                 }
             }
-            catch { }
-        });
-        return run;
+
+            var psi = NetworkGuard.CreateGuardedMediaStartInfo(ffmpeg, rawArgs);
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.RedirectStandardInput = false;
+
+            if (processStarter is not null)
+            {
+                var testProc = processStarter(psi) ?? throw new InvalidOperationException("ffmpeg did not start");
+                return new FfmpegRun(testProc, relay);
+            }
+
+            var p = NetworkGuard.StartGuardedMediaProcess(psi) ?? throw new InvalidOperationException("ffmpeg did not start");
+            if (OperatingSystem.IsWindows()) JobObject.Track(p); // ends with the agent, even if the agent is killed
+            var run = new FfmpegRun(p, relay);
+            run._stdout = Task.Run(async () =>
+            {
+                var split = new JpegSplitter(onFrame);
+                var buf = new byte[64 * 1024];
+                try
+                {
+                    int n;
+                    while ((n = await p.StandardOutput.BaseStream.ReadAsync(buf)) > 0) split.Push(buf.AsSpan(0, n));
+                }
+                catch { }
+            });
+            // drained all the time: ffmpeg blocks once a full pipe isn't read
+            run._stderr = Task.Run(async () =>
+            {
+                try
+                {
+                    while (await p.StandardError.ReadLineAsync() is { } line)
+                    {
+                        if (line.Length == 0) continue;
+                        // kept whole (an address is at most 2048 characters): cutting it before Mask could leave half a password
+                        lock (run._errors) { run._errors.Enqueue(line.Length > 8192 ? line[..8192] : line); while (run._errors.Count > 3) run._errors.Dequeue(); }
+                    }
+                }
+                catch { }
+            });
+            return run;
+        }
+        catch
+        {
+            relay?.Dispose();
+            throw;
+        }
     }
 
     public void Dispose()
     {
         _disposed = true;
+        try { _relay?.Dispose(); } catch { }
         try { if (!_p.HasExited) _p.Kill(entireProcessTree: true); } catch { }
         _p.Dispose();
     }

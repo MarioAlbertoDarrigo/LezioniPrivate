@@ -107,18 +107,17 @@ test('a system theme change repaints the widgets in place', async ({ page }) => 
     theme: 'system', native: 'dark',
     widgets: [
       at('mem', 'meters', 0, 0), at('ram', 'stat', 3, 0, { metric: 'ram' }), at('gauge', 'gauge', 6, 0, { metric: 'ram' }),
-      at('chart', 'chart', 9, 0, { metrics: ['ram'] }), at('gpu', 'gpu', 0, 3), at('ring', 'quotaring', 3, 3, { provider: 'claude' }),
-      at('quotas', 'quotas', 6, 3), at('stack', 'stack', 9, 3, { widgets: [{ type: 'gauge', options: { metric: 'ram' } }], interval: 0 }),
+      at('chart', 'chart', 9, 0, { metrics: ['ram'] }), at('gpu', 'gpu', 0, 3),
+      at('stack', 'stack', 9, 3, { widgets: [{ type: 'gauge', options: { metric: 'ram' } }], interval: 0 }),
     ],
   });
   await expect(page.locator('.w-meters .meter').first()).toBeVisible();
-  await expect(page.locator('.w-quotas .q-card').first()).toBeVisible();
   const colors = () => page.evaluate(() => {
     const of = (selector, name) => document.querySelector(selector).style.getPropertyValue(name).trim();
     return {
       meters: of('#pager .w-meters', '--c'), stat: of('#pager .w-stat', '--c'), gauge: of('#pager > * .w-gauge:not(.stack-item *)', '--q'),
-      chart: of('#pager .w-chart', '--c'), gpu: of('#pager .w-gpu', '--c'), ring: of('#pager .w-quotaring', '--q'),
-      quotas: of('#pager .w-quotas .q-card', '--q'), stacked: of('#pager .stack-item .w-gauge', '--q'),
+      chart: of('#pager .w-chart', '--c'), gpu: of('#pager .w-gpu', '--c'),
+      stacked: of('#pager .stack-item .w-gauge', '--q'),
     };
   });
   const dark = await colors();
@@ -129,8 +128,6 @@ test('a system theme change repaints the widgets in place', async ({ page }) => 
   await expect(page.locator('body')).toHaveAttribute('data-theme', 'white');
   const light = await colors();
   expect(light).toMatchObject({ meters: '#6740a2', stat: '#6740a2', gauge: '#6740a2', chart: '#6740a2', gpu: '#4a6810', stacked: '#6740a2' });
-  expect(light.ring).not.toBe(dark.ring);
-  expect(light.quotas).not.toBe(dark.quotas);
   // the same elements: nothing was rebuilt, not even by the next layout pass (a settings reload runs one)
   await page.evaluate(async () => (await import('./main.js')).buildLayout());
   expect(await page.evaluate(() => window.__widgets.every((box) => box.isConnected))).toBe(true);

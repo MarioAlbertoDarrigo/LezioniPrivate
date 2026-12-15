@@ -701,11 +701,42 @@ class MainActivity : Activity(), SensorEventListener {
         val context = pairingContext()
         val info = link.connectionInfo()
         if (info == null) {
-            AlertDialog.Builder(this).setTitle(context.getString(R.string.conn_title)).setMessage(context.getString(R.string.conn_not_paired))
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            var notPairedDialog: AlertDialog? = null
+            val body = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(pad, pad / 2, pad, 0)
+                addView(TextView(context).apply {
+                    text = context.getString(R.string.conn_not_paired)
+                })
+                addView(TextView(context).apply {
+                    text = context.getString(R.string.pair_apk_ci_note)
+                    alpha = 0.8f
+                    setPadding(0, pad / 2, 0, pad / 4)
+                })
+                addView(android.widget.Button(this@MainActivity).apply {
+                    text = context.getString(R.string.pair_manual_button)
+                    isAllCaps = false
+                    setOnClickListener { notPairedDialog?.dismiss(); showManualPairingDialog() }
+                })
+                addView(android.widget.Button(this@MainActivity).apply {
+                    text = context.getString(R.string.pair_paste)
+                    isAllCaps = false
+                    setOnClickListener { notPairedDialog?.dismiss(); pastePairingLink() }
+                })
+                addView(android.widget.Button(this@MainActivity).apply {
+                    text = context.getString(R.string.licenses_button)
+                    isAllCaps = false
+                    setOnClickListener { notPairedDialog?.dismiss(); showLicensesDialog() }
+                })
+            }
+            AlertDialog.Builder(this).setTitle(context.getString(R.string.conn_title))
+                .setView(android.widget.ScrollView(this).apply { addView(body) })
                 .setPositiveButton(context.getString(R.string.ok), null)
-                .setNeutralButton(context.getString(R.string.pair_paste)) { _, _ -> pastePairingLink() }
+                .setNeutralButton(context.getString(R.string.pair_manual_short)) { _, _ -> showManualPairingDialog() }
+                .setNegativeButton(context.getString(R.string.licenses_short)) { _, _ -> showLicensesDialog() }
                 .setOnDismissListener { hideSystemUi() }.show().pairingButtons(context)
-                .also { it.getButton(AlertDialog.BUTTON_NEUTRAL)?.isAllCaps = false }
+                .also { notPairedDialog = it; it.getButton(AlertDialog.BUTTON_NEUTRAL)?.isAllCaps = false }
             return
         }
         val none = context.getString(R.string.conn_none)
@@ -744,9 +775,19 @@ class MainActivity : Activity(), SensorEventListener {
         var settings: AlertDialog? = null
         // pairing another computer without a camera: the buttons of this dialog are all taken, so this one sits in the body
         body.addView(android.widget.Button(this).apply {
+            text = context.getString(R.string.pair_manual_button)
+            isAllCaps = false
+            setOnClickListener { settings?.dismiss(); showManualPairingDialog() }
+        })
+        body.addView(android.widget.Button(this).apply {
             text = context.getString(R.string.pair_paste)
             isAllCaps = false
             setOnClickListener { settings?.dismiss(); pastePairingLink() }
+        })
+        body.addView(android.widget.Button(this).apply {
+            text = context.getString(R.string.licenses_button)
+            isAllCaps = false
+            setOnClickListener { settings?.dismiss(); showLicensesDialog() }
         })
         AlertDialog.Builder(this)
             .setTitle(context.getString(R.string.conn_title))
@@ -773,6 +814,125 @@ class MainActivity : Activity(), SensorEventListener {
             .show()
             .pairingButtons(context)
             .also { settings = it; it.getButton(AlertDialog.BUTTON_NEUTRAL)?.isAllCaps = false }
+    }
+
+    internal fun readLicenseTexts(): Pair<String, String> {
+        val license = runCatching { assets.open("LICENSE").bufferedReader(Charsets.UTF_8).use { it.readText() } }
+            .getOrDefault(FALLBACK_LICENSE)
+        val notice = runCatching { assets.open("NOTICE").bufferedReader(Charsets.UTF_8).use { it.readText() } }
+            .getOrDefault(FALLBACK_NOTICE)
+        return license to notice
+    }
+
+    internal fun openSourceLicensesText(): String {
+        val (license, notice) = readLicenseTexts()
+        return "$notice\n\n--------------------------------------------------------------------------------\n\n$license"
+    }
+
+    internal fun showLicensesDialog() {
+        if (isFinishing || isDestroyed) return
+        val context = pairingContext()
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val tv = TextView(context).apply {
+            text = openSourceLicensesText()
+            textSize = 13f
+            setPadding(pad, pad / 2, pad, pad / 2)
+            setTextIsSelectable(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(context.getString(R.string.licenses_button))
+            .setView(android.widget.ScrollView(this).apply { addView(tv) })
+            .setPositiveButton(context.getString(R.string.ok), null)
+            .setOnDismissListener { hideSystemUi() }
+            .show()
+            .pairingButtons(context)
+    }
+
+    internal fun showManualPairingDialog(prefillHostPort: String? = null) {
+        if (isFinishing || isDestroyed) return
+        val context = pairingContext()
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val hostInput = android.widget.EditText(this).apply {
+            setText(prefillHostPort?.takeIf { it.isNotBlank() } ?: link.defaultManualHostPort())
+            hint = "10.0.2.2:51820 / 192.168.1.10:8766"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val codeInput = android.widget.EditText(this).apply {
+            hint = "ABCD-EFGH (8 caratteri)"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val body = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(TextView(context).apply { text = context.getString(R.string.pair_manual_host_label) })
+            addView(hostInput)
+            addView(TextView(context).apply {
+                text = context.getString(R.string.pair_manual_code_label)
+                setPadding(0, pad / 2, 0, 0)
+            })
+            addView(codeInput)
+            addView(TextView(context).apply {
+                text = context.getString(R.string.pair_apk_ci_note)
+                alpha = 0.75f
+                textSize = 12f
+                setPadding(0, pad / 2, 0, 0)
+            })
+        }
+        AlertDialog.Builder(this)
+            .setTitle(context.getString(R.string.pair_title))
+            .setView(android.widget.ScrollView(this).apply { addView(body) })
+            .setPositiveButton(context.getString(R.string.pair_positive)) { _, _ ->
+                pairManual(hostInput.text.toString(), codeInput.text.toString(), context)
+            }
+            .setNegativeButton(context.getString(R.string.pair_negative), null)
+            .setOnDismissListener { hideSystemUi() }
+            .show()
+            .pairingButtons(context)
+    }
+
+    private fun pairManual(hostPort: String, manualCode: String, context: Context) {
+        Toast.makeText(context, context.getString(R.string.pair_progress, hostPort.trim().ifEmpty { "PC" }), Toast.LENGTH_SHORT).show()
+        Thread {
+            when (val stage = link.beginManualPairing(hostPort, manualCode)) {
+                is AgentLink.ManualStageResult.ReadyToConfirm -> runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    confirmManualSas(stage.pending, context)
+                }
+                is AgentLink.ManualStageResult.Failed -> runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    AlertDialog.Builder(this).setTitle(context.getString(R.string.pair_failed_title)).setMessage(stage.failure.message(context))
+                        .setPositiveButton(context.getString(R.string.ok), null).setOnDismissListener { hideSystemUi() }.show().pairingButtons(context)
+                }
+            }
+        }.start()
+    }
+
+    internal fun confirmManualSas(pending: AgentLink.PendingManualPair, context: Context) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(context.getString(R.string.pair_title))
+            .setMessage(context.getString(R.string.pair_sas_message, pending.sasCode, pending.pcName, "${pending.host}:${pending.port}"))
+            .setPositiveButton(context.getString(R.string.pair_positive)) { _, _ ->
+                Thread {
+                    val problem = link.confirmManualPairing(pending)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (problem == null) {
+                            Toast.makeText(context, context.getString(R.string.pair_done, link.pairedPc() ?: pending.pcName), Toast.LENGTH_LONG).show()
+                            stream.stop(); if (resumed) stream.start(); if (hasWeb) web.reload()
+                        } else {
+                            AlertDialog.Builder(this).setTitle(context.getString(R.string.pair_failed_title)).setMessage(problem.message(context))
+                                .setPositiveButton(context.getString(R.string.ok), null).setOnDismissListener { hideSystemUi() }.show().pairingButtons(context)
+                        }
+                    }
+                }.start()
+            }
+            .setNegativeButton(context.getString(R.string.pair_negative), null)
+            .setOnDismissListener { hideSystemUi() }
+            .show()
+            .pairingButtons(context)
     }
 
     private fun pair(pairing: AgentLink.PairLink, context: Context) {
@@ -1482,6 +1642,32 @@ class MainActivity : Activity(), SensorEventListener {
             if (ok(key)) runOnUiThread { showConnectionSettings() }
         }
 
+        /** Opens the manual pairing dialog (IP/host:port + 8-character one-time manual code). */
+        @JavascriptInterface
+        fun openManualPairing(key: String) {
+            if (ok(key)) runOnUiThread { showManualPairingDialog() }
+        }
+
+        /** Performs manual pairing directly with the given host:port and 8-character code. */
+        @JavascriptInterface
+        fun pairManual(key: String, hostPort: String, code: String) {
+            if (ok(key)) runOnUiThread { pairManual(hostPort, code, pairingContext()) }
+        }
+
+        /** Opens the native open-source licenses dialog showing LICENSE (Ersin KOÇ) and NOTICE (Ersin KOÇ & Mario Alberto D'Arrigo). */
+        @JavascriptInterface
+        fun openLicenses(key: String) {
+            if (ok(key)) runOnUiThread { showLicensesDialog() }
+        }
+
+        /** Returns the packaged LICENSE and NOTICE texts as JSON for the panel's licenses modal. */
+        @JavascriptInterface
+        fun licenses(key: String): String {
+            if (!ok(key)) return "{}"
+            val (license, notice) = readLicenseTexts()
+            return JSONObject().put("license", license).put("notice", notice).toString()
+        }
+
         /** Switches to another paired computer and reloads the panel from it. */
         @JavascriptInterface
         fun selectPc(key: String, id: String) {
@@ -1697,5 +1883,7 @@ class MainActivity : Activity(), SensorEventListener {
         private val PASSED_HEADERS = setOf("content-security-policy", "x-content-type-options")
         private val DOCUMENT_TYPES = setOf("text/html", "application/xhtml+xml", "image/svg+xml", "text/xml", "application/xml")
         private fun FORBIDDEN() = WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", NO_STORE, java.io.ByteArrayInputStream(ByteArray(0)))
+        private const val FALLBACK_LICENSE = "MIT License\n\nCopyright (c) 2026 Ersin KOÇ"
+        private const val FALLBACK_NOTICE = "PhoneBox\n========\n\nCopyright (c) Ersin KOÇ\nCopyright (c) 2026 Ersin KOÇ\nCopyright (c) 2026 Mario Alberto D'Arrigo"
     }
 }

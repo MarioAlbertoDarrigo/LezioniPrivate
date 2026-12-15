@@ -85,6 +85,8 @@ sleep 0.5
 echo "==> Installing to $app"
 mkdir -p "$app"
 cp -R "$tmp/." "$app/"
+[ -f "$root/LICENSE" ] && cp -f "$root/LICENSE" "$app/LICENSE"
+[ -f "$root/NOTICE" ] && cp -f "$root/NOTICE" "$app/NOTICE"
 chmod +x "$app/PhoneBoxAgent"
 if [ "$os" = osx ]; then codesign --force --deep --sign - "$app/PhoneBoxAgent" >/dev/null 2>&1 || true; fi # macOS refuses unsigned binaries it has quarantined
 

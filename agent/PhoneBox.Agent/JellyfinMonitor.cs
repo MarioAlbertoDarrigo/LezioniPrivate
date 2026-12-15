@@ -62,14 +62,15 @@ public sealed class JellyfinMonitor : IDisposable
     private volatile Read? _last;
     private volatile Lists? _lists;
 
-    public JellyfinMonitor(ConfigStore config, ILogger<JellyfinMonitor> log) : this(config, log, NewHandler(Dns.GetHostAddressesAsync)) { }
+    public JellyfinMonitor(ConfigStore config, ILogger<JellyfinMonitor> log)
+        : this(config, log, NewHandler(NetworkGuard.DefaultDnsResolveAsync, () => NetworkGuard.IsInternetAllowed(config.Get()))) { }
 
     internal JellyfinMonitor(ConfigStore config, ILogger<JellyfinMonitor> log, HttpMessageHandler handler, Func<long>? now = null, TimeSpan? limit = null)
     {
         _config = config;
         _log = log;
         // the deadline of each read covers the body too, which HttpClient.Timeout does not
-        _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        _http = NetworkGuard.WrapHttpClient(handler, timeout: Timeout.InfiniteTimeSpan);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
         _now = now ?? (() => Environment.TickCount64); // not the time of day: setting the clock back must not keep an old answer
         _limit = limit ?? TimeSpan.FromSeconds(8);
@@ -77,36 +78,37 @@ public sealed class JellyfinMonitor : IDisposable
 
     /// <summary>
     /// No redirects (one could carry the key to another host), no cookies, no proxy. Over http the key is readable on the
-    /// way, so a name must resolve to a local address, checked on the address that is connected to; https goes anywhere,
-    /// with the certificate checked as the system does.
+    /// way, so a name must resolve to a local address, checked on the address that is connected to; https goes anywhere
+    /// when optional internet features are enabled (or local addresses when disabled), with the certificate checked as the system does.
     /// </summary>
-    internal static SocketsHttpHandler NewHandler(Func<string, CancellationToken, Task<IPAddress[]>> resolve) => new()
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseProxy = false,
-        ConnectTimeout = TimeSpan.FromSeconds(5),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        AutomaticDecompression = DecompressionMethods.All,
-        ConnectCallback = async (ctx, ct) =>
-        {
-            var host = ctx.DnsEndPoint.Host;
-            List<IPAddress> addresses = ctx.InitialRequestMessage.RequestUri?.Scheme != "https" ? await KlipperMonitor.LocalAddressesAsync(host, resolve, ct)
-                : IPAddress.TryParse(host, out var literal) ? [literal] : [.. await resolve(host, ct)];
-            if (addresses.Count == 0) throw new SocketException((int)SocketError.HostNotFound);
-            for (var i = 0; ; i++)
+    internal static SocketsHttpHandler NewHandler(Func<string, CancellationToken, Task<IPAddress[]>> resolve, Func<bool>? allowInternet = null) =>
+        NetworkGuard.CreateCustomSocketsHttpHandler(
+            connectCallback: async (ctx, ct) =>
             {
-                var socket = new Socket(addresses[i].AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try
+                var host = ctx.DnsEndPoint.Host;
+                var isHttps = ctx.InitialRequestMessage.RequestUri?.Scheme == "https";
+                var allow = isHttps && (allowInternet?.Invoke() ?? false);
+                var resolver = resolve == NetworkGuard.DefaultDnsResolveAsync ? null : resolve;
+                var addresses = !allow
+                    ? await KlipperMonitor.LocalAddressesAsync(host, resolve, ct)
+                    : [.. await NetworkGuard.ResolveAddressesAsync(host, allowInternet: true, resolver, ct)];
+                if (addresses.Count == 0) throw new SocketException((int)SocketError.HostNotFound);
+                for (var i = 0; ; i++)
                 {
-                    await socket.ConnectAsync(new IPEndPoint(addresses[i], ctx.DnsEndPoint.Port), ct);
-                    return new NetworkStream(socket, ownsSocket: true);
+                    var ep = new IPEndPoint(addresses[i], ctx.DnsEndPoint.Port);
+                    var socket = NetworkGuard.CreateRawSocket(addresses[i].AddressFamily);
+                    try
+                    {
+                        NetworkGuard.RecordSocketConnect(ep);
+                        await socket.ConnectAsync(ep, ct);
+                        return NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
+                    }
+                    catch (SocketException) when (i < addresses.Count - 1) { socket.Dispose(); } // the next address
+                    catch { socket.Dispose(); throw; }
                 }
-                catch (SocketException) when (i < addresses.Count - 1) { socket.Dispose(); } // the next address
-                catch { socket.Dispose(); throw; }
-            }
-        },
-    };
+            },
+            connectTimeout: TimeSpan.FromSeconds(5),
+            pooledLifetime: TimeSpan.FromMinutes(5));
 
     // ---------------------------------------------------------------- what the phone gets
 
@@ -125,7 +127,7 @@ public sealed class JellyfinMonitor : IDisposable
     {
         var c = _config.Get();
         refused = Empty("off");
-        if (c.Jellyfin.Enabled && Wanted(c) is { } sections)
+        if (c.Jellyfin.Enabled && Wanted(c) is { } sections && NetworkGuard.IsAllowed(c, c.Jellyfin.Url))
         {
             if (JellyfinConfig.ParseServer(c.Jellyfin.Url) is { } server && JellyfinConfig.UsableKey(c.Jellyfin.ApiKey))
                 return new(new(server, c.Jellyfin.ApiKey!, c.Jellyfin.UserId), sections);
@@ -313,6 +315,7 @@ public sealed class JellyfinMonitor : IDisposable
     internal async Task<JellyfinTestResult> Test(JellyfinConfig? sent, CancellationToken ct)
     {
         if (sent is null || JellyfinConfig.ParseServer(sent.Url) is not { } server) return new(false, "config", []);
+        if (!await NetworkGuard.CanConnectAsync(_config.Get(), sent.Url, ct)) return new(false, "internetDisabled", []);
         if (JellyfinConfig.KeyFor(sent, _config.Get().Jellyfin) is not { } key) return new(false, "noKey", []);
         if (!JellyfinConfig.UsableKey(key)) return new(false, "auth", []);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -337,6 +340,8 @@ public sealed class JellyfinMonitor : IDisposable
     private async Task<(byte[] Data, string? Type)> Send(Settings s, string path, int max, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, new Uri(s.Server, path));
+        if (!await NetworkGuard.CanConnectAsync(_config.Get(), s.Server.ToString(), ct))
+            throw new NetworkGuard.NotLocalException();
         // the header Jellyfin documents; X-Emby-Token and a key in the address are its older ways, on their way out
         req.Headers.TryAddWithoutValidation("Authorization", $"MediaBrowser Token=\"{s.Key}\"");
         using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);

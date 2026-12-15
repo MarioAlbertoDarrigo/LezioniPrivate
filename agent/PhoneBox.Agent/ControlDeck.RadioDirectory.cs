@@ -42,15 +42,10 @@ internal static partial class RadioBrowserDirectory
 
     private static HttpClient CreateClient()
     {
-        var handler = new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            ConnectTimeout = TimeSpan.FromSeconds(5),
-            AllowAutoRedirect = false,
-            UseProxy = false,
-            ConnectCallback = ConnectPublicEndpointAsync,
-        };
-        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+        var handler = NetworkGuard.CreateCustomSocketsHttpHandler(
+            connectCallback: ConnectPublicEndpointAsync,
+            connectTimeout: TimeSpan.FromSeconds(5));
+        var http = NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(10));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         return http;
@@ -73,12 +68,12 @@ internal static partial class RadioBrowserDirectory
             {
                 using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 dnsCts.CancelAfter(TimeSpan.FromSeconds(2));
-                var ips = await Dns.GetHostAddressesAsync("all.api.radio-browser.info", dnsCts.Token);
+                var ips = await NetworkGuard.CurrentResolver("all.api.radio-browser.info", dnsCts.Token);
                 foreach (var ip in ips.Where(IsPublicIpAddress).Take(4))
                 {
                     try
                     {
-                        var entry = await Dns.GetHostEntryAsync(ip.ToString(), dnsCts.Token);
+                        var entry = await NetworkGuard.DefaultDnsGetHostEntryAsync(ip.ToString(), dnsCts.Token);
                         if (entry.HostName.EndsWith(".api.radio-browser.info", StringComparison.OrdinalIgnoreCase))
                             AddHost(entry.HostName);
                     }
@@ -157,6 +152,10 @@ internal static partial class RadioBrowserDirectory
     public static async Task<IReadOnlyList<RadioCountryInfo>> GetCountriesAsync(CancellationToken ct, HttpClient? client = null) =>
         ParseCountries(await GetDirectoryJsonAsync("countries?hidebroken=true", ct, client));
 
+    /// <summary>Fetches countries only when optional internet features are enabled; returns empty offline.</summary>
+    public static Task<IReadOnlyList<RadioCountryInfo>> GetCountriesIfAllowedAsync(AgentConfig cfg, CancellationToken ct, HttpClient? client = null) =>
+        !cfg.EnableOptionalInternetFeatures ? Task.FromResult<IReadOnlyList<RadioCountryInfo>>([]) : GetCountriesAsync(ct, client);
+
     /// <summary>Parses and deduplicates radio-browser.info country entries by ISO code.</summary>
     internal static IReadOnlyList<RadioCountryInfo> ParseCountries(string json)
     {
@@ -185,6 +184,11 @@ internal static partial class RadioBrowserDirectory
         var rel = $"stations/search?countrycode={Uri.EscapeDataString(cc)}&hidebroken=true&order=clickcount&reverse=true&limit={max * 2}";
         return ParseStations(await GetDirectoryJsonAsync(rel, ct, client), cc, max);
     }
+
+    /// <summary>Fetches stations by country only when optional internet features are enabled; returns empty offline.</summary>
+    public static Task<IReadOnlyList<RadioStationCandidate>> GetStationsByCountryIfAllowedAsync(
+        AgentConfig cfg, string countryCode, int limit, CancellationToken ct, HttpClient? client = null) =>
+        !cfg.EnableOptionalInternetFeatures ? Task.FromResult<IReadOnlyList<RadioStationCandidate>>([]) : GetStationsByCountryAsync(countryCode, limit, ct, client);
 
     /// <summary>Parses, validates against SSRF rules, and deduplicates radio station search results.</summary>
     internal static IReadOnlyList<RadioStationCandidate> ParseStations(string json, string countryCode, int max)
@@ -238,6 +242,11 @@ internal static partial class RadioBrowserDirectory
         });
         return await Task.WhenAll(tasks);
     }
+
+    /// <summary>Probes radio streams only when optional internet features are enabled; returns empty offline.</summary>
+    public static Task<IReadOnlyList<RadioCheckResult>> CheckStreamsIfAllowedAsync(
+        AgentConfig cfg, IReadOnlyList<RadioCheckItem> items, CancellationToken ct, HttpClient? client = null) =>
+        !cfg.EnableOptionalInternetFeatures ? Task.FromResult<IReadOnlyList<RadioCheckResult>>([]) : CheckStreamsAsync(items, ct, client);
 
     private static async Task<RadioCheckResult> ProbeSingleAsync(HttpClient http, RadioCheckItem item, CancellationToken ct)
     {
@@ -385,15 +394,15 @@ internal static partial class RadioBrowserDirectory
         var host = context.DnsEndPoint.Host;
         var addresses = IPAddress.TryParse(host, out var parsed)
             ? [parsed]
-            : await Dns.GetHostAddressesAsync(host, ct);
+            : await NetworkGuard.CurrentResolver(host, ct);
         var allowed = addresses.Where(IsPublicIpAddress).ToArray();
         if (allowed.Length == 0)
             throw new NonPublicAddressException();
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        var socket = NetworkGuard.CreateRawSocket(allowed[0].AddressFamily);
         try
         {
             await socket.ConnectAsync(allowed, context.DnsEndPoint.Port, ct);
-            return new NetworkStream(socket, ownsSocket: true);
+            return NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
         }
         catch
         {

@@ -448,10 +448,11 @@ public sealed partial class DiscordMonitor(ConfigStore config, ILogger<DiscordMo
         catch { return null; }
     }
 
-    internal Func<HttpClient> TokenHttp = () => new() { Timeout = TimeSpan.FromSeconds(15) }; // internal for tests
+    internal Func<HttpClient> TokenHttp = () => NetworkGuard.CreateHttpClient(() => true, timeout: TimeSpan.FromSeconds(15)); // internal for tests
 
     private async Task<Tokens?> Exchange(DiscordConfig cfg, Dictionary<string, string> form, CancellationToken ct, string? scope = null)
     {
+        if (!NetworkGuard.IsInternetAllowed(config.Get())) return null;
         form["client_id"] = cfg.ClientId!; form["client_secret"] = cfg.ClientSecret!;
         using var http = TokenHttp();
         using var res = await http.PostAsync("https://discord.com/api/oauth2/token", new FormUrlEncodedContent(form), ct);
@@ -486,7 +487,7 @@ public sealed partial class DiscordMonitor(ConfigStore config, ILogger<DiscordMo
     private readonly ConcurrentDictionary<string, (byte[] Data, string Type)> _images = new();
     private long _imageBytes; // guarded by _imageLock
     private readonly Lock _imageLock = new();
-    private static readonly HttpClient ImageHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private static readonly HttpClient ImageHttp = NetworkGuard.CreateHttpClient(() => true, timeout: TimeSpan.FromSeconds(10));
 
     /// <summary>Only icons and avatars the agent itself reported (a server's icon, a member of your current call or of a favourite voice channel) are served.</summary>
     internal bool IsKnownImage(string kind, string id, string hash)
@@ -504,7 +505,7 @@ public sealed partial class DiscordMonitor(ConfigStore config, ILogger<DiscordMo
     /// <summary>kind is "guild" or "user". Refused while Discord is off, for ids that are not in the current snapshot, and for anything that would not be a safe URL part.</summary>
     public async Task<(byte[] Data, string Type)?> ImageAsync(string kind, string id, string hash, CancellationToken ct)
     {
-        if (!config.Get().Discord.Enabled) return null;
+        if (!NetworkGuard.IsInternetAllowed(config.Get()) || !config.Get().Discord.Enabled) return null;
         if (kind is not ("guild" or "user") || id.Length is 0 or > 24 || !id.All(char.IsAsciiDigit)
             || hash.Length is 0 or > 64 || !hash.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) return null;
         if (!IsKnownImage(kind, id, hash)) return null;
@@ -940,11 +941,11 @@ public sealed partial class DiscordMonitor(ConfigStore config, ILogger<DiscordMo
             if (!File.Exists(path)) continue; // a socket is listed like a file; skips a connect per missing path
             // in a folder anyone can write (/tmp), another account could have made the socket to receive the handshake
             if (!isPrivate && await ownerOf(path, ct) != MyUid) continue;
-            var sock = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            var sock = NetworkGuard.CreateUnixDomainSocket();
             try
             {
                 await sock.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
-                return new NetworkStream(sock, true);
+                return NetworkGuard.WrapNetworkStream(sock, true);
             }
             catch (Exception ex)
             {
@@ -988,7 +989,7 @@ public sealed partial class DiscordMonitor(ConfigStore config, ILogger<DiscordMo
         return null;
 #else
         if (Sh.Which("stat") is not { } stat) return null;
-        var start = new System.Diagnostics.ProcessStartInfo(stat);
+        var start = ToolProcess.CreateLocalStartInfo(stat);
         foreach (var a in OperatingSystem.IsMacOS() ? new[] { "-f", "%u", path } : ["-c", "%u", path]) start.ArgumentList.Add(a);
         // the monitor's token: stopping the agent kills a stat that hangs (a stuck network mount under TMPDIR)
         var result = await ToolProcess.RunAsync(start, TimeSpan.FromSeconds(2), ct);

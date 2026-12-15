@@ -11,11 +11,14 @@ internal sealed class PortableDeckNative(
     Func<bool, (string Kind, string Path)?>? findPlayer = null,
     PulseDeckAudio? pulse = null,
     KdeBrightness? brightness = null,
-    Func<IReadOnlyList<string>, PortableDeckNative.Capture?>? captureStarter = null) : IDeckNative
+    Func<IReadOnlyList<string>, PortableDeckNative.Capture?>? captureStarter = null,
+    Func<bool>? allowInternet = null,
+    Func<ProcessStartInfo, Process?>? processStarter = null) : IDeckNative
 {
     private const long PlayerCacheTtlMs = 15_000;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, Process> _sounds = [];
+    private sealed record RunningSound(Process? Process, IDisposable? LiveStream = null, CancellationTokenSource? PumpCts = null);
+    private readonly Dictionary<string, RunningSound> _sounds = [];
     private (long At, (string Kind, string Path)? Player)? _filePlayerCache;
     private (long At, (string Kind, string Path)? Player)? _streamPlayerCache;
 
@@ -82,39 +85,98 @@ internal sealed class PortableDeckNative(
         }
         var player = ResolvePlayer(isStream) ?? throw new NotSupportedException("Install ffplay, mpv, or vlc for audio playback");
         var vol = Math.Clamp(volume, 0, 100);
-        var start = BuildStartInfo(player.Kind, player.Path, file, vol, OutputSink(device));
+        NetworkGuard.VerifiedLiveStream? liveStream = null;
+        HlsLoopbackProxy? hlsProxy = null;
+        ProcessStartInfo start;
+        if (isStream)
+        {
+            var allow = allowInternet?.Invoke() ?? NetworkGuard.IsInternetAllowed(null);
+            if (HlsPlaylist.IsHlsUrl(uri!))
+            {
+                // Minore 1: HLS streams on Linux/macOS run through HlsLoopbackProxy on http://127.0.0.1:<port>/manifest.m3u8?token=...
+                hlsProxy = HlsLoopbackProxy.StartForHlsAsync(uri!, () => allow).GetAwaiter().GetResult();
+                start = BuildStartInfo(player.Kind, player.Path, hlsProxy.LocalManifestUri.AbsoluteUri, vol, OutputSink(device));
+            }
+            else
+            {
+                // Open stream once in C# via NetworkGuard (1 single request!); if it turns out to be an extensionless HLS manifest, switch to HlsLoopbackProxy
+                liveStream = NetworkGuard.OpenVerifiedStreamAsync(file, allow).GetAwaiter().GetResult();
+                if (liveStream.IsHlsManifest)
+                {
+                    liveStream.Dispose();
+                    liveStream = null;
+                    hlsProxy = HlsLoopbackProxy.StartForHlsAsync(uri!, () => allow).GetAwaiter().GetResult();
+                    start = BuildStartInfo(player.Kind, player.Path, hlsProxy.LocalManifestUri.AbsoluteUri, vol, OutputSink(device));
+                }
+                else
+                {
+                    // B1: Direct audio streams are piped into ffplay over stdin (pipe:0)
+                    start = BuildStreamPipeStartInfo(player.Kind, player.Path, vol, OutputSink(device));
+                }
+            }
+        }
+        else
+        {
+            start = BuildStartInfo(player.Kind, player.Path, file, vol, OutputSink(device));
+        }
+
+        var ownedResource = (IDisposable?)hlsProxy ?? liveStream;
 
         lock (_gate)
         {
             StopSoundLocked(id);
-            var process = new Process { StartInfo = start, EnableRaisingEvents = true };
-            process.Exited += (_, _) => _ = Task.Run(() =>
+            if (processStarter is not null)
+            {
+                try
+                {
+                    NetworkGuard.ValidateMediaProcessStartInfo(start);
+                    var custom = processStarter(start);
+                    var customCts = new CancellationTokenSource();
+                    _sounds[id] = new RunningSound(custom, ownedResource, customCts);
+                    return;
+                }
+                catch
+                {
+                    ownedResource?.Dispose();
+                    throw;
+                }
+            }
+            var pumpCts = liveStream is not null ? new CancellationTokenSource() : null;
+            Process? process;
+            try
+            {
+                process = NetworkGuard.StartGuardedMediaProcess(start);
+                if (process is null)
+                {
+                    ownedResource?.Dispose();
+                    pumpCts?.Dispose();
+                    throw new IOException("Could not start audio player");
+                }
+                process.EnableRaisingEvents = true;
+            }
+            catch
+            {
+                ownedResource?.Dispose();
+                pumpCts?.Dispose();
+                throw;
+            }
+            var startedProcess = process;
+            startedProcess.Exited += (_, _) => _ = Task.Run(() =>
             {
                 var ended = false;
                 lock (_gate)
-                    if (_sounds.TryGetValue(id, out var current) && ReferenceEquals(current, process))
+                    if (_sounds.TryGetValue(id, out var current) && ReferenceEquals(current.Process, startedProcess))
                     {
                         StopSoundLocked(id);
                         ended = true;
                     }
                 if (ended) SoundStopped?.Invoke(id);
             });
-            try
-            {
-                if (!process.Start())
-                {
-                    process.Dispose();
-                    throw new IOException("Could not start audio player");
-                }
-            }
-            catch
-            {
-                process.Dispose();
-                throw;
-            }
-            _ = DrainPipeAsync(process.StandardOutput.BaseStream);
-            _ = DrainPipeAsync(process.StandardError.BaseStream);
-            _sounds[id] = process;
+            if (liveStream is not null && pumpCts is not null)
+                _ = PumpStreamToStdinAsync(liveStream, startedProcess, pumpCts.Token);
+            _ = DrainPipeAsync(startedProcess.StandardOutput.BaseStream);
+            _ = DrainPipeAsync(startedProcess.StandardError.BaseStream);
+            _sounds[id] = new RunningSound(startedProcess, ownedResource, pumpCts);
         }
     }
 
@@ -127,10 +189,16 @@ internal sealed class PortableDeckNative(
     {
         foreach (var key in _sounds.Keys.Where(k => id is null || k == id).ToArray())
         {
-            var process = _sounds[key];
+            var running = _sounds[key];
             _sounds.Remove(key);
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
-            process.Dispose();
+            try { running.PumpCts?.Cancel(); } catch { }
+            try { running.LiveStream?.Dispose(); } catch { }
+            try { running.PumpCts?.Dispose(); } catch { }
+            if (running.Process is { } proc)
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+                proc.Dispose();
+            }
         }
     }
 
@@ -172,14 +240,6 @@ internal sealed class PortableDeckNative(
     internal static ProcessStartInfo BuildStartInfo(string kind, string executable, string target, int volume, string? sink = null)
     {
         var clamped = Math.Clamp(volume, 0, 100);
-        var start = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = AppPaths.NeutralCwd,
-        };
         var normalizedVolume = (clamped / 100.0).ToString("0.##", CultureInfo.InvariantCulture);
         string[] args = kind switch
         {
@@ -190,11 +250,53 @@ internal sealed class PortableDeckNative(
             _ => ["--intf", "dummy", "--no-one-instance", "--play-and-exit", "--no-video", "--quiet", $"--gain={normalizedVolume}",
                 .. sink is null ? Array.Empty<string>() : ["--aout=pulse"], "--", target],
         };
+        var start = NetworkGuard.CreateGuardedMediaStartInfo(executable);
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.WorkingDirectory = AppPaths.NeutralCwd;
         if (sink is not null && kind != "afplay") start.Environment["PULSE_SINK"] = sink;
         // SDL's PipeWire driver ignores PULSE_SINK, so ffplay with a chosen output uses SDL's Pulse driver
         if (sink is not null && kind == "ffplay") start.Environment["SDL_AUDIODRIVER"] = "pulseaudio";
         foreach (var arg in args) start.ArgumentList.Add(arg);
         return start;
+    }
+
+    /// <summary>
+    /// Builds the command line for a network audio stream piped from C# over <c>stdin</c> (<c>pipe:0</c> / <c>fd://0</c>).
+    /// No remote URL or LAN IP ever appears in the player's command-line arguments (<c>B1</c>).
+    /// </summary>
+    internal static ProcessStartInfo BuildStreamPipeStartInfo(string kind, string executable, int volume, string? sink = null)
+    {
+        var pipeTarget = kind == "ffplay" ? "pipe:0" : "fd://0";
+        var start = BuildStartInfo(kind, executable, pipeTarget, volume, sink);
+        start.RedirectStandardInput = true;
+        NetworkGuard.ValidateMediaProcessStartInfo(start);
+        return start;
+    }
+
+    private static async Task PumpStreamToStdinAsync(NetworkGuard.VerifiedLiveStream liveStream, Process process, CancellationToken ct)
+    {
+        using (liveStream)
+        {
+            try
+            {
+                var stdin = process.StandardInput.BaseStream;
+                var buffer = new byte[16 * 1024];
+                int n;
+                while (!ct.IsCancellationRequested && (n = await liveStream.Stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    await stdin.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
+                }
+                await stdin.FlushAsync(ct).ConfigureAwait(false);
+            }
+            catch { }
+            finally
+            {
+                try { process.StandardInput.Close(); } catch { }
+            }
+        }
     }
 
     private static async Task DrainPipeAsync(Stream stream)
@@ -286,11 +388,12 @@ internal sealed class PortableDeckNative(
     private static Capture? StartParec(IReadOnlyList<string> args)
     {
         if (Sh.Which("parec") is not { } parec) return null;
-        var psi = new ProcessStartInfo(parec) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = AppPaths.NeutralCwd };
-        foreach (var a in args) psi.ArgumentList.Add(a);
+        var psi = NetworkGuard.CreateGuardedMediaStartInfo(parec, args);
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
         Process? process;
         // parec removed since it was found, or not startable: no capture, and Listen ends its stream as when unavailable
-        try { process = Process.Start(psi); }
+        try { process = NetworkGuard.StartGuardedMediaProcess(psi); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
         if (process is null) return null;
         // stderr drained and dropped, not kept in memory; both pipes closed on Stop, since Process.Dispose leaves the

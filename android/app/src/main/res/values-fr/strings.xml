@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">La dernière notification n\'a pas atteint le Mac ; elle est conservée deux minutes</string>
     <string name="bridge_access_idle">L\'accès aux notifications est autorisé, mais Android n\'a pas encore démarré l\'écouteur. Rouvrez cet écran ou vérifiez le réglage de batterie de PhoneBox.</string>
     <string name="no_clock_app">Aucune app d\'horloge trouvée</string>
+    <string name="licenses_short">Licences</string>
+    <string name="licenses_button">Licences open source</string>
+    <string name="pair_manual_button">Code manuel (IP:port + 8 caractères)</string>
+    <string name="pair_manual_short">Code manuel</string>
+    <string name="pair_manual_host_label">Hôte / IP et port :</string>
+    <string name="pair_manual_code_label">Code manuel à usage unique (8 caractères, 5 min, max 5 essais) :</string>
+    <string name="pair_apk_ci_note">Remarque : aucune version publique n’est encore publiée ; téléchargez l’APK de test depuis les artefacts CI (GitHub Actions).</string>
+    <string name="pair_sas_message">Vérifiez que l’ordinateur affiche le code de confirmation à 6 chiffres %1$s pour %2$s (%3$s) avant de confirmer.</string>
 </resources>

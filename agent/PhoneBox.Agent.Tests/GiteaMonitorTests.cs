@@ -27,6 +27,7 @@ public sealed class GiteaMonitorTests : IDisposable
         bool pageEnabled = true, bool notes = false) =>
         JsonSerializer.Serialize(new
         {
+            enableOptionalInternetFeatures = true,
             gitea = new { enabled, host, token },
             pages = new[]
             {

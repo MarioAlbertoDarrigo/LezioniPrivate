@@ -532,6 +532,7 @@ nav a.on::before { color: var(--accent); }
 .idx-group a[hidden], .idx-group[hidden], .idx-rest[hidden], .idx-rest a[hidden] { display: none; }
 /* focus mode hides through a class, never the hidden attribute: loadInfo() already uses that attribute per system */
 .card.solo-off { display: none; }
+body.non-cursor-disabled [data-non-cursor-ai] { display: none !important; }
 /* the breadcrumb names the area and the setting, so the section's own title and intro would only repeat it */
 body.solo #general > h2, body.solo #general > .lead { display: none; }
 .idx-rest { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -708,6 +709,8 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
 
       <div class="card" data-status="weather.city" data-area="data">
         <h3 data-i18n="s.weather.title">Weather</h3>
+        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" id="weatherEnabled" data-bind="weather.enabled" aria-labelledby="weatherEnabledLabel"><span></span></label> <span id="weatherEnabledLabel" data-i18n="s.weather.enable">Enable weather (via desktop agent)</span></div>
+        <div class="row" style="margin-bottom:12px"><label class="switch"><input type="checkbox" id="enableOptionalInternet" data-bind="enableOptionalInternetFeatures" aria-labelledby="enableOptionalInternetLabel"><span></span></label> <span id="enableOptionalInternetLabel" data-i18n="s.weather.enableInternet">Allow optional internet features</span></div>
         <div class="field">
           <label data-i18n="s.weather.searchCity">Search for a city</label>
           <div class="row"><input type="text" id="citySearch" data-i18n-placeholder="s.weather.searchPlaceholder" placeholder="e.g. Tallinn, Berlin…" style="flex:1"><button class="btn" id="cityBtn" data-i18n="s.weather.searchBtn">Search</button></div>
@@ -1109,6 +1112,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
           <div class="field" style="max-width:420px"><label data-i18n="s.display.timeFormat">Time format</label>
           <select data-bind="display.hour12" data-type="hour12"><option value="false" data-i18n="s.display.h24">24-hour (14:05)</option><option value="true" data-i18n="s.display.h12">12-hour (2:05 PM)</option><option value="auto" data-i18n="s.display.orientation.auto">Follow the phone</option></select></div>
         <label class="check"><input type="checkbox" data-bind="display.showSeconds"> <span data-i18n="s.display.showSeconds">Show seconds on the clock</span></label>
+        <label class="check"><input type="checkbox" data-bind="display.confirmHighRiskSecondTap"> <span data-i18n="s.approvals.confirmHighRiskSecondTap">Confirm high-risk Allow with a second tap</span></label>
         <label class="check"><input type="checkbox" data-bind="display.vibrate"> <span data-i18n="s.display.vibrate">Vibrate when a session finishes or needs input</span></label>
         <div class="field" style="max-width:420px">
           <label for="finishVibrationPattern" data-i18n="s.display.finishVibrationPattern">Completion vibration pattern</label>
@@ -1191,7 +1195,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
 
       <div class="card" data-area="device">
         <h3 data-i18n="s.pageSwitch.title">Page switching</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.pageSwitch.lead">How rules, webhooks and the idle return change the page. Instead of jumping, the phone shows “Claude needs me — switching to AI in 3…” with Stay and Go now, then fades over. It never pulls a page away while you are using the panel, and rules that fire one after another wait their turn instead of bouncing the screen back and forth.</p>
+        <p class="hint" style="margin:0 0 12px" data-i18n="s.pageSwitch.lead">How rules, webhooks and the idle return change the page. Instead of jumping, the phone shows “Music — switching to Music in 3…” with Stay and Go now, then fades over. It never pulls a page away while you are using the panel, and rules that fire one after another wait their turn instead of bouncing the screen back and forth.</p>
         <div class="grid2">
           <div class="field"><label data-i18n="s.pageSwitch.homePage">Home page</label><select id="homePageSel" onchange="cfg.display.homePage = this.value || null; changed(); renderPageEditor()"></select>
             <span class="hint" data-i18n="s.pageSwitch.homePageHint">Where the idle return and the Back key go.</span></div>
@@ -1252,72 +1256,6 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <div class="row"><label class="switch"><input type="checkbox" data-bind="batteries.corsair" aria-labelledby="corsairBatteriesLabel"><span></span></label> <span id="corsairBatteriesLabel" data-i18n="s.devBatteries.corsair">Read Corsair device batteries</span></div>
       </div>
 
-      <div class="card" data-status="cursor.sessions" data-area="ai">
-        <h3 data-i18n="s.cursor.title">Cursor sessions</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.cursor.hint">Show recent Cursor agent chats on the AI sessions widget (off by default). Only the last message's role is kept; chat text is never shown, stored or sent. Project names use the folder basename from Cursor's workspaceStorage.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="cursor.sessions"><span></span></label> <span data-i18n="s.cursor.sessions">Show Cursor sessions</span></div>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="cursor.watchWsl" aria-labelledby="cursorWatchWslLabel"><span></span></label> <span id="cursorWatchWslLabel" data-i18n="s.cursor.watchWsl">Also watch Cursor in WSL (projects opened with Remote - WSL; a stopped distro is never started for this)</span></div>
-      </div>
-
-      <div class="card" data-status="pi.sessions" data-area="ai">
-        <h3 data-i18n="s.pi.title">Pi sessions</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.pi.hint">Show recent Pi agent sessions on the AI sessions widget (off by default). Only session metadata and token counters are kept; prompts, replies and tool arguments are never shown, stored or sent.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="pi.sessions" aria-labelledby="piSessionsLabel"><span></span></label> <span id="piSessionsLabel" data-i18n="s.pi.sessions">Show Pi sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="pi.shareSessionTitles"> <span data-i18n="s.pi.shareSessionTitles">Show Pi session titles on the phone (Pi writes a title for each session)</span></label>
-      </div>
-      <div class="card" data-status="gentleShell.sessions" data-area="ai">
-        <h3 data-i18n="s.gentleShell.title">Gentle Shell sessions</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.gentleShell.hint">Show recent Gentle Shell sessions on the AI sessions widget (off by default). Gentle Shell keeps its own agent folder (~/.gentle-shell/agent), so its sessions are listed as their own entry next to Pi's. Only session metadata and token counters are kept; prompts, replies and tool arguments are never shown, stored or sent. (One entry when Pi is pointed at that same folder.)</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="gentleShell.sessions" aria-labelledby="gentleShellSessionsLabel"><span></span></label> <span id="gentleShellSessionsLabel" data-i18n="s.gentleShell.sessions">Show Gentle Shell sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="gentleShell.shareSessionTitles"> <span data-i18n="s.gentleShell.shareSessionTitles">Show Gentle Shell session titles on the phone (Gentle Shell writes a title for each session)</span></label>
-      </div>
-
-      <div class="card" data-status="antigravity.sessions" data-area="ai">
-        <h3 data-i18n="s.antigravity.title">Antigravity sessions</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.antigravity.hint">Show recent Antigravity chats on the AI sessions widget (off by default). Only step metadata and token counters are kept; prompts, replies and tool arguments are never shown, stored or sent.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="antigravity.sessions" aria-labelledby="antigravitySessionsLabel"><span></span></label> <span id="antigravitySessionsLabel" data-i18n="s.antigravity.sessions">Show Antigravity sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="antigravity.shareSessionTitles"> <span data-i18n="s.antigravity.shareSessionTitles">Show Antigravity chat titles on the phone (Antigravity draws them from the conversation)</span></label>
-      </div>
-
-      <div class="card" data-status="vibe.sessions" data-area="ai">
-        <h3 data-i18n="s.vibe.title">Vibe sessions</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.vibe.hint">Show recent Mistral Vibe sessions on the AI sessions widget (off by default). Vibe keeps its sessions under ~/.vibe/logs/session (or $VIBE_HOME/logs/session). Only session metadata and token counters are kept; prompts, replies and tool arguments are never shown, stored or sent.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="vibe.sessions" aria-labelledby="vibeSessionsLabel"><span></span></label> <span id="vibeSessionsLabel" data-i18n="s.vibe.sessions">Show Vibe sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="vibe.shareSessionTitles"> <span data-i18n="s.vibe.shareSessionTitles">Show Vibe session titles on the phone (Vibe writes a title for each session)</span></label>
-      </div>
-
-      <div class="card" data-area="ai" data-keywords="zcode MiniMax Code">
-        <h3 data-i18n="w.sessions">AI sessions</h3>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="zcode.sessions" aria-labelledby="zcodeSessionsLabel"><span></span></label> <span id="zcodeSessionsLabel" data-i18n="s.zcode.sessions">Show zcode sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="zcode.shareSessionTitles"> <span data-i18n="s.zcode.shareSessionTitles">Show zcode session titles on the phone (zcode writes a title for each session)</span></label>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="minimaxCode.sessions" aria-labelledby="minimaxCodeSessionsLabel"><span></span></label> <span id="minimaxCodeSessionsLabel" data-i18n="s.minimaxCode.sessions">Show MiniMax Code sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="minimaxCode.shareSessionTitles"> <span data-i18n="s.minimaxCode.shareSessionTitles">Show MiniMax Code session titles on the phone (MiniMax Code writes a title for each session)</span></label>
-      </div>
-
-      <div class="card" data-status="commandCode.sessions" data-area="ai">
-        <h3 data-i18n="s.commandCode.title">Command Code sessions</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.commandCode.hint">Show recent Command Code sessions on the AI sessions widget (off by default). Command Code keeps its session files under ~/.commandcode/projects. Only the session's id, working directory, status and times are kept; prompts, replies and tool arguments are never shown, stored or sent.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="commandCode.sessions" aria-labelledby="commandCodeSessionsLabel"><span></span></label> <span id="commandCodeSessionsLabel" data-i18n="s.commandCode.sessions">Show Command Code sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="commandCode.shareSessionTitles"> <span data-i18n="s.commandCode.shareSessionTitles">Show Command Code session titles on the phone (Command Code writes a title for each session)</span></label>
-      </div>
-
-      <div class="card" data-status="hermes.sessions" data-area="ai">
-        <h3 data-i18n="s.hermes.title">Hermes</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.hermes.hint">Show Hermes Agent on the phone (off by default). The agent reads Hermes' local SQLite stores read-only while a switch here is on: session metadata and token counters for the AI sessions widget, and per-profile state plus the kanban board for the Office widget. Stores: $HERMES_HOME/state.db (%LOCALAPPDATA%\hermes on Windows when it exists, ~/.hermes otherwise, plus one store per named profile). Messages, prompts, replies, tool arguments and task bodies are never read, stored or sent.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="hermes.sessions" aria-labelledby="hermesSessionsLabel"><span></span></label> <span id="hermesSessionsLabel" data-i18n="s.hermes.sessions">Show Hermes sessions</span></div>
-        <label class="check" style="margin-bottom:14px"><input type="checkbox" data-bind="hermes.shareSessionTitles"> <span data-i18n="s.hermes.shareSessionTitles">Show Hermes session titles on the phone (Hermes writes a title for each session)</span></label>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="hermes.office" aria-labelledby="hermesOfficeLabel"><span></span></label> <span id="hermesOfficeLabel" data-i18n="s.hermes.office">Show the Hermes Office (agents and kanban)</span></div>
-        <label class="check"><input type="checkbox" data-bind="hermes.shareTaskTitles"> <span data-i18n="s.hermes.shareTaskTitles">Show kanban task titles on the phone (off by default; counts are shown either way)</span></label>
-        <div class="field" style="margin-top:8px"><label for="hermesTaskLimit" data-i18n="s.hermes.taskLimit">Kanban tasks per board (1-200)</label><input id="hermesTaskLimit" type="number" min="1" max="200" data-bind="hermes.taskLimit" data-type="int"></div>
-      </div>
-
-      <div class="card" data-status="cline.sessions" data-area="ai">
-        <h3 data-i18n="s.cline.title">Cline sessions</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.cline.hint">Show recent Cline sessions on the AI sessions widget (off by default). Cline keeps its session records under ~/.cline/data/sessions (or CLINE_SESSION_DATA_DIR). Only the session's id, working directory, status, model, times and token counters are kept; prompts, replies and tool arguments are never shown, stored or sent.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="cline.sessions" aria-labelledby="clineSessionsLabel"><span></span></label> <span id="clineSessionsLabel" data-i18n="s.cline.sessions">Show Cline sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="cline.shareSessionTitles"> <span data-i18n="s.cline.shareSessionTitles">Show Cline session titles on the phone (Cline writes a title for each session)</span></label>
-      </div>
-
       <div class="card" data-area="device" id="bridgeCard" style="display:none">
         <h3 data-i18n="s.bridge.title">Phone bridge</h3>
         <p class="hint" style="margin:0 0 12px" data-i18n="s.bridge.hint">Share what you copy between this Mac and the paired phone (off by default). The text goes only to your own phone over the PhoneBox link and is not stored. The PhoneBox app has its own Phone bridge switch, and both must be on.</p>
@@ -1341,122 +1279,6 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <p class="hint" style="margin:0 0 12px" data-i18n="s.llamaswap.hint">Show the llama-swap router on a llama-swap widget: which models are loaded, the requests in flight with their elapsed time, requests and tokens for today, and the generation speed (off by default). Only counters, model names, the router version, the time of the last request, and the id and elapsed time of each in-flight request are sent to the phone — no prompts, requests or responses.</p>
         <div class="field" style="max-width:420px;margin-bottom:8px"><label data-i18n="s.llamaswap.url" for="llamaSwapUrl">Server address (empty = off)</label><input id="llamaSwapUrl" type="text" data-bind="llamaSwap.url" placeholder="http://127.0.0.1:8080" autocomplete="off" spellcheck="false"></div>
         <div class="field" style="max-width:420px"><label data-i18n="s.llamaswap.refresh" for="llamaSwapRefresh">Refresh every (seconds)</label><input id="llamaSwapRefresh" type="number" min="10" max="3600" data-bind="llamaSwap.refreshSeconds" data-type="int"></div>
-      </div>
-
-      <div class="card" data-area="ai">
-        <h3 data-i18n="s.approvals.title">AI coding agent permission prompts</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n-html="s.approvals.hint">When Codex or Claude Code asks for permission, the phone shows the request with <b>Allow</b> and <b>Deny</b>. Install the hook for each agent you use; existing hook files are preserved and backed up.</p>
-        <label class="check"><input type="checkbox" data-bind="display.confirmHighRiskSecondTap"> <span data-i18n="s.approvals.confirmHighRiskSecondTap">Confirm high-risk Allow with a second tap</span></label>
-        <div class="row" style="margin-bottom:8px"><b style="min-width:92px" data-i18n="s.approvals.codex">Codex</b><button class="btn" id="codexHookBtn" data-i18n="s.claude.installHook">Install hook</button><span class="hint" id="codexHookState"></span></div>
-        <p class="hint" id="codexHookTrust" style="display:none;margin:-2px 0 12px 100px" data-i18n-html="s.approvals.codexTrust">Required once: start a new Codex session, then trust the PhoneBox hook in <b>Settings › Hooks</b> (desktop) or <code>/hooks</code> (CLI).</p>
-        <div class="row" style="margin-bottom:12px"><b style="min-width:92px" data-i18n="s.approvals.claude">Claude Code</b><button class="btn" id="claudeHookBtn" data-i18n="s.claude.installHook">Install hook</button><span class="hint" id="claudeHookState"></span></div>
-        <div class="hint" id="claudeHookTargets" style="margin:-6px 0 12px" hidden></div>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="claude.phoneApprovals"><span></span></label> <span data-i18n="s.claude.askOnPhone">Ask on the phone</span></div>
-        <label class="check"><input type="checkbox" data-bind="claude.shareSessionTitles"> <span data-i18n="s.claude.shareSessionTitles">Show Claude Code chat titles on the phone (Claude Code often draws them from your first prompt)</span></label>
-        <label class="check"><input type="checkbox" data-bind="claude.watchWsl"> <span data-i18n="s.claude.watchWsl">Also watch Claude Code in WSL: its sessions, and its sign-in for the quota when Windows has none (a stopped distro is never started for this)</span></label>
-        <p class="hint" style="margin:10px 0 6px" data-i18n="s.claude.extraDirs">Other Claude Code accounts for the quota, sessions and permission prompts: a label and the folder used as CLAUDE_CONFIG_DIR. Only the label reaches the phone. The label is part of the card id: renaming it changes the id, so pick the account again in widgets set to it.</p>
-        <div id="claudeDirList"></div>
-        <div style="margin-bottom:10px"><button class="btn sm" id="claudeDirAdd" data-i18n="s.claude.extraDirsAdd">＋ Add an account</button></div>
-        <label class="check"><input type="checkbox" data-bind="claude.onlyWhenAway"> <span data-i18n="s.claude.onlyWhenAway">Only when I am away from the PC (no keyboard or mouse for a minute)</span></label>
-        <label class="check"><input type="checkbox" data-bind="claude.shareConversation"> <span data-i18n="s.claude.shareConversation">Show the conversation on the phone (tap a Claude Code session to see its recent messages and steps; these are your prompts and Claude's replies, sent only to your phone)</span></label>
-        <label class="check"><input type="checkbox" data-bind="claude.replyOnStop"> <span data-i18n="s.claude.replyOnStop">Reply from the phone when Claude Code finishes a turn. A reply is an instruction Claude Code acts on, running tools under the permission mode of the session, as if you typed it in the terminal. The session waits until you answer, tap Done or the time runs out.</span></label>
-        <label class="check"><input type="checkbox" data-bind="claude.answerQuestions"> <span data-i18n="s.claude.answerQuestions">Answer Claude Code's questions on the phone: a question with one set of choices shows them as buttons, and your pick goes back to Claude Code. Other questions are answered on the PC.</span></label>
-        <label class="check" id="claudeTypedAnswers" hidden><input type="checkbox" data-bind="claude.typedAnswers"> <span data-i18n="s.claude.typedAnswers">Also type your own answer on the phone. A typed answer is text Claude Code acts on, running tools under the permission mode of the session, as if you typed it in the terminal.</span></label>
-        <div class="row" style="margin:14px 0 8px"><b style="min-width:92px" data-i18n="s.pet.hook">Pet widget</b><button class="btn" id="petHookBtn" data-i18n="s.claude.installHook">Install hook</button><span class="hint" id="petHookState"></span></div>
-        <p class="hint" style="margin:-2px 0 12px" data-i18n="s.pet.hookHint">Lets the Pet widget react to what Claude Code does (reading, editing, running tests…). Claude Code then runs one short extra command for each tool it uses; the agent reads it on this computer only to pick that state and keeps nothing of it. Off until you install it.</p>
-        <div class="row" style="margin:14px 0 8px"><b style="min-width:92px" data-i18n="s.approvals.cursor">Cursor</b><button class="btn" id="cursorHookBtn" data-i18n="s.claude.installHook">Install hook</button><span class="hint" id="cursorHookState"></span></div>
-        <p class="hint" style="margin:-2px 0 12px" data-i18n="s.cursor.approvalsHint">Cursor's hook runs before every shell command and MCP tool call of its agent, also the ones it would run by itself. While a phone is connected, each one waits for Allow or Deny there; without a phone, or with no answer, Cursor goes on as usual. With "Also watch Cursor in WSL" on, the hook is installed in the running distros too (projects opened over Remote - WSL run their hooks there).</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="cursor.phoneApprovals" aria-labelledby="cursorAskOnPhoneLabel"><span></span></label> <span id="cursorAskOnPhoneLabel" data-i18n="s.cursor.askOnPhone">Ask on the phone for Cursor</span></div>
-        <div class="field" style="max-width:260px;margin-top:12px"><label data-i18n="s.claude.timeout">Seconds to answer before the terminal takes over</label><input type="number" min="10" max="3600" data-bind="claude.timeoutSec" data-type="int"></div>
-        <p class="hint" style="margin:4px 0 0" data-i18n="s.claude.timeoutReinstall">Each hook keeps the seconds it was installed with: after changing them, remove the hook and install it again.</p>
-
-        <div class="row" style="margin:14px 0 8px"><b style="min-width:92px">WorkBuddy</b><button class="btn" id="workbuddyHookBtn" data-i18n="s.claude.installHook">Install hook</button><span class="hint" id="workbuddyHookState"></span></div>
-        <label class="check"><input type="checkbox" data-bind="workBuddy.phoneApprovals"> <span data-i18n="s.claude.askOnPhone">Ask on the phone</span></label>
-        <label class="check"><input type="checkbox" data-bind="workBuddy.onlyWhenAway"> <span data-i18n="s.claude.onlyWhenAway">Only when I am away from the PC (no keyboard or mouse for a minute)</span></label>
-        <div class="field" style="max-width:260px;margin-top:12px"><label for="workBuddyTimeout" data-i18n="s.claude.timeout">Seconds to answer before the terminal takes over</label><input id="workBuddyTimeout" type="number" min="10" max="3600" data-bind="workBuddy.timeoutSec" data-type="int"></div>
-        <p class="hint" data-i18n="s.claude.timeoutReinstall">Each hook keeps the seconds it was installed with: after changing them, remove the hook and install it again.</p>
-        <label class="check"><input type="checkbox" data-bind="workBuddy.alwaysAllow"> <span data-i18n="s.workbuddy.alwaysAllow">Offer Always allow on the phone for requests that only read files on this computer (reading, listing and searching them). The workspace and tool are remembered on this computer, and later requests that match are allowed without a card.</span></label>
-        <div class="field" style="max-width:260px"><label for="workBuddyAlwaysCountdown" data-i18n="s.opencode.countdown">Seconds before Allow always can be pressed (0 = at once)</label><input id="workBuddyAlwaysCountdown" type="number" min="0" max="60" data-bind="workBuddy.alwaysCountdownSec" data-type="int"></div>
-        <div id="workBuddyAlways" style="margin:4px 0 14px">
-          <div class="row" style="margin-bottom:4px"><b data-i18n="s.workbuddy.alwaysList">Allowed always (workspace and tool)</b><button class="btn sm" id="workBuddyAlwaysClear" hidden data-i18n="s.workbuddy.alwaysForgetAll">Forget all</button></div>
-          <p class="hint" id="workBuddyAlwaysNone" style="margin:0" data-i18n="s.workbuddy.alwaysNone">Nothing is remembered.</p>
-          <div id="workBuddyAlwaysList"></div>
-        </div>
-        <label class="check"><input type="checkbox" data-bind="workBuddy.sessions"> <span data-i18n="s.workbuddy.sessions">Show WorkBuddy sessions</span></label>
-        <label class="check"><input type="checkbox" data-bind="workBuddy.showProgress"> <span data-i18n="s.workbuddy.showProgress">Show task progress and what the last turn changed</span></label>
-        <label class="check"><input type="checkbox" data-bind="workBuddy.shareSessionTitles"> <span data-i18n="s.workbuddy.shareSessionTitles">Show step, file and chat names (they are read from your chat)</span></label>
-        <div class="field" style="max-width:280px;margin-top:8px"><label for="workBuddyProgressDetail" data-i18n="s.workbuddy.progressDetail">Steps on the session row itself</label>
-          <select id="workBuddyProgressDetail" data-bind="workBuddy.progressDetail">
-            <option value="off" data-i18n="s.workbuddy.progressDetail.off">Off — only the count and the running step</option>
-            <option value="compact" data-i18n="s.workbuddy.progressDetail.compact">Compact — a segment bar on the row</option>
-            <option value="full" data-i18n="s.workbuddy.progressDetail.full">Full — every step expanded under the row</option>
-          </select></div>
-        <label class="check"><input type="checkbox" data-bind="workBuddy.showUsage"> <span data-i18n="s.workbuddy.showUsage">Show token and credit totals in the session details (today, this month, busiest models)</span></label>
-
-        <div class="row" style="margin:14px 0 4px"><b style="min-width:92px">OpenCode</b></div>
-        <p class="hint" style="margin:-2px 0 12px" data-i18n="s.opencode.hint">OpenCode permission prompts and agent questions reach the phone while its background service is running. Off until you turn it on here. Allow always saves the requested pattern for the project, so it arms only after a short countdown.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="opencode.phoneApprovals"><span></span></label> <span data-i18n="s.opencode.askOnPhone">Ask on the phone</span></div>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="opencode.sessions"><span></span></label> <span data-i18n="s.opencode.sessions">Show OpenCode sessions</span></div>
-        <label class="check"><input type="checkbox" data-bind="opencode.shareSessionTitles"> <span data-i18n="s.opencode.shareSessionTitles">Show OpenCode session titles on the phone (OpenCode draws them from the conversation)</span></label>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="opencode.watchWsl"><span></span></label> <span data-i18n="s.opencode.watchWsl">Also watch OpenCode in WSL</span></div>
-        <div class="field" style="max-width:260px"><label data-i18n="s.opencode.countdown">Seconds before Allow always can be pressed (0 = at once)</label><input type="number" min="0" max="60" data-bind="opencode.alwaysCountdownSec" data-type="int"></div>
-
-        <div class="row" style="margin:14px 0 8px"><b style="min-width:92px">Vibe</b></div>
-        <p class="hint" style="margin:-2px 0 12px" data-i18n="s.vibe.approvalsHint">Mistral Vibe permission prompts reach the phone through the agent's loopback connection to the local Vibe app server. Off until you turn it on here. The same per-widget gate as the other approvals applies.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="vibe.phoneApprovals" aria-labelledby="vibeAskOnPhoneLabel"><span></span></label> <span id="vibeAskOnPhoneLabel" data-i18n="s.vibe.askOnPhone">Ask on the phone for Vibe</span></div>
-        <div class="field" style="max-width:260px"><label for="vibeTimeout" data-i18n="s.vibe.timeout">Seconds to answer before the terminal takes over</label><input id="vibeTimeout" type="number" min="10" max="3600" data-bind="vibe.timeoutSec" data-type="int"></div>
-        <p class="hint" style="margin:4px 0 0" data-i18n="s.vibe.timeoutReinstall">Changing this takes effect for new prompts; existing prompts use the value when they appeared.</p>
-
-        <div class="row" style="margin:14px 0 8px"><b style="min-width:92px">Pi</b><button class="btn" id="piHookBtn" data-i18n="s.claude.installHook">Install hook</button><span class="hint" id="piHookState"></span></div>
-        <p class="hint" style="margin:-2px 0 12px" data-i18n="s.pi.approvalsHint">Every bash, write and edit tool call reaches the phone, a read-only command like pwd included. With no phone, no answer, or PhoneBox closed, the call goes ahead as usual. Install hook writes a small Pi extension into each agent folder it finds; Remove hook deletes it.</p>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="pi.phoneApprovals" aria-labelledby="piAskOnPhoneLabel"><span></span></label> <span id="piAskOnPhoneLabel" data-i18n="s.pi.askOnPhone">Ask on the phone for Pi</span></div>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="gentleShell.phoneApprovals" aria-labelledby="gentleShellAskOnPhoneLabel"><span></span></label> <span id="gentleShellAskOnPhoneLabel" data-i18n="s.gentleShell.askOnPhone">Ask on the phone for Gentle Shell</span></div>
-      </div>
-
-      <div class="card" data-area="ai">
-        <h3 data-i18n="s.quotas.title">AI quotas &amp; CodexBar</h3>
-        <p class="hint" style="margin:0 0 12px" data-i18n="s.quotas.lead">Choose which AI coding services to track and show on the panel, and configure rotation.</p>
-        <div class="field"><label data-i18n="s.quotas.tracked">Tracked AI services</label>
-          <div class="opts">
-            <label class="check"><input type="checkbox" id="cb_claude"> Claude</label>
-            <label class="check"><input type="checkbox" id="cb_codex"> Codex</label>
-            <label class="check"><input type="checkbox" id="cb_antigravity"> Antigravity</label>
-            <label class="check"><input type="checkbox" id="cb_grok"> Grok</label>
-            <label class="check"><input type="checkbox" id="cb_ollama"> Ollama</label>
-            <label class="check"><input type="checkbox" id="cb_vibe" checked> Mistral Vibe</label>
-            <label class="check"><input type="checkbox" id="cb_opencode"> OpenCode</label>
-            <label class="check"><input type="checkbox" id="cb_zai"> Z.ai</label>
-            <label class="check"><input type="checkbox" id="cb_minimax"> MiniMax</label>
-            <label class="check"><input type="checkbox" id="cb_commandcode"> Command Code</label>
-            <label class="check"><input type="checkbox" id="cb_cline"> Cline</label>
-          </div>
-          <span class="hint" data-i18n="s.quotas.sharedHint">Clock, AI quotas and CodexBar widgets follow this list unless a widget has its own Providers list. The Quota ring picker offers only these (plus Cursor), and a ring keeps the provider it already shows.</span>
-          <span class="hint" data-i18n="s.quotas.grokHint">Grok uses the Grok CLI sign-in on this computer (grok login). PhoneBox reads that token without refreshing it, and asks Grok only while an enabled page shows Grok quotas.</span>
-          <span class="hint" data-i18n="s.quotas.vibeHint">Mistral Vibe uses the Vibe CLI sign-in on this computer (vibe --setup or MISTRAL_API_KEY). PhoneBox reads that key without refreshing it, and asks api.mistral.ai only while an enabled page shows Vibe quotas.</span>
-          <span class="hint" data-i18n="s.quotas.clineHint">Cline (off by default) uses the sign-in of the Cline CLI on this computer (cline auth). PhoneBox reads that token without refreshing it, and asks api.cline.bot only while an enabled page shows Cline quotas.</span>
-          <span class="hint" data-i18n="s.quotas.ollamaHint">Ollama (off by default) needs an API key: create one at ollama.com/settings/keys and paste it below, or set the OLLAMA_API_KEY environment variable. The key is write-only: this page never shows it again. PhoneBox asks ollama.com only while an enabled page shows Ollama quotas, and never sends the key to the phone or the log.</span>
-          <span class="hint" data-i18n="s.quotas.zaiHint">Z.ai (off by default) needs an API key: create one at z.ai and paste it below, or set the ZAI_API_KEY environment variable. The key is write-only: this page never shows it again. PhoneBox asks api.z.ai only while an enabled page shows Z.ai quotas, and never sends the key to the phone or the log.</span>
-          <span class="hint" data-i18n="s.quotas.minimaxHint">MiniMax (off by default) needs a Token Plan subscription key (a pay-as-you-go API key is refused): create one at platform.minimax.io and paste it below, or set the MINIMAX_API_KEY environment variable (MINIMAX_CN_API_KEY for the China site). The key is write-only: this page never shows it again. PhoneBox asks minimax.io (minimaxi.com for a China key) only while an enabled page shows MiniMax quotas, and never sends the key to the phone or the log.</span>
-        </div>
-        <div class="grid2" style="margin-top:8px">
-          <div class="field"><label for="ollamaKey" data-i18n="s.quotas.ollamaKey">Ollama API key</label><input id="ollamaKey" type="password" autocomplete="new-password" spellcheck="false">
-            <button class="btn sm" id="ollamaKeyRemove" data-i18n="s.quotas.ollamaRemoveKey" hidden>Remove the saved key</button></div>
-          <div class="field"><label for="zaiKey" data-i18n="s.quotas.zaiKey">Z.ai API key</label><input id="zaiKey" type="password" autocomplete="new-password" spellcheck="false">
-            <button class="btn sm" id="zaiKeyRemove" data-i18n="s.quotas.zaiRemoveKey" hidden>Remove the saved key</button></div>
-          <div class="field"><label for="minimaxKey" data-i18n="s.quotas.minimaxKey">MiniMax API key</label><input id="minimaxKey" type="password" autocomplete="new-password" spellcheck="false">
-            <button class="btn sm" id="minimaxKeyRemove" data-i18n="s.quotas.minimaxRemoveKey" hidden>Remove the saved key</button></div>
-        </div>
-        <div class="field" style="margin-top:10px">
-          <label class="check"><input type="checkbox" data-bind="codexBar.rotate"> <span data-i18n="s.quotas.rotate">Rotate providers automatically</span></label>
-        </div>
-        <div class="field" style="margin-top:10px">
-          <label class="check"><input type="checkbox" data-bind="codexBar.codexLiveQuota"> <span data-i18n="s.quotas.codexLive">Read live Codex quotas with the Codex CLI</span></label>
-          <span class="hint" data-i18n="s.quotas.codexLiveProviderHint">Runs codex in the background every few minutes when Codex is selected in the provider list (off by default). The Codex CLI manages its own sign-in and may refresh it.</span>
-        </div>
-        <div class="row" style="gap:12px;margin-top:10px">
-          <div class="field" style="max-width:180px"><label data-i18n="s.quotas.pageSize">Cards at a time</label><input type="number" min="0" max="6" data-bind="codexBar.pageSize" data-type="int"><span class="hint" data-i18n="s.quotas.pageSizeHint">0 = show all</span></div>
-          <div class="field" style="max-width:240px"><label data-i18n="s.quotas.rotateInterval">Rotate every (seconds)</label><input type="number" min="2" max="300" data-bind="codexBar.rotateInterval" data-type="int"><span class="hint" data-i18n="s.quotas.rotateIntervalHint">e.g. 5, 8, 15 seconds</span></div>
-        </div>
       </div>
 
       <div class="card" data-area="system">
@@ -1548,10 +1370,11 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
       </div>
       <div class="card" data-status="updates.auto" data-area="system">
         <h3 data-i18n="s.updates.title">Updates</h3>
+        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="updates.check" aria-labelledby="updatesCheckLabel"><span></span></label> <span id="updatesCheckLabel" data-i18n="s.updates.checkAuto">Check for new releases on GitHub automatically</span></div>
         <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="updates.auto"><span></span></label> <span data-i18n="s.updates.auto">Install new releases automatically</span></div>
         <p class="hint" style="margin:0 0 12px"><span data-i18n="s.upd.checksBefore">Checks</span> <span id="updRepo"></span> <span data-i18n="s.upd.checksAfter">on GitHub every 6 hours. The phone app is installed over USB without a prompt on the phone; the agent replaces its own files and restarts.</span></p>
         <dl id="updInfo"></dl>
-        <div class="row" style="margin-top:12px"><button class="btn" id="updCheck" data-i18n="s.updates.check">Check now</button><button class="btn" id="updChangelog" data-i18n="s.updates.changelog">See changelog</button><button class="btn primary" id="updApply" hidden data-i18n="s.updates.apply">Update now</button><span class="hint" id="updState"></span></div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="updCheck" data-i18n="s.updates.check">Check now</button><button class="btn" id="updChangelog" data-i18n="s.updates.changelog">See changelog</button><button class="btn" id="openLicensesBtn" type="button" data-i18n="s.licenses.open">Open-source licenses</button><button class="btn primary" id="updApply" hidden data-i18n="s.updates.apply">Update now</button><span class="hint" id="updState"></span></div>
       </div>
     </section>
 
@@ -1616,7 +1439,6 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
 <script src="../panel/locale-ar.js"></script>
 <script src="../panel/locale-fa.js"></script>
 <script src="../panel/locale-zh-Hant.js"></script>
-<script src="../panel/locale-workbuddy.js"></script>
 <script src="../panel/locale-zz-night.js"></script>
 <script src="../panel/locale-zz-finish-vibration.js"></script>
 <script src="../panel/locale-zz-network-scale.js"></script>
@@ -2092,17 +1914,7 @@ function deckCols() {
   return 4;
 }
 
-// A Clock or AI quotas widget without a Providers list of its own follows the shared one in AI quotas › Tracked AI
-// services (#351): new widgets and templates are saved without one, and the panel and the agent read it the same way.
-const FOLLOWS_SHARED = new Set(['clock', 'quotas', 'codexbar']);
-// The providers ticked when nothing is saved yet. Ollama and OpenCode are known but not among them: Ollama needs an API key,
-// and OpenCode needs an active session, so they are off until someone ticks them (Config.cs keeps the same default).
-const DEFAULT_PROVIDERS = ['claude', 'codex', 'antigravity', 'grok', 'vibe'];
-const ALL_PROVIDERS = [...DEFAULT_PROVIDERS, 'ollama', 'opencode', 'zai', 'minimax', 'commandcode', 'cline'];
-const sharedProviders = () => Array.isArray(cfg.codexBar?.providers) ? cfg.codexBar.providers : DEFAULT_PROVIDERS;
-const followsShared = (w) => FOLLOWS_SHARED.has(w.type) && !Array.isArray(w.options?.providers);
 function optVal(w, o) {
-  if (o.key === 'providers' && followsShared(w)) return sharedProviders();
   const value = w.options && o.key in w.options ? w.options[o.key] : o.default;
   // The previous Clock alignment value is an alias for the logical start.
   return w.type === 'clock' && o.key === 'align' && value === 'left' ? 'start' : value;
@@ -2127,7 +1939,6 @@ function optionLabel(w, d, o) {
 function defaultOptions(type) {
   const options = {};
   for (const o of widgetDef(type)?.options || []) {
-    if (o.key === 'providers' && FOLLOWS_SHARED.has(type)) continue; // follows the shared list until the widget picks its own
     options[o.key] = Array.isArray(o.default) ? [...o.default] : o.default;
   }
   return options;
@@ -2185,8 +1996,6 @@ function widgetSummary(w) {
     case 'button': return cfg.shortcuts.find((s) => s.id === o.id)?.label || 'pick a shortcut';
     case 'shortcuts': return (o.ids?.length ? tcv('{n} keys', { n: o.ids.length }) : tc('all keys')) + ' · ' + tcv('{n} columns', { n: o.columns || 4 });
     case 'worldclock': return (o.zones || d.options[0]?.default || []).map((z) => z.split('=')[0]).join(' · ');
-    case 'quotas': case 'codexbar': return (Array.isArray(o.providers) ? o.providers : sharedProviders()).join(' + ');
-    case 'quotaring': return `${choice('provider')} · ${choice('limit').split(' (')[0]}`;
     case 'analog': return o.label || o.zone || '';
     case 'topprocs': case 'breathe': return choice(w.type === 'topprocs' ? 'sort' : 'pattern');
     case 'gpu': return choice('adapter');
@@ -3119,25 +2928,7 @@ function optionField(w, o, onValChange) {
         if (selected && !seen.has(selected)) list.push([selected, selected]);
         select.replaceChildren(...list.map(([k, l]) => h('option', { value: k, selected: k === selected }, l)));
       };
-      // Quota ring: the four shared providers that are switched off in AI quotas are left out (#351); others such as
-      // Cursor stay, and fill() keeps the ring's current choice.
-      const ringOn = (choices) => o.key === 'provider' && w.type === 'quotaring'
-        ? choices.filter(([k]) => { const base = String(k).split('@')[0]; return k === optVal(w, o) || !ALL_PROVIDERS.includes(base) || sharedProviders().includes(base); }) : choices;
-      fill(ringOn([...(o.choices || [])]));
-      // Quota ring: offer every provider CodexBar / local quotas currently report.
-      if (o.key === 'provider' && w.type === 'quotaring') {
-        fetch('/api/quotas').then((r) => r.ok ? r.json() : null).then((data) => {
-          const seen = new Set((o.choices || []).map((c) => c[0]));
-          const merged = [...(o.choices || [])];
-          for (const p of (data?.providers || [])) {
-            if (p?.id && !seen.has(p.id)) {
-              seen.add(p.id);
-              merged.push([p.id, p.name || p.id]);
-            }
-          }
-          fill(ringOn(merged));
-        }).catch(() => {});
-      }
+      fill([...(o.choices || [])]);
       return field(select);
     }
     case 'multi': {
@@ -3145,13 +2936,11 @@ function optionField(w, o, onValChange) {
       const cur = () => { const x = optVal(w, o); return Array.isArray(x) ? x : []; };
       const optsBox = h('div', { class: 'opts', 'data-multi-option': o.key });
       const drives = d?.options?.some((x) => x.showWhen?.key === o.key);
-      const canFollow = o.key === 'providers' && FOLLOWS_SHARED.has(w.type);
-      const following = () => canFollow && followsShared(w);
       let currentChoices = [...(o.choices || [])];
       const renderChoices = (choices) => {
         currentChoices = choices;
         const selected = cur();
-        optsBox.replaceChildren(...choices.map(([k, l]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: k, checked: selected.includes(k), disabled: following(), onchange: (e) => {
+        optsBox.replaceChildren(...choices.map(([k, l]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: k, checked: selected.includes(k), onchange: (e) => {
           const picked = new Set(cur());
           if (e.target.checked) picked.add(k); else picked.delete(k);
           const knownOrder = currentChoices.map((c) => c[0]).filter((x) => picked.has(x));
@@ -3176,33 +2965,6 @@ function optionField(w, o, onValChange) {
       };
       const baseChoices = [...(o.choices || [])];
       renderChoices(withSaved(baseChoices));
-      if (o.key === 'providers') {
-        fetch('/api/quotas').then((r) => r.ok ? r.json() : null).then((data) => {
-          const seen = new Set(baseChoices.map((c) => c[0]));
-          const merged = [...baseChoices];
-          for (const p of (data?.providers || [])) {
-            if (p?.id && !seen.has(p.id)) {
-              seen.add(p.id);
-              merged.push([p.id, p.name || p.id]);
-            }
-          }
-          renderChoices(withSaved(merged));
-        }).catch(() => {});
-      }
-      if (canFollow) {
-        // ticked: the widget has no list and shows what AI quotas › Tracked AI services lists; unticked: its own list,
-        // starting from the shared one, which the boxes below then edit
-        const follow = h('input', { type: 'checkbox', checked: following(), onchange: (e) => {
-          if (e.target.checked) {
-            const { providers: _, ...rest } = w.options || {};
-            w.options = rest;
-            if (onValChange) onValChange(o.key, undefined); else { changed(); renderCanvas(); }
-          } else set(o.key, [...sharedProviders()]);
-          renderChoices(withSaved(currentChoices));
-        } });
-        return field(h('label', { class: 'check', style: { marginBottom: '6px' } }, follow, h('span', {}, t('s.w.followProviders'))),
-          optsBox, h('span', { class: 'hint' }, t('s.w.followProvidersHint')));
-      }
       return field(optsBox);
     }
     case 'control-target': {
@@ -3353,7 +3115,7 @@ function optionField(w, o, onValChange) {
         h('li', {}, link('https://github.com/NemesisRE/kiosk-mode', 'kiosk-mode'), ' — ', t('s.hadash.kioskWhat')),
         h('li', {}, h('pre', { style: { margin: '2px 0', userSelect: 'all' } }, FRAME_SETTING), t('s.hadash.frameWhat')));
       return field(h('div', { class: 'row', style: { gap: '8px' } }, select, h('button', { class: 'btn sm', onclick: load }, t('s.js.refresh'))), custom, status, opens,
-        h('div', { class: 'hint' }, t('s.hadash.help'), needs, link('https://github.com/ersinkoc/phonebox/blob/main/docs/HOME-ASSISTANT.md', t('s.hadash.guide'))));
+        h('div', { class: 'hint' }, t('s.hadash.help'), needs, link('https://github.com/MarioAlbertoDarrigo/LezioniPrivate/blob/main/docs/HOME-ASSISTANT.md', t('s.hadash.guide'))));
     }
     case 'steam-games': return steamGamesEditor(w, o, set);
     case 'plex-playlists': return plexPlaylistsEditor(w, o, set);
@@ -3582,6 +3344,24 @@ async function pairOverWifi() {
   }
   const svg = (markup) => 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(markup)));
   const left = h('b', {}, '');
+  let currentRawManualCode = r.manualCode || '';
+  const manualCodeText = r.displayManualCode || r.manualCode || '';
+  const hostPortText = (r.hosts && r.hosts.length ? r.hosts[0] : '10.0.2.2') + ':' + r.port;
+  const manualTitleText = t('s.pair.manualTitle');
+  const sasTitleText = t('s.pair.sasTitle');
+  const apkCiNoteText = t('s.pair.apkCiNote') !== 's.pair.apkCiNote' ? t('s.pair.apkCiNote') : (r.apkNote || '');
+  const manualCodeEl = h('code', { id: 'pairManualCode', style: 'font-size:1.35rem;font-weight:700;letter-spacing:0.12em;padding:4px 8px' }, manualCodeText);
+  const sasCodeEl = h('code', { id: 'pairSasCode', style: 'font-size:1.4rem;font-weight:700;letter-spacing:0.18em;padding:4px 8px' }, '');
+  const sasRow = h('div', { id: 'pairSasBox', class: 'row', hidden: true, style: 'gap:10px;align-items:center;margin-top:8px' },
+    h('span', { id: 'pairSasLabel', 'data-i18n': 's.pair.sasTitle', style: 'font-weight:600' }, sasTitleText),
+    sasCodeEl);
+  const manualBox = h('div', { id: 'pairManualBox', class: 'card', style: 'margin:8px 0;padding:10px 12px' },
+    h('div', { id: 'pairManualTitle', 'data-i18n': 's.pair.manualTitle', style: 'font-weight:600;margin-bottom:4px' }, manualTitleText),
+    h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' },
+      manualCodeEl,
+      h('span', { id: 'pairManualHostPort', class: 'hint' }, `Host/IP: ${hostPortText}`),
+      h('button', { id: 'pairCopyManualCode', type: 'button', class: 'btn sm', onclick: () => { navigator.clipboard?.writeText(currentRawManualCode || manualCodeEl.textContent); toast(t('s.wh.copied')); } }, t('s.wh.clickToCopy'))),
+    sasRow);
   const pairBox = h('div', { class: 'pair-qr' },
     h('b', {}, t('s.wifi.step2')),
     h('img', { src: svg(r.qr), alt: t('s.pair.qr') }),
@@ -3593,8 +3373,10 @@ async function pairOverWifi() {
       h('div', { class: 'pair-qr' },
         h('b', {}, t('s.wifi.step1')),
         h('img', { src: svg(r.appQr), alt: t('s.pair.downloadQr') }),
-        h('small', { class: 'hint' }, t('s.wifi.step1Hint'))),
+        h('small', { class: 'hint' }, t('s.wifi.step1Hint')),
+        h('small', { id: 'pairApkCiNote', class: 'hint', style: 'display:block;margin-top:6px;font-weight:600' }, apkCiNoteText)),
       pairBox),
+    manualBox,
     h('p', { class: 'hint', style: 'margin:0' }, r.hosts.length
       ? t('s.pair.hosts', { hosts: r.hosts.join(', '), port: r.port })
       : t('s.pair.noHosts')),
@@ -3605,6 +3387,16 @@ async function pairOverWifi() {
       const s = await (await fetch('/api/pair/status')).json();
       if (mine !== pairAttempt) return; // this dialog was closed (and maybe a new one opened) while waiting
       if (s.claims > r.claims) { onModalClose = () => { pairAttempt++; clearInterval(timer); }; closeModal(); toast(t('s.js.pairedWifi')); return; }
+      if (s.manualCode && s.manualCode !== currentRawManualCode) {
+        currentRawManualCode = s.manualCode;
+        manualCodeEl.textContent = s.displayManualCode || s.manualCode;
+      }
+      if (s.sasCode) {
+        sasCodeEl.textContent = s.sasCode;
+        sasRow.hidden = false;
+      } else {
+        sasRow.hidden = true;
+      }
     } catch (_) { }
     if (mine !== pairAttempt) return;
     const ms = r.expiresAt - Date.now();
@@ -4264,50 +4056,6 @@ $('giteaTokenRemove').onclick = () => { markRemoving(cfg.gitea); cfg.gitea.token
 // it when the settings are loaded again. A redraw that shows Remove again (typing a new key, then something else
 // redrawing the form) must not turn an emptied field back into "keep the stored one".
 function markRemoving(section) { Object.defineProperty(section, 'removing', { value: true, writable: true, configurable: true, enumerable: false }); }
-// Ollama: the API key is write-only like the Slack token ("apiKeySet" instead); "Remove" sends an empty one
-function renderOllamaKey() {
-  const saved = !!cfg.ollama.apiKeySet && cfg.ollama.apiKey !== '';
-  $('ollamaKey').value = typeof cfg.ollama.apiKey === 'string' ? cfg.ollama.apiKey : '';
-  $('ollamaKey').placeholder = saved ? '••••••••' : '';
-  $('ollamaKeyRemove').hidden = !saved;
-}
-$('ollamaKey').oninput = () => {
-  if ($('ollamaKey').value) cfg.ollama.apiKey = $('ollamaKey').value;
-  // emptied again: the stored one stays, unless it was removed first, and then it stays removed
-  else if (cfg.ollama.apiKeySet && cfg.ollama.removing) cfg.ollama.apiKey = '';
-  else delete cfg.ollama.apiKey;
-  changed();
-};
-$('ollamaKeyRemove').onclick = () => { markRemoving(cfg.ollama); cfg.ollama.apiKey = ''; $('ollamaKey').value = ''; renderOllamaKey(); changed(); };
-// Z.ai: the API key is write-only like the Ollama one ("apiKeySet" instead); "Remove" sends an empty one
-function renderZaiKey() {
-  const saved = !!cfg.zai.apiKeySet && cfg.zai.apiKey !== '';
-  $('zaiKey').value = typeof cfg.zai.apiKey === 'string' ? cfg.zai.apiKey : '';
-  $('zaiKey').placeholder = saved ? '••••••••' : '';
-  $('zaiKeyRemove').hidden = !saved;
-}
-$('zaiKey').oninput = () => {
-  if ($('zaiKey').value) cfg.zai.apiKey = $('zaiKey').value;
-  else if (cfg.zai.apiKeySet && cfg.zai.removing) cfg.zai.apiKey = '';
-  else delete cfg.zai.apiKey;
-  changed();
-};
-$('zaiKeyRemove').onclick = () => { markRemoving(cfg.zai); cfg.zai.apiKey = ''; $('zaiKey').value = ''; renderZaiKey(); changed(); };
-// MiniMax: the subscription key is write-only like the Ollama one ("apiKeySet" instead); "Remove" sends an empty one
-function renderMinimaxKey() {
-  const saved = !!cfg.minimax.apiKeySet && cfg.minimax.apiKey !== '';
-  $('minimaxKey').value = typeof cfg.minimax.apiKey === 'string' ? cfg.minimax.apiKey : '';
-  $('minimaxKey').placeholder = saved ? '••••••••' : '';
-  $('minimaxKeyRemove').hidden = !saved;
-}
-$('minimaxKey').oninput = () => {
-  if ($('minimaxKey').value) cfg.minimax.apiKey = $('minimaxKey').value;
-  // emptied again: the stored one stays, unless it was removed first, and then it stays removed
-  else if (cfg.minimax.apiKeySet && cfg.minimax.removing) cfg.minimax.apiKey = '';
-  else delete cfg.minimax.apiKey;
-  changed();
-};
-$('minimaxKeyRemove').onclick = () => { markRemoving(cfg.minimax); cfg.minimax.apiKey = ''; $('minimaxKey').value = ''; renderMinimaxKey(); changed(); };
 // a token with scopes outside the manifest: the agent lists them in /api/slack/scopes (local only) once it has asked Slack about the token
 async function renderSlackScopes() {
   if (document.hidden || !cfg?.slack) return;
@@ -5157,36 +4905,6 @@ $('cameraAdd').onclick = () => {
   cfg.cameras.sources.push({ id: cameraId(), name: '', url: '', transport: 'tcp', fps: 5 });
   renderCameras(); changed();
 };
-// Which settings.json files Install / Remove hook write, shown before they do; only with other accounts set up
-function renderClaudeHookTargets(targets) {
-  const box = $('claudeHookTargets');
-  box.hidden = targets.length < 2;
-  if (box.hidden) return;
-  // a stopped distro's file is not read (that would start the distro), so it says so instead of a ✓
-  const state = (x) => !x.exists ? t('s.claude.hookTargetMissing') : x.running === false ? t('s.claude.hookTargetStopped')
-    : x.installed ? '✓' : t('s.claude.notInstalled');
-  box.replaceChildren(h('div', {}, t('s.claude.hookTargets')),
-    h('ul', { style: 'margin:4px 0 6px;padding-inline-start:18px' }, ...targets.map((x) => h('li', {},
-      x.label ? x.label + ' · ' : '', h('code', {}, x.path), ' — ', state(x)))),
-    // the note is about the extra accounts; WSL distros' files are remembered, so Remove still finds them
-    targets.some((x, i) => i > 0 && !x.wsl) ? h('div', {}, t('s.claude.hookRemoveFirst')) : '',
-    // with WSL's default NAT networking the hooks cannot reach the agent on 127.0.0.1
-    targets.some((x) => x.wsl) ? h('div', {}, t('s.claude.wslHookHint')) : '');
-}
-// Extra Claude Code accounts: blank rows are dropped by the agent when saving
-function renderClaudeDirs() {
-  const dirs = cfg.claude.extraCredentialDirs ??= [];
-  $('claudeDirList').replaceChildren(...dirs.map((d, i) => h('div', { class: 'cdir-row' },
-    h('input', { type: 'text', value: d.label || '', placeholder: 'work', maxlength: '20', oninput: (e) => { d.label = e.target.value; changed(); } }),
-    h('input', { type: 'text', value: d.dir || '', placeholder: '~/.claude-work', spellcheck: 'false', oninput: (e) => { d.dir = e.target.value.trim(); changed(); } }),
-    h('button', { class: 'btn sm danger', onclick: () => { dirs.splice(i, 1); renderClaudeDirs(); changed(); } }, t('s.js.remove')))));
-  $('claudeDirAdd').hidden = dirs.length >= 10;
-}
-$('claudeDirAdd').onclick = () => {
-  cfg.claude.extraCredentialDirs.push({ label: '', dir: '' });
-  renderClaudeDirs(); changed();
-  $('claudeDirList').querySelector('.cdir-row:last-child input')?.focus();
-};
 $('calAdd').onclick = () => {
   cfg.calendars ??= [];
   cfg.calendars.push({ name: '', url: '', color: CAL_COLORS[cfg.calendars.length % CAL_COLORS.length] });
@@ -5198,8 +4916,6 @@ $('calAdd').onclick = () => {
 // name: they are translated by their English text through the same catalog lookup the widget catalog uses.
 const tl = (s) => (window.PhoneBoxI18n?.tc ? window.PhoneBoxI18n.tc(s) : s);
 const TRIGGERS = {
-  'session-waiting': { label: 'an AI session needs me', match: 'any project (or: api|docs, codex)' },
-  'session-busy': { label: 'an AI session is working', match: 'any project (or: api|docs, codex)' },
   'media-playing': { label: 'music or video plays', match: 'any app (or: Spotify|Music)' },
   'process-running': { label: 'an app is running', match: 'zoom|Teams|obs64' },
   'app-in-front': { label: 'an app is in front', match: 'Code|obs64|Safari' },
@@ -5214,7 +4930,6 @@ const TRIGGERS = {
   idle: { label: 'I am away from the PC', value: 'minutes', def: 5 },
   time: { label: 'it is between', match: '22:00-07:00' },
   push: { label: 'a pushed value', match: 'key, e.g. doorbell' },
-  'quota-above': { label: 'an AI quota is above', value: '%', def: 80, match: 'any (or: claude|codex)' },
   'review-requested': { label: 'a GitHub review is requested', match: 'any repo (or: api|web)' },
   'ci-failed': { label: 'CI fails on my pull request', match: 'any repo (or: api|web)' },
   'battery-low': { label: 'a device battery is below', value: '%', def: 20, match: 'any device (or: mouse|headset)' },
@@ -5229,7 +4944,6 @@ const DAYS = [['mon', 'Mo'], ['tue', 'Tu'], ['wed', 'We'], ['thu', 'Th'], ['fri'
 const PRIORITIES = { 2: 'low', 5: 'normal', 8: 'high' };
 const pageId = (...ids) => ids.find((id) => cfg.pages.some((p) => p.id === id)) || cfg.pages[0]?.id || '';
 const RULE_PRESETS = [
-  ['✳️ Claude needs me → AI page', () => ({ name: 'Claude needs me', when: 'session-waiting', then: 'goto', page: pageId('ai', 'work'), whileActive: true })],
   ['🎵 Music plays → music page', () => ({ name: 'Music', when: 'media-playing', match: 'Spotify', then: 'goto', page: pageId('music', 'home'), whileActive: true })],
   ['🔴 On air while the mic is on', () => ({ name: 'On air', when: 'mic-in-use', then: 'notify', text: '{detail} is using the microphone', level: 'warn', whileActive: false })],
   ['📆 In a meeting → on air', () => ({ name: 'In a meeting', when: 'calendar-event', then: 'push', key: 'onair', pushValue: '{detail}', whileActive: true })],
@@ -5238,13 +4952,12 @@ const RULE_PRESETS = [
   ['🌑 Away → night screen', () => ({ name: 'Away', when: 'idle', value: 5, then: 'night', whileActive: true })],
   ['🕙 Evenings → calm page', () => ({ name: 'Evenings', when: 'time', match: '22:00-07:00', then: 'goto', page: pageId('calm', 'clock', 'ambient'), whileActive: true })],
   ['🔔 Doorbell → notification', () => ({ name: 'Doorbell', when: 'push', match: 'doorbell', then: 'notify', text: 'Someone is at the door', level: 'warn', whileActive: false })],
-  ['🎯 Quota above 80 % → warning', () => ({ name: 'Quota', when: 'quota-above', value: 80, then: 'notify', text: '{detail}', level: 'warn', whileActive: false, cooldownMin: 60 })],
   ['👀 Review requested → work page', () => ({ name: 'Review requested', when: 'review-requested', then: 'goto', page: pageId('work', 'devops'), whileActive: false, priority: 2, cooldownMin: 30, days: 'mon,tue,wed,thu,fri', during: '09:00-18:00' })],
   ['❌ CI failed → notification', () => ({ name: 'CI failed', when: 'ci-failed', then: 'notify', text: '{detail}', level: 'error', whileActive: false })],
   ['🌅 Workday mornings → daily page', () => ({ name: 'Morning', when: 'always', during: '08:30-09:30', days: 'mon,tue,wed,thu,fri', then: 'goto', page: pageId('daily', 'home'), whileActive: true, priority: 2 })],
   ['🔋 Mouse battery low', () => ({ name: 'Battery low', when: 'battery-low', value: 15, then: 'notify', text: '{detail} — time to charge', level: 'warn', whileActive: false, cooldownMin: 240 })],
   ['🌡️ Too warm (webhook value)', () => ({ name: 'Too warm', when: 'push', match: 'temperature', op: '>', arg: '28', then: 'notify', text: 'It is {detail} °C', level: 'warn', whileActive: false, cooldownMin: 60 })],
-  ['➕ Empty rule', () => ({ name: '', when: 'session-waiting', then: 'goto', page: pageId('home'), whileActive: true })],
+  ['➕ Empty rule', () => ({ name: '', when: 'cpu-above', then: 'goto', page: pageId('home'), whileActive: true })],
 ];
 let activeRules = [];
 
@@ -5297,7 +5010,7 @@ function ruleCard(r, i) {
   const condFields = (c) => {
     const put = (k, v, rerender = false) => { c[k] = v; changed(); if (rerender) renderRules(); };
     const field = (key, placeholder, cls = '') => h('input', { type: 'text', class: key === 'match' ? cls + ' technical-input' : cls, value: c[key] ?? '', placeholder, oninput: (e) => put(key, e.target.value || null) });
-    const trig = TRIGGERS[c.when] || TRIGGERS['session-waiting'];
+    const trig = TRIGGERS[c.when] || TRIGGERS['cpu-above'];
     const cond = [];
     const valueBox = () => trig.value ? [h('input', { type: 'number', min: 0, style: 'width:90px', value: c.value ?? trig.def, oninput: (e) => put('value', e.target.value === '' ? null : +e.target.value) }), h('span', { class: 'hint' }, tl(trig.value))] : [];
     // "starts in [10] minutes [title]": the number reads as part of the sentence, so it comes before the filter
@@ -5341,7 +5054,7 @@ function ruleCard(r, i) {
   const trigSel = (c) => sel(c.when, TRIGGERS, (v) => { c.match = null; c.value = null; c.releaseArg = null; c.when = v; changed(); renderRules(); });
   const groupSel = (c) => h('select', { class: 'rjoin', onchange: (e) => { c.when = e.target.value; changed(); } },
     ...Object.entries(RULE_GROUPS).map(([k, key]) => h('option', { value: k, selected: k === c.when }, t(key))));
-  const newCondition = () => ({ when: 'session-waiting' });
+  const newCondition = () => ({ when: 'cpu-above' });
   const full = () => ruleConditionCount(r) >= RULE_MAX_CONDITIONS;
   // a group's conditions, one line each, a group inside it as its own box; depth counts the groups around them
   const groupBox = (g, depth) => h('div', { class: 'rgroup' },
@@ -5574,9 +5287,6 @@ async function playTone(sound) {
     }
     PhoneBoxTones.play(toneCtx, PhoneBoxTones.pick(cfg.display?.[sound + 'Tone'], sound), vol);
   } catch (_) {}
-}
-function renderClaudeAnswers() {
-  $('claudeTypedAnswers').hidden = !cfg.claude?.answerQuestions;
 }
 // the code switch and the test button only mean something while the notification switch is on
 function renderBridge() {
@@ -6699,14 +6409,12 @@ function bindForm() {
       if (p === 'lan.enabled') renderLanStatus();
       if (p === 'bridge.notifications') renderBridge();
       if (p === 'computerNotifications.enabled') renderComputerNotifications();
-      if (p === 'claude.answerQuestions') renderClaudeAnswers();
       if (p === 'display.controlsSide') renderControlsSide();
       if (TONE_SOUNDS.some((sound) => p === `display.${sound}Sound`)) renderTones();
       if (p === 'photos.source' || p === 'photos.immichUrl' || p === 'photos.immichKey') renderPhotoSource();
       changed();
     };
   });
-  bindCodexBar();
   renderMqtt();
   renderKlipper();
   renderBambu();
@@ -6718,42 +6426,24 @@ function bindForm() {
   renderSlack();
   renderTrello();
   renderGitea();
-  renderOllamaKey();
-  renderZaiKey();
-  renderMinimaxKey();
   renderSlackScopes();
-  renderClaudeDirs();
   renderBridge();
   renderComputerNotifications();
-  renderClaudeAnswers();
   renderControlsSide();
   renderTones();
   renderPhotoSource();
   $('nbv').textContent = Math.round(cfg.night.brightness * 100) + '%';
 }
 
-function bindCodexBar() {
-  cfg.codexBar ??= { providers: DEFAULT_PROVIDERS, rotate: true, pageSize: 2, rotateInterval: 8 };
-  if (cfg.codexBar.rotate === undefined) cfg.codexBar.rotate = true;
-  const provs = Array.isArray(cfg.codexBar.providers) ? cfg.codexBar.providers : DEFAULT_PROVIDERS;
-  ALL_PROVIDERS.forEach((id) => {
-    const el = $('cb_' + id);
-    if (!el) return;
-    el.checked = provs.includes(id);
-    el.onchange = () => {
-      const cur = Array.isArray(cfg.codexBar.providers) ? cfg.codexBar.providers : [];
-      const next = ALL_PROVIDERS.filter((x) => x === id ? el.checked : cur.includes(x));
-      if (!next.length) { el.checked = true; toast(t('s.js.keepOneAi'), true); return; }
-      cfg.codexBar.providers = next;
-      changed();
-    };
-  });
-}
-
 async function searchCity() {
   const q = $('citySearch').value.trim();
   const box = $('cityResults');
   if (!q) return;
+  if (cfg?.weather?.enabled === false && !window.PhoneBoxDemo) {
+    box.hidden = false;
+    box.replaceChildren(h('button', { disabled: true }, t('s.searchFailed')));
+    return;
+  }
   box.hidden = false;
   box.replaceChildren(h('button', { disabled: true }, t('s.searching')));
   try {
@@ -6785,7 +6475,6 @@ function renderLanStatus() {
 }
 
 async function loadInfo() {
-  loadWorkBuddyAlways();
   try {
     const i = await (await fetch('/api/info')).json();
     $('ver').textContent = 'v' + i.version;
@@ -6857,27 +6546,6 @@ async function loadInfo() {
     $('restartBtn').hidden = !lan.restartNeeded && !lan.localPortRestart;
     renderUpdate(await (await fetch('/api/update')).json());
     renderWebhooks(lan);
-    const [claudeHook, codexHook, cursorHook, workbuddyHook, piHook, petHook] = await Promise.all([
-      fetch('/api/claude/hook').then((r) => r.json()),
-      fetch('/api/codex/hook').then((r) => r.json()),
-      fetch('/api/cursor/hook').then((r) => r.json()),
-      fetch('/api/workbuddy/hook').then((r) => r.json()),
-      fetch('/api/pi/hook').then((r) => r.json()),
-      fetch('/api/pet/hook').then((r) => r.json()),
-    ]);
-    // Cursor's hook can sit in several places (Windows and each running WSL distro): list the ones that have it
-    cursorHook.path = (cursorHook.paths || []).filter((p) => p.installed).map((p) => p.path).join(', ');
-    renderClaudeHookTargets(claudeHook.paths || []);
-    // with other accounts, "Installed in" names the files that have it, like Cursor's
-    if ((claudeHook.paths || []).length > 1) claudeHook.path = claudeHook.paths.filter((p) => p.installed).map((p) => p.path).join(', ');
-    for (const [name, hk] of [['claude', claudeHook], ['codex', codexHook], ['cursor', cursorHook], ['workbuddy', workbuddyHook], ['pi', piHook], ['pet', petHook]]) {
-      $(`${name}HookState`).textContent = hk.installed ? t('s.claude.installedIn', { path: hk.path }) : t('s.claude.notInstalled');
-      const btn = $(`${name}HookBtn`);
-      btn.dataset.i18n = hk.installed ? 's.claude.removeHook' : 's.claude.installHook';
-      btn.textContent = t(btn.dataset.i18n);
-      btn.dataset.installed = hk.installed ? '1' : '';
-    }
-    $('codexHookTrust').style.display = codexHook.installed ? '' : 'none';
     $('info').replaceChildren(
       h('dt', { id: 'advancedVersionLabel' }, tc('Version')), h('dd', {}, i.version),
       h('dt', {}, t('s.adv.settingsFile')), h('dd', {}, h('code', {}, i.configPath)),
@@ -6893,8 +6561,7 @@ function fillDefaults() {
   cfg.libreHardwareMonitorPort ??= 8085;
   cfg.nvidiaSmi ??= true;
   cfg.batteries ??= { corsair: false };
-  cfg.pages = fitPages(cfg.pages); cfg.shortcuts ??= []; cfg.rules ??= []; cfg.display ??= {}; cfg.display.wallpaper ??= { dim: 45, blur: 0 }; cfg.night = { enabled: true, start: '00:30', end: '07:30', brightness: 0.02, torch: 'off', torchMin: 5, ...cfg.night }; cfg.weather ??= {}; cfg.weather.unit ??= 'celsius'; cfg.weather.model ??= ''; cfg.photos ??= { source: 'folder', folder: '', subfolders: true, immichUrl: '', immichKey: '', immichAlbum: '', immichAlbumName: '' }; cfg.lan ??= { enabled: false, port: 8766 }; cfg.updates ??= { auto: true, repo: 'ersinkoc/phonebox' }; cfg.claude ??= { phoneApprovals: true, timeoutSec: 90, onlyWhenAway: false, shareSessionTitles: false, shareConversation: false, replyOnStop: false, watchWsl: false }; cfg.claude.extraCredentialDirs ??= []; cfg.opencode ??= { phoneApprovals: false, timeoutSec: 90, onlyWhenAway: false, alwaysCountdownSec: 10, watchWsl: false, shareSessionTitles: false, sessions: false };
-  cfg.codexBar ??= { providers: DEFAULT_PROVIDERS, rotate: true, pageSize: 2, rotateInterval: 8 };
+  cfg.pages = fitPages(cfg.pages); cfg.shortcuts ??= []; cfg.rules ??= []; cfg.display ??= {}; cfg.display.wallpaper ??= { dim: 45, blur: 0 }; cfg.night = { enabled: true, start: '00:30', end: '07:30', brightness: 0.02, torch: 'off', torchMin: 5, ...cfg.night }; cfg.enableOptionalInternetFeatures ??= false; cfg.weather ??= {}; cfg.weather.enabled ??= false; cfg.weather.unit ??= 'celsius'; cfg.weather.model ??= ''; cfg.photos ??= { source: 'folder', folder: '', subfolders: true, immichUrl: '', immichKey: '', immichAlbum: '', immichAlbumName: '' }; cfg.lan ??= { enabled: false, port: 8766 }; cfg.updates ??= { check: false, auto: false, repo: 'MarioAlbertoDarrigo/LezioniPrivate' }; cfg.updates.check ??= false;
   for (const [k, v] of Object.entries({ language: 'auto', hour12: false, idleReturnSec: 90, switchCountdownSec: 3, touchGraceSec: 20, minDwellSec: 15, holdMaxMin: 30, keepAwake: true, openOnConnect: true,
     finishVibrationPattern: 'default', finishVibrationStrength: 'default',
     showSeconds: true, weekStart: 'monday', vibrate: true, finishToast: true, finishToastSec: 3, finishSound: false, approvalSound: false, notifySound: false, finishTone: 'rising', approvalTone: 'beeps', notifyTone: 'beeps', finishSoundVolume: 70, volumeKeys: true, artTint: true, nightWhenUnreachable: false, unreachableNightDelayMin: 5, proximityWake: true, orientation: 'landscape', tabletRows: false, theme: 'default', accent: '#2dd4bf' })) cfg.display[k] ??= v;
@@ -6903,9 +6570,6 @@ function fillDefaults() {
   cfg.slack ??= { enabled: false };
   cfg.trello ??= { enabled: false };
   cfg.gitea ??= { enabled: false };
-  cfg.ollama ??= {};
-  cfg.zai ??= {};
-  cfg.minimax ??= {};
   cfg.klipper ??= { enabled: false, printers: [] };
   cfg.mail ??= { enabled: false, everySec: 120, accounts: [] };
   cfg.bambu ??= { enabled: false, printers: [] };
@@ -6914,11 +6578,6 @@ function fillDefaults() {
   cfg.jellyfin ??= { enabled: false };
   cfg.computerTime = { enabled: false, idleMin: 5, ignore: [], ...cfg.computerTime };
   cfg.stocks ??= [];
-  cfg.workBuddy = { sessions: false, phoneApprovals: false, onlyWhenAway: false, timeoutSec: 90, alwaysAllow: false, alwaysCountdownSec: 10, showProgress: false, shareSessionTitles: false, progressDetail: 'off', showUsage: false, ...cfg.workBuddy };
-  // Pi and Gentle Shell ask through the same hook; the switches are what tells the two prompts apart
-  cfg.pi = { sessions: false, shareSessionTitles: false, phoneApprovals: false, ...cfg.pi };
-  cfg.vibe = { sessions: false, shareSessionTitles: false, phoneApprovals: false, timeoutSec: 90, ...cfg.vibe };
-  cfg.gentleShell = { sessions: false, shareSessionTitles: false, phoneApprovals: false, ...cfg.gentleShell };
 }
 
 async function load({ keepView = false } = {}) {
@@ -7069,7 +6728,7 @@ $('openPhone').onclick = async () => {
 $('cityBtn').onclick = searchCity;
 function renderUpdate(u) {
   const s = u.status;
-  $('updRepo').textContent = cfg.updates?.repo || 'ersinkoc/phonebox';
+  $('updRepo').textContent = cfg.updates?.repo || 'MarioAlbertoDarrigo/LezioniPrivate';
   const line = (k, v) => [h('dt', {}, k), h('dd', {}, v)];
   $('updInfo').replaceChildren(
     ...line(t('s.adv.agent'), s.agentVersion + (s.agentUpdate ? ` → ${s.latest}` : ' ' + t('s.adv.upToDate')) + (u.installed ? '' : ' · ' + t('s.adv.notInstalledCopy'))),
@@ -7194,6 +6853,26 @@ async function openChangelog() {
   if (older) body.append(h('p', { class: 'hint' }, h('a', { href: older, target: '_blank', rel: 'noopener noreferrer' }, t('s.upd.changelogOlder'))));
 }
 $('updChangelog').onclick = openChangelog;
+async function openLicensesDialog() {
+  const title = h('h3', {}, t('s.licenses.open'));
+  const body = h('div', { class: 'changelog', 'aria-live': 'polite' }, h('p', { class: 'hint' }, t('s.upd.changelogLoading')));
+  $('modalBody').replaceChildren(title, body);
+  $('modalClose').textContent = t('s.ha.close');
+  onModalClose = () => { $('modalClose').textContent = t('s.cancel'); $('openLicensesBtn')?.focus(); };
+  $('modal').hidden = false;
+  $('modalClose').focus();
+  let data = null;
+  try {
+    const res = await fetch('/api/licenses');
+    if (res.ok) data = await res.json();
+  } catch (_) {}
+  const notice = data?.notice || "PhoneBox\n========\n\nCopyright (c) Ersin KOÇ\nCopyright (c) 2026 Ersin KOÇ\nCopyright (c) 2026 Mario Alberto D'Arrigo";
+  const license = data?.license || "MIT License\n\nCopyright (c) 2026 Ersin KOÇ";
+  const thirdParty = data?.thirdParty || '';
+  const combined = [notice, license, thirdParty].filter(Boolean).join('\n\n--------------------------------------------------------------------------------\n\n');
+  body.replaceChildren(h('pre', { style: 'white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Consolas,monospace' }, combined));
+}
+if ($('openLicensesBtn')) $('openLicensesBtn').onclick = openLicensesDialog;
 $('lanRegen').onclick = () => {
   cfg.lan = { ...(cfg.lan || {}), token: '' };
   changed();
@@ -7224,53 +6903,6 @@ $('restartBtn').onclick = async () => {
   };
   setTimeout(wait, 1500);
 };
-for (const name of ['codex', 'claude', 'cursor', 'workbuddy', 'pi', 'pet']) $(`${name}HookBtn`).onclick = async () => {
-  // the agent installs with the saved settings (the seconds to answer, Cursor's "Also watch Cursor in WSL"): an
-  // unsaved change would be silently left out
-  if (JSON.stringify(cfg) !== saved) { toast(t('s.js.saveFirst'), true); return; }
-  const btn = $(`${name}HookBtn`), remove = !!btn.dataset.installed;
-  const r = await fetch(`/api/${name}/hook`, { method: remove ? 'DELETE' : 'POST' });
-  const j = await r.json().catch(() => ({}));
-  const successKey = remove ? 's.approvals.hookRemoved' : name === 'codex' ? 's.approvals.codexHookInstalled' : 's.approvals.hookInstalled';
-  r.ok ? toast(t(successKey, { agent: { codex: 'Codex', cursor: 'Cursor', workbuddy: 'WorkBuddy', pi: 'Pi', pet: t('s.pet.hook') }[name] || 'Claude Code' }))
-    : toast(j.error || t('s.approvals.hookError'), true);
-  loadInfo();
-};
-// ---------------------------------------------------------------- WorkBuddy's Allow always (Settings › General)
-// What the phone's Always allow remembered, workspace and tool, with Forget per row and Forget all. Read and cleared
-// through /api/workbuddy/always, which only this page reaches (never the phone). Shown with the switch off too, so what
-// was remembered can still be forgotten.
-// numbered like the wallpaper refresh: an older reload that answers late never puts a forgotten row back
-let workBuddyAlwaysLoad = 0;
-async function loadWorkBuddyAlways() {
-  const mine = ++workBuddyAlwaysLoad;
-  let entries = [];
-  try {
-    const r = await fetch('/api/workbuddy/always', { cache: 'no-store' });
-    if (!r.ok) throw new Error(String(r.status));
-    entries = (await r.json()).entries || [];
-    if (mine !== workBuddyAlwaysLoad) return;
-  } catch (_) {
-    if (mine !== workBuddyAlwaysLoad) return;
-    // the last list stays, and "Nothing is remembered" is never claimed on a failed read
-    $('workBuddyAlwaysNone').hidden = true;
-    toast(t('s.workbuddy.alwaysError'), true);
-    return;
-  }
-  $('workBuddyAlwaysNone').hidden = entries.length > 0;
-  $('workBuddyAlwaysClear').hidden = entries.length === 0;
-  $('workBuddyAlwaysList').replaceChildren(...entries.map((e) => h('div', { class: 'row wb-always', style: 'margin:2px 0;gap:8px' },
-    h('b', { title: e.path }, e.name || e.path), h('code', {}, e.tool), h('span', { class: 'hint', style: 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, e.path),
-    h('button', { class: 'btn sm', 'data-i18n': 's.workbuddy.alwaysForget', onclick: () => forgetWorkBuddyAlways(e.key) }, t('s.workbuddy.alwaysForget')))));
-}
-async function forgetWorkBuddyAlways(key) {
-  // no key forgets them all
-  const r = await fetch('/api/workbuddy/always' + (key == null ? '' : '?key=' + encodeURIComponent(key)), { method: 'DELETE' }).catch(() => null);
-  if (!r?.ok) toast(t('s.workbuddy.alwaysError'), true);
-  loadWorkBuddyAlways();
-}
-$('workBuddyAlwaysClear').onclick = () => forgetWorkBuddyAlways(null);
-
 // ---------------------------------------------------------------- wallpaper (Settings › Display)
 // Uploaded and removed on its own, like a shortcut icon: the agent bumps the settings version, which tells the phones.
 // Each refresh is numbered: an older one that answers late (the first load racing an upload) must not undo a newer one.

@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">直近の通知は Mac に届きませんでした。2 分間保持されます</string>
     <string name="bridge_access_idle">通知へのアクセスは許可されていますが、Android がまだリスナーを起動していません。この画面をもう一度開くか、PhoneBox のバッテリー設定を確認してください。</string>
     <string name="no_clock_app">時計アプリが見つかりません</string>
+    <string name="licenses_short">ライセンス</string>
+    <string name="licenses_button">オープンソースライセンス</string>
+    <string name="pair_manual_button">手動コード（IP:ポート + 8文字）</string>
+    <string name="pair_manual_short">手動コード</string>
+    <string name="pair_manual_host_label">ホスト / IP とポート：</string>
+    <string name="pair_manual_code_label">ワンタイム手動コード（8文字、有効期限5分、最大5回）：</string>
+    <string name="pair_apk_ci_note">注：公開リリースはまだありません。テスト用 APK は GitHub Actions の CI アーティファクトからダウンロードしてください。</string>
+    <string name="pair_sas_message">確認する前に、コンピューターに %2$s（%3$s）の6桁の確認コード %1$s が表示されていることを確認してください。</string>
 </resources>

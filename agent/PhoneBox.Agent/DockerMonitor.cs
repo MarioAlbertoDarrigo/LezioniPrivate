@@ -258,11 +258,9 @@ public sealed class DockerMonitor(ConfigStore config, ILogger<DockerMonitor> log
 
     private static async Task<(int Code, string Out, string Err)> Run(string cli, CancellationToken ct, params string[] args)
     {
-        var psi = new ProcessStartInfo(cli)
-        {
-            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
-            WorkingDirectory = AppPaths.NeutralCwd,
-        };
+        var psi = ToolProcess.CreateLocalStartInfo(cli,
+            useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true,
+            workingDirectory: AppPaths.NeutralCwd);
         if (!OperatingSystem.IsWindows())
         {
             // GUI-launched agents often lack Homebrew in PATH, which podman/docker helpers need.
@@ -274,7 +272,7 @@ public sealed class DockerMonitor(ConfigStore config, ILogger<DockerMonitor> log
             psi.Environment["PATH"] = path;
         }
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
+        using var p = ToolProcess.StartLocalProcess(psi)!;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         var stdout = p.StandardOutput.ReadToEndAsync(timeout.Token);

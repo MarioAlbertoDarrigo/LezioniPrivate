@@ -13,7 +13,7 @@ namespace PhoneBox.Agent;
 /// given (<see cref="Describe"/>).</item>
 /// <item><c>--save-port &lt;port&gt;</c> saves one, as Settings › System › Local port does (<see cref="Save"/>).</item>
 /// </list>
-/// The agent reads the port at its next start, and moves the AI agents' hooks there (<see cref="HookPorts"/>).
+/// The agent reads the port at its next start.
 /// </summary>
 internal static class InstallerPort
 {

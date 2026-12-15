@@ -80,7 +80,7 @@ public static class Lan
         try
         {
             // disposed also when Start fails in Bind (a supervised start probes again every five seconds)
-            var probe = new TcpListener(address ?? IPAddress.Any, port);
+            var probe = NetworkGuard.CreateTcpListener(address ?? IPAddress.Any, port);
             try { probe.Start(); }
             finally { probe.Dispose(); }
             return null;
@@ -198,7 +198,7 @@ public static class Lan
         || path == "/api/controls/plex/state" || path.StartsWithSegments("/api/controls/plex/action")
         || path == "/api/controls/state" || path == "/api/controls/levels" || path == "/api/controls/listen" || path.StartsWithSegments("/api/controls/radio-logo") || path.StartsWithSegments("/api/controls/command") || path.StartsWithSegments("/api/controls/obs")
         || path.StartsWithSegments("/api/state") || path.StartsWithSegments("/api/config") || path.StartsWithSegments("/api/art")
-        || path.StartsWithSegments("/api/media") || path.StartsWithSegments("/api/volume") || path.StartsWithSegments("/api/quotas")
+        || path.StartsWithSegments("/api/media") || path.StartsWithSegments("/api/volume")
         || path == "/api/stocks" || path == "/api/stocks/minutes"
         || path == "/api/guba"
         // Home Assistant voice is a paired-phone action. The URL and token stay on this computer; recognized speech
@@ -206,7 +206,7 @@ public static class Lan
         // stays local; this is the paired phone operation that needs the allow-list entry.
         || path == "/api/conversation/process"
         // the Synced lyrics widget: the playing track's lyrics (LRCLIB is asked only for a widget with its lookup on)
-        || path == "/api/lyrics" || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap"
+        || path == "/api/lyrics" || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap" || path == "/api/licenses"
         // the Pet widget's characters: a character's frame list and its PNG frames (read-only, <config dir>/pets); the
         // list of characters (/api/pets itself) stays local
         || (path.StartsWithSegments("/api/pets") && path != "/api/pets" && path != "/api/pets/")
@@ -250,29 +250,19 @@ public static class Lan
         // the Steam library widget: the list of installed games, an installed game's cover (the tiles' <img>), and starting a
         // game (off unless the asking widget, on an enabled page, allows it). /api/steam/games, the settings page's picker, stays local.
         || path == "/api/steam/library" || path == "/api/steam/cover" || path == "/api/steam/launch"
-        || path.StartsWithSegments("/api/widget") || path.StartsWithSegments("/api/calendar") || path.StartsWithSegments("/api/feeds") || path.StartsWithSegments("/api/photos") || path == "/api/camera" || path == "/api/spectrum" || path.StartsWithSegments("/api/docker") || path.StartsWithSegments("/api/obs") || path.StartsWithSegments("/api/discord") || path == "/api/steam" || path == "/api/steam/avatar" || path == "/api/slack" || path == "/api/slack/refresh" || path.StartsWithSegments("/api/batteries") || path.StartsWithSegments("/api/clipboard") || path.StartsWithSegments("/api/ha/states") || path.StartsWithSegments("/api/ha/toggle") || path.StartsWithSegments("/api/approvals") || path.StartsWithSegments("/api/rules/pause") || path.StartsWithSegments("/api/phone/battery") || path.StartsWithSegments("/api/stream") || path.StartsWithSegments("/api/trackpad") || path == "/api/pair/claim" || path == "/api/wake/macs" || path == "/api/bridge/clipboard" || path == "/api/bridge/stream" || path == "/api/bridge/notification" || IsWebhook(path);
+        || path.StartsWithSegments("/api/widget") || path.StartsWithSegments("/api/calendar") || path.StartsWithSegments("/api/feeds") || path.StartsWithSegments("/api/photos") || path == "/api/camera" || path == "/api/spectrum" || path.StartsWithSegments("/api/docker") || path.StartsWithSegments("/api/obs") || path.StartsWithSegments("/api/discord") || path == "/api/steam" || path == "/api/steam/avatar" || path == "/api/slack" || path == "/api/slack/refresh" || path.StartsWithSegments("/api/batteries") || path.StartsWithSegments("/api/clipboard") || path.StartsWithSegments("/api/ha/states") || path.StartsWithSegments("/api/ha/toggle") || path.StartsWithSegments("/api/approvals") || path.StartsWithSegments("/api/rules/pause") || path.StartsWithSegments("/api/phone/battery") || path.StartsWithSegments("/api/stream") || path.StartsWithSegments("/api/trackpad") || path == "/api/pair/claim" || path == "/api/pair/exchange" || path == "/api/pair/manual" || path == "/api/pair/confirm" || path == "/api/wake/macs" || path == "/api/bridge/clipboard" || path == "/api/bridge/stream" || path == "/api/bridge/notification" || IsWebhook(path);
 
     /// <summary>
-    /// The one Wi-Fi path that needs no key: a phone pairing without USB trades a one-time code for it (see
+    /// The Wi-Fi paths that need no key: a phone pairing without USB trades a one-time code for it (see
     /// <see cref="PairingCodes"/>). The endpoint checks the code; everything else still needs the paired key.
     /// </summary>
-    public static bool IsPairingClaim(string method, PathString path) => method == "POST" && path == "/api/pair/claim";
+    public static bool IsPairingClaim(string method, PathString path) =>
+        method == "POST" && (path == "/api/pair/claim" || path == "/api/pair/exchange" || path == "/api/pair/manual" || path == "/api/pair/confirm");
 
     /// <summary>The webhook API: other machines on the network (or Tailscale) may push data with the same token.</summary>
     public static bool IsWebhook(PathString path) =>
         path.StartsWithSegments("/api/push") || path.StartsWithSegments("/api/notify")
-        || path.StartsWithSegments("/api/goto") || path.StartsWithSegments("/api/refresh")
-        // Copilot CLI remote approval: the bridge registers, polls and cancels its request; only the phone decides
-        || IsCopilotBridge(path);
-
-    /// <summary>The Copilot bridge's own paths: register (the endpoint), read and cancel by id. The audit <c>/history</c> stays local.</summary>
-    private static bool IsCopilotBridge(PathString path)
-    {
-        if (path == CopilotApprovals.Endpoint) return true;
-        if (!path.StartsWithSegments(CopilotApprovals.Endpoint, out var rest)) return false;
-        var id = rest.Value![1..];
-        return id.Length > 0 && !id.Contains('/') && !id.Equals("history", StringComparison.OrdinalIgnoreCase);
-    }
+        || path.StartsWithSegments("/api/goto") || path.StartsWithSegments("/api/refresh");
 
     internal enum LanAccess { Denied, Phone, Webhook, PairingClaim }
 

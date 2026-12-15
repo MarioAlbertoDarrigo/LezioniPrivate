@@ -174,7 +174,7 @@ public sealed class SteamLibrary(ConfigStore config, ILogger<SteamLibrary> log)
     /// <summary>Overridable for tests: the clock (ms).</summary>
     internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
     /// <summary>Overridable for tests: hands the steam:// URL to the system (tests record it instead of starting Steam).</summary>
-    internal Action<ProcessStartInfo> StartProcess { get; init; } = psi => { using var p = Process.Start(psi); };
+    internal Action<ProcessStartInfo> StartProcess { get; init; } = psi => { using var p = UserCommandGate.Current.ExecuteApproved("steam-library", psi.FileName, psi); };
     /// <summary>Overridable for tests: whether a library folder's steamapps folder is there (a slow drive in the tests).</summary>
     internal Func<string, bool> FolderExists { get; init; } = Directory.Exists;
     /// <summary>How many manifests were parsed (tests: an unchanged file is not read again).</summary>
@@ -250,10 +250,10 @@ public sealed class SteamLibrary(ConfigStore config, ILogger<SteamLibrary> log)
         try
         {
             ProcessStartInfo psi;
-            if (OperatingSystem.IsWindows()) psi = new ProcessStartInfo { FileName = url, UseShellExecute = true };
+            if (OperatingSystem.IsWindows()) psi = UserCommandGate.Current.CreateStartInfo(url, useShellExecute: true);
             else
             {
-                psi = new ProcessStartInfo(OperatingSystem.IsMacOS() ? "/usr/bin/open" : "xdg-open") { UseShellExecute = false, CreateNoWindow = true };
+                psi = UserCommandGate.Current.CreateStartInfo(OperatingSystem.IsMacOS() ? "/usr/bin/open" : "xdg-open", useShellExecute: false, createNoWindow: true);
                 psi.ArgumentList.Add(url);
             }
             StartProcess(psi);

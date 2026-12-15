@@ -94,9 +94,9 @@ public sealed class CalendarSoonRuleTests
             var cfg = new ConfigStore(path);
             Push = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(_dir, "push.json"));
             _calendar = new CalendarMonitor(cfg, NullLogger<CalendarMonitor>.Instance);
-            Rules = new RuleEngine(cfg, Push, new SessionMonitor(NullLogger<SessionMonitor>.Instance), new MediaMonitor(NullLogger<MediaMonitor>.Instance),
+            Rules = new RuleEngine(cfg, Push, new MediaMonitor(NullLogger<MediaMonitor>.Instance),
                 new SystemMonitor(NullLogger<SystemMonitor>.Instance), new PrivacyMonitor(NullLogger<PrivacyMonitor>.Instance), _calendar,
-                new ObsMonitor(cfg, NullLogger<ObsMonitor>.Instance), new QuotaMonitor(NullLogger<QuotaMonitor>.Instance), new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
+                new ObsMonitor(cfg, NullLogger<ObsMonitor>.Instance), new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
                 new BatteryMonitor(NullLogger<BatteryMonitor>.Instance), new PingMonitor(), new AudioControl(), NullLogger<RuleEngine>.Instance);
         }
 

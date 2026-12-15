@@ -158,7 +158,7 @@ public static class WakeOnLan
 
     private static void SendUdp(IPAddress from, IPEndPoint to, byte[] packet)
     {
-        using var udp = new UdpClient(new IPEndPoint(from, 0)) { EnableBroadcast = true };
+        using var udp = NetworkGuard.CreateBroadcastUdpClient(from);
         udp.Send(packet, packet.Length, to);
     }
 

@@ -68,6 +68,7 @@ public sealed class DeckAuditTests
     {
         // the attempted command is read from the launch failure in the log, which only Windows reports for a missing .exe
         if (!OperatingSystem.IsWindows()) return;
+        using var _ = UserCommandGate.WithTestApprovedGate();
         var dir = TempDir("toggle");
         try
         {

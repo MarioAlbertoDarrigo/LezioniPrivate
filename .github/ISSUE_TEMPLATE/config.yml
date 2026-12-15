@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security issue
-    url: https://github.com/ersinkoc/phonebox/security/advisories/new
-    about: Please report vulnerabilities privately (see SECURITY.md).
-  - name: Try the live demo
-    url: https://ersinkoc.github.io/phonebox/
-    about: The real panel and layout editor in your browser, with made-up data.
+    url: https://github.com/MarioAlbertoDarrigo/LezioniPrivate/security/advisories/new
+    about: Please report vulnerabilities privately (see SECURITY.md and docs/SICUREZZA.md).
+  - name: Security & Privacy documentation
+    url: https://github.com/MarioAlbertoDarrigo/LezioniPrivate/blob/main/docs/SICUREZZA.md
+    about: Offline-first guarantees, allowed network exceptions, and manual pairing guide.

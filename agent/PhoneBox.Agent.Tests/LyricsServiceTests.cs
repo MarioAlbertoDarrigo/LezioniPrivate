@@ -21,7 +21,7 @@ public sealed class LyricsServiceTests : IDisposable
     {
         var path = Path.Combine(_dir, $"{widget}-{lookup}.json");
         var on = lookup ? "true" : "false";
-        File.WriteAllText(path, $$$"""{"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"w","type":"{{{widget}}}","x":0,"y":0,"w":6,"h":4,"options":{"lookup":{{{on}}}}}]}]}""");
+        File.WriteAllText(path, $$$"""{"enableOptionalInternetFeatures":true,"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"w","type":"{{{widget}}}","x":0,"y":0,"w":6,"h":4,"options":{"lookup":{{{on}}}}}]}]}""");
         return new ConfigStore(path);
     }
 
@@ -410,7 +410,7 @@ public sealed class LyricsServiceTests : IDisposable
     {
         var path = Path.Combine(_dir, "two.json");
         File.WriteAllText(path, """
-            {"pages":[{"id":"p","title":"P","enabled":true,"widgets":[
+            {"enableOptionalInternetFeatures":true,"pages":[{"id":"p","title":"P","enabled":true,"widgets":[
               {"id":"on","type":"lyrics","x":0,"y":0,"w":6,"h":4,"options":{"lookup":true}},
               {"id":"off","type":"lyrics","x":6,"y":0,"w":6,"h":4,"options":{"lookup":false}},
               {"id":"plain","type":"lyrics","x":0,"y":4,"w":6,"h":4}]},
