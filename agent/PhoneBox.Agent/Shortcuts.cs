@@ -180,13 +180,14 @@ public static class Shortcuts
     {
         if (RequiresConfirmation(sc)) return true;
         if (cfg is null || depth > 3) return false;
-        if (sc.Cmd == "builtin:cycle" && sc.Cycle is { Count: > 0 })
+        var normCmd = (sc.Cmd ?? "").Trim().ToLowerInvariant();
+        if (normCmd == "builtin:cycle" && sc.Cycle is { Count: > 0 })
         {
             foreach (var id in sc.Cycle)
                 if (cfg.Shortcuts.FirstOrDefault(s => s.Id == id) is { } next && RequiresConfirmation(cfg, next, depth + 1))
                     return true;
         }
-        if (sc.Cmd == "builtin:macro" && sc.Steps is { Count: > 0 })
+        if (normCmd == "builtin:macro" && sc.Steps is { Count: > 0 })
         {
             foreach (var step in sc.Steps)
             {
@@ -630,7 +631,10 @@ public static class Shortcuts
         try
         {
             if (number is not null && (sc.Value is null || !ShortcutValues.CanTake(sc))) throw new InvalidOperationException("this shortcut takes no value");
-            switch (sc.Cmd)
+            var normCmd = (sc.Cmd ?? "").Trim();
+            if (normCmd.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase))
+                normCmd = normCmd.ToLowerInvariant();
+            switch (normCmd)
             {
                 case "builtin:cycle":
                     return RunCycle(cfg, sc, log, push, audio, depth, gate, lease, device, confirmed);

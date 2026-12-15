@@ -529,6 +529,7 @@ public sealed class UserCommandGate : IUserCommandGate
             "deck-task" => targetId.StartsWith("task:", StringComparison.Ordinal) ? targetId : $"task:{targetId}",
             "command-widget" => targetId.StartsWith("widget:", StringComparison.Ordinal) ? targetId : $"widget:{targetId}",
             "workflow" => targetId.StartsWith("workflow:", StringComparison.Ordinal) ? targetId : $"workflow:{targetId}",
+            "power" => targetId.StartsWith("power:", StringComparison.Ordinal) ? targetId : $"power:{targetId}",
             _ => $"{source}:{targetId}",
         };
 }

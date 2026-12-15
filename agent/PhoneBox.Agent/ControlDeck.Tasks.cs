@@ -29,6 +29,12 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log, IUserCommand
             var cfgNow = config.Get();
             var activeGate = gateOverride ?? gate ?? UserCommandGate.Current;
             var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+            var normKind = (action.Kind ?? "task").Trim().ToLowerInvariant();
+            if (normKind is "power" or "power-arm")
+            {
+                secLog.Record(action.Id, SecurityRejectionLog.UnauthorizedCustomCommand, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+                return new(false, "Power controls are only available through the dedicated power control endpoints", Reason: SecurityRejectionLog.UnauthorizedCustomCommand);
+            }
             var shortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
             var isInteractivePhone = !automated
                 && (string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase)
@@ -52,10 +58,11 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log, IUserCommand
                 secLog.Record(action.Id, SecurityRejectionLog.UnknownAction, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.CustomCommandRejected);
                 return new(false, "Choose an executable shortcut for this task", Reason: SecurityRejectionLog.UnknownAction);
             }
-            if (shortcut.Cmd.StartsWith("builtin:", StringComparison.Ordinal)
-                && !string.Equals(shortcut.Cmd, "builtin:terminal", StringComparison.OrdinalIgnoreCase))
+            if (shortcut.Cmd.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(shortcut.Cmd.Trim(), "builtin:terminal", StringComparison.OrdinalIgnoreCase))
             {
-                return new(false, "Choose an executable shortcut for this task");
+                secLog.Record(action.Id, SecurityRejectionLog.UnauthorizedCustomCommand, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+                return new(false, "Choose an executable shortcut for this task", Reason: SecurityRejectionLog.UnauthorizedCustomCommand);
             }
             if (Shortcuts.RequiresConfirmation(cfgNow, shortcut) && ReferenceEquals(activeGate, UserCommandGate.Shared))
             {

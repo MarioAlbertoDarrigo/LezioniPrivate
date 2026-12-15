@@ -73,6 +73,7 @@ internal sealed partial class WindowsDeckNative
 
     public async Task<bool> PlatformAction(string kind, string target, string? argument, int value, CancellationToken ct)
     {
+        kind = (kind ?? "").Trim().ToLowerInvariant();
         switch (kind)
         {
             case "desktop": KeySender.SendKeys(value < 0 ? "Win+Ctrl+Left" : "Win+Ctrl+Right"); return true;
@@ -85,6 +86,12 @@ internal sealed partial class WindowsDeckNative
                 lock (_hardwareGate) _plansAt = 0;
                 return plan.ExitCode == 0;
             case "service":
+                if (!ControlDeck.IsApprovedPlatformAction("service", target))
+                {
+                    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(null));
+                    secLog.Record($"service:{target}", SecurityRejectionLog.UnauthorizedCustomCommand, eventType: SecurityRejectionLog.QuickActionRejected);
+                    return false;
+                }
                 if (target.Length is 0 or > 256 || argument is not ("start" or "stop" or "restart")) return false;
                 if (argument is "stop" or "restart")
                 {
@@ -101,6 +108,12 @@ internal sealed partial class WindowsDeckNative
                 if (key is null) return false;
                 KeySender.SendKeys(key); return true;
             case "power":
+                if (!ControlDeck.IsApprovedPlatformAction("power", target))
+                {
+                    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(null));
+                    secLog.Record(string.IsNullOrWhiteSpace(target) ? "power:unknown" : target, SecurityRejectionLog.UnauthorizedCustomCommand, eventType: SecurityRejectionLog.QuickActionRejected);
+                    return false;
+                }
                 if (target is "restart" or "shutdown") return (await Run("shutdown.exe", [target == "restart" ? "/r" : "/s", "/t", "5"], ct)).ExitCode == 0;
                 if (target == "sleep") { _ = Task.Run(async () => { await Task.Delay(500); SetSuspendState(false, false, false); }); return true; }
                 if (target == "hibernate")

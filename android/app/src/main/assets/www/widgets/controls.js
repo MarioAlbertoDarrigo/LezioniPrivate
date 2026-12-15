@@ -31,12 +31,13 @@ export async function deckCommand(kind, values = {}) {
   try {
     result = await api(`/controls/command/${encodeURIComponent(kind)}?${query}`, 'POST', 20000);
   } catch (err) {
-    if (err?.status === 428 && !values.lease && values.op !== 'arm') {
+    if (err?.status === 428 && !values.lease && values.op !== 'arm' && kind !== 'power-arm') {
       let challenge = err.body?.lease || err.body?.challenge || null;
       if (!challenge) {
+        const armKind = kind === 'power' ? 'power-arm' : kind;
         const armQuery = new URLSearchParams();
         for (const [k, v] of Object.entries({ ...values, op: 'arm' })) if (v != null) armQuery.set(k, String(v));
-        challenge = await api(`/controls/command/${encodeURIComponent(kind)}?${armQuery}`, 'POST', 10000).then((r) => r?.lease || r?.challenge || null).catch(() => null);
+        challenge = await api(`/controls/command/${encodeURIComponent(armKind)}?${armQuery}`, 'POST', 10000).then((r) => r?.lease || r?.challenge || null).catch(() => null);
       }
       const confirmed = await askActionConfirmation(values.id || kind);
       if (!confirmed) return { ok: false, cancelled: true };

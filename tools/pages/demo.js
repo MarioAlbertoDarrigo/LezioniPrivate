@@ -620,9 +620,12 @@
         default: true, volume: audio.volume, muted: audio.muted, peak: 0, channels: 1, canControl: true }] } : deck.audio;
     return { ...deck, platform: window.__demoOs || deck.platform, audio: deckAudio, allowListening: !!controls.allowListening, allowPower: !!controls.allowPower,
       // ControlDeck.Describe / DescribeShortcut: ids, labels and kinds only
-      actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.label, kind: a.kind, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(a.kind) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
-        available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target),
-        confirm: a.kind === 'task' || a.kind === 'server' || a.kind === 'workflow' || !!a.confirm })),
+      actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => {
+        const nk = String(a.kind || '').trim().toLowerCase();
+        return { id: a.id, name: a.label, kind: nk, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(nk) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
+          available: nk !== 'power' && nk !== 'power-arm' && (!/^(app|project|shortcut|focus)$/.test(nk) || c.shortcuts.some((x) => x.id === a.target)),
+          confirm: nk === 'task' || nk === 'server' || nk === 'workflow' || nk === 'service' || !!a.confirm };
+      }),
       shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true,
         confirm: !!(x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')) })),
       profiles: (controls.profiles || []).map((x) => ({ id: x.id, name: x.label, kind: 'profile', state: null, available: true })),
@@ -809,9 +812,11 @@
         return { ok: true };
       }
       const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured', reason: 'unknown_action', status: 404 };
-      if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(a.kind))) return { ok: false, error: 'Control is disabled' };
-      if ((a.kind === 'task' || a.kind === 'server' || a.kind === 'workflow') && op !== 'stop') {
-        const leaseTarget = (a.kind === 'workflow' ? 'workflow:' : 'task:') + a.id;
+      const ak = String(a.kind || '').trim().toLowerCase();
+      if (ak === 'power' || ak === 'power-arm') return { ok: false, error: 'Power controls are only available through the dedicated power control endpoints', reason: 'unauthorized_custom_command', status: 403 };
+      if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(ak))) return { ok: false, error: 'Control is disabled' };
+      if ((ak === 'task' || ak === 'server' || ak === 'workflow' || ak === 'service') && op !== 'stop') {
+        const leaseTarget = (ak === 'workflow' ? 'workflow:' : ak === 'service' ? 'service:' : 'task:') + a.id;
         if (op === 'arm') {
           const token = 'demo-lease-' + Math.random().toString(36).slice(2);
           demoLeases.set(token, { target: leaseTarget, at: demoNow() });
@@ -848,7 +853,27 @@
       else if (op === 'band' && +id >= 0 && +id < eq.gains.length && value != null && Math.abs(value) <= 120) eq.gains[+id] = halfEven(value / 5) * 0.5;
       else return { ok: false, error: 'Unknown equalizer action' };
     }
-    else if (kind === 'power-arm' || kind === 'power') return { ok: false, error: 'Power controls are disabled in desktop settings' };
+    else if (kind === 'power-arm' || kind === 'power') {
+      if (!c.controls?.allowPower || !['sleep', 'restart', 'shutdown', 'hibernate'].includes(id))
+        return { ok: false, error: 'Power controls are disabled in desktop settings' };
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      const demoNow = () => (typeof window.__pbDemoNow === 'number' ? window.__pbDemoNow : Date.now());
+      const leaseTarget = 'power:' + id;
+      if (kind === 'power-arm' || op === 'arm') {
+        const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(token, { target: leaseTarget, at: demoNow() });
+        return { ok: true, lease: token, challenge: token, actionId: id, targetId: id, ttlMs: 30000, expiresInSeconds: 30 };
+      }
+      const given = q.get('lease') || '';
+      const entry = demoLeases.get(given);
+      demoLeases.delete(given);
+      if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+        const issued = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+        return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued, actionId: id, targetId: id, ttlMs: 30000, expiresInSeconds: 30, status: 428 };
+      }
+      return { ok: true };
+    }
     else if (!['desktop', 'lock', 'monitor-off'].includes(kind)) return { ok: false, error: 'Unknown control' };
     return { ok: true };
   }

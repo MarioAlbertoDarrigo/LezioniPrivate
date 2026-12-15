@@ -28,7 +28,6 @@ public sealed partial class ControlDeck : BackgroundService
     // Bumped whenever panic or "Mics off" records microphones (under _pttGate), so a prune based on an older device
     // reading never removes a newer record.
     private int _micsRecorded;
-    private readonly PowerConfirmations _power = new(() => Environment.TickCount64);
     // Linux: the ten-band equalizer of the Equalizer widget (a PipeWire filter chain); elsewhere it only says it is unavailable
     private readonly AudioEqualizer _equalizer = new();
     private readonly SemaphoreSlim _profiles = new(1, 1);
@@ -314,8 +313,26 @@ public sealed partial class ControlDeck : BackgroundService
 
     public string TaskOutput(string id) => _tasks.Output(id);
 
+    private static readonly AsyncLocal<string?> ApprovedPlatformAction = new();
+
+    internal static IDisposable EnterApprovedPlatformActionScope(string kind, string target)
+    {
+        var previous = ApprovedPlatformAction.Value;
+        ApprovedPlatformAction.Value = $"{kind.Trim().ToLowerInvariant()}:{target}";
+        return new ApprovedPlatformActionRestore(previous);
+    }
+
+    internal static bool IsApprovedPlatformAction(string kind, string target) =>
+        string.Equals(ApprovedPlatformAction.Value, $"{kind.Trim().ToLowerInvariant()}:{target}", StringComparison.Ordinal);
+
+    private sealed class ApprovedPlatformActionRestore(string? previous) : IDisposable
+    {
+        public void Dispose() => ApprovedPlatformAction.Value = previous;
+    }
+
     public async Task<DeckResult> Act(string kind, string? id, string? op, int? value, bool? muted, string? lease, CancellationToken ct, string? device = null, string? origin = null)
     {
+        kind = (kind ?? "").Trim().ToLowerInvariant();
         id ??= ""; op ??= "";
         if (id.Length > 2048 || op.Length > 64 || lease?.Length > 64) return new(false, "Invalid control request");
         try
@@ -445,15 +462,8 @@ public sealed partial class ControlDeck : BackgroundService
                     finally { _planGate.Release(); }
                     break;
                 case "power-arm":
-                    if (!_config.Get().Controls.AllowPower || id is not ("sleep" or "restart" or "shutdown" or "hibernate")) return new(false, "Enable power controls in desktop settings");
-                    if (id == "hibernate" && !HibernateShown(_config.Get())) return new(false, "Enable Hibernate in the Power controls widget settings first");
-                    return new(true, Lease: _power.Arm(id));
                 case "power":
-                    if (!_config.Get().Controls.AllowPower || lease is null || !_power.Consume(lease, id)) return new(false, "Hold the power button to confirm");
-                    if (id == "hibernate" && !HibernateShown(_config.Get())) return new(false, "Enable Hibernate in the Power controls widget settings first");
-                    ok = await _native.PlatformAction("power", id, null, 0, ct);
-                    if (!ok && id == "hibernate") return new(false, "Hibernation is disabled or not supported on this device");
-                    break;
+                    return await HandlePowerControlAsync(kind, id, op, lease, device, origin, ct);
                 case "lock": case "monitor-off":
                     ok = Shortcuts.Execute(new Shortcut { Cmd = "builtin:" + kind, Label = kind }, _log, _config.Get()) is null; break;
                 case "equalizer":
@@ -476,6 +486,87 @@ public sealed partial class ControlDeck : BackgroundService
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { _log.LogDebug(ex, "Control {Kind} failed", kind); return new(false, "Control failed; check the computer's integration settings"); }
+    }
+
+    private async Task<DeckResult> HandlePowerControlAsync(
+        string kind,
+        string id,
+        string op,
+        string? lease,
+        string? device,
+        string? origin,
+        CancellationToken ct)
+    {
+        var cfgNow = _config.Get();
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+        var actionId = string.IsNullOrWhiteSpace(id) ? "power:unknown" : id;
+
+        if (!string.Equals(origin ?? "phone", "phone", StringComparison.OrdinalIgnoreCase))
+        {
+            secLog.Record(actionId, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? (origin ?? "automated"), cfgNow, SecurityRejectionLog.QuickActionRejected);
+            return new(false, Shortcuts.AutomatedTriggerBlockedMessage, Reason: SecurityRejectionLog.AutomatedTriggerBlocked);
+        }
+
+        if (!cfgNow.Controls.AllowPower || id is not ("sleep" or "restart" or "shutdown" or "hibernate"))
+        {
+            var reason = id is "sleep" or "restart" or "shutdown" or "hibernate"
+                ? SecurityRejectionLog.UnauthorizedCustomCommand
+                : SecurityRejectionLog.UnknownAction;
+            secLog.Record(actionId, reason, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Enable power controls in desktop settings");
+        }
+
+        if (id == "hibernate" && !HibernateShown(cfgNow))
+        {
+            secLog.Record(actionId, SecurityRejectionLog.UnauthorizedCustomCommand, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Enable Hibernate in the Power controls widget settings first");
+        }
+
+        var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+        var leaseTarget = UserCommandGate.FormatLeaseTarget("power", id);
+        var expSeconds = (int)(ActionConfirmations.DefaultTtlMs / 1000);
+
+        if (kind == "power-arm" || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
+        {
+            var issued = confirmations.Arm(leaseTarget, device);
+            return new(
+                Ok: true,
+                Lease: issued,
+                Challenge: issued,
+                ActionId: id,
+                TargetId: id,
+                TtlMs: ActionConfirmations.DefaultTtlMs,
+                ExpiresInSeconds: expSeconds);
+        }
+
+        if (!UserCommandGate.Shared.TryConsumeChallenge(leaseTarget, lease, device, out var failureReason, confirmations))
+        {
+            secLog.Record(id, failureReason, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+            var issuedChallenge = confirmations.Arm(leaseTarget, device);
+            return new(
+                Ok: false,
+                Error: Shortcuts.ConfirmationRequiredMessage,
+                Lease: issuedChallenge,
+                Reason: failureReason,
+                ConfirmationRequired: true,
+                ConfirmRequired: true,
+                Challenge: issuedChallenge,
+                ActionId: id,
+                TargetId: id,
+                TtlMs: ActionConfirmations.DefaultTtlMs,
+                ExpiresInSeconds: expSeconds);
+        }
+
+        bool ok;
+        using (EnterApprovedPlatformActionScope("power", id))
+        {
+            ok = await _native.PlatformAction("power", id, null, 0, ct);
+        }
+        if (!ok && id == "hibernate")
+            return new(false, "Hibernation is disabled or not supported on this device");
+
+        Invalidate();
+        return new(ok, ok ? null : "This control is unavailable on the selected device");
     }
 
     /// <summary>
@@ -653,12 +744,14 @@ public sealed partial class ControlDeck : BackgroundService
                 var targetShortcutId = action.StartsWith("shortcut:", StringComparison.Ordinal)
                     ? action[9..]
                     : deckAction?.Target;
-                if (deckAction is { Kind: "workflow" })
+                var deckActionKind = (deckAction?.Kind ?? "").Trim().ToLowerInvariant();
+                if (deckAction is not null && deckActionKind is "workflow" or "service")
                 {
                     var wfLabel = !string.IsNullOrWhiteSpace(deckAction.Label) ? deckAction.Label : deckAction.Id;
                     skippedItems.Add(new SkippedProfileItem(action, wfLabel));
                     var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
-                    secLog.Record(deckAction.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? ("profile:" + profile.Id), cfgNow, SecurityRejectionLog.CustomCommandRejected);
+                    secLog.Record(deckAction.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? ("profile:" + profile.Id), cfgNow,
+                        deckActionKind == "workflow" ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected);
                     continue;
                 }
                 if (targetShortcutId is not null
@@ -694,9 +787,10 @@ public sealed partial class ControlDeck : BackgroundService
     {
         foreach (var a in _config.Get().Controls.Actions.Where(a => !a.Enabled))
         {
-            if (a.Kind == "radio") StopRadio(a.Id, clearLast: true);
-            else if (a.Kind == "sound") _native.StopSound(a.Id);
-            else if (a.Kind is "task" or "server") _tasks.StopIfRunning(a.Id);
+            var k = (a.Kind ?? "").Trim().ToLowerInvariant();
+            if (k == "radio") StopRadio(a.Id, clearLast: true);
+            else if (k == "sound") _native.StopSound(a.Id);
+            else if (k is "task" or "server") _tasks.StopIfRunning(a.Id);
         }
         Invalidate();
     }
@@ -714,9 +808,16 @@ public sealed partial class ControlDeck : BackgroundService
             secLog.Record(id, SecurityRejectionLog.UnknownAction, device: device, cfg: c, eventType: SecurityRejectionLog.QuickActionRejected);
             return new(false, "Choose a configured control in desktop settings", Reason: SecurityRejectionLog.UnknownAction);
         }
-        if (!action.Enabled && !(op == "stop" && action.Kind is "task" or "server" or "sound" or "radio"))
+        var normKind = (action.Kind ?? "").Trim().ToLowerInvariant();
+        if (normKind is "power" or "power-arm")
+        {
+            var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(c.SecurityLogPath));
+            secLog.Record(action.Id, SecurityRejectionLog.UnauthorizedCustomCommand, device: device, cfg: c, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Power controls are only available through the dedicated power control endpoints", Reason: SecurityRejectionLog.UnauthorizedCustomCommand);
+        }
+        if (!action.Enabled && !(op == "stop" && normKind is "task" or "server" or "sound" or "radio"))
             return new(false, "Control is disabled");
-        switch (action.Kind)
+        switch (normKind)
         {
             case "task": case "server": return _tasks.Start(action, op == "stop", op, lease, device, automated: !isPhone, origin: origin ?? "phone");
             case "shortcut": case "macro": case "snippet": case "meeting": case "discord": case "project": case "app": case "focus":
@@ -736,7 +837,7 @@ public sealed partial class ControlDeck : BackgroundService
                         StopRadio(action.Id, clearLast: true);
                         return new DeckResult(true);
                     }
-                    var current = _config.Get().Controls.Actions.FirstOrDefault(a => a.Kind == "radio" && a.Id == action.Id);
+                    var current = _config.Get().Controls.Actions.FirstOrDefault(a => string.Equals((a.Kind ?? "").Trim(), "radio", StringComparison.OrdinalIgnoreCase) && a.Id == action.Id);
                     if (current is null) return new DeckResult(false, "Choose a configured control in desktop settings");
                     if (!current.Enabled) return new DeckResult(false, "Control is disabled");
                     if (!await NetworkGuard.CanConnectAsync(_config.Get(), current.Target, token))
@@ -758,6 +859,7 @@ public sealed partial class ControlDeck : BackgroundService
                     return new(false, "Optional internet features are disabled for remote OSC targets");
                 }
             case "workflow": return await Workflow(action, ct, op, lease, device, origin ?? "phone");
+            case "service": return await ServiceAction(action, value, ct, op, lease, device, origin ?? "phone");
             case "playlist":
                 if (_spotify is null) return new(false, "Spotify is unavailable");
                 return await RunWithMediaFocusAsync(async token =>
@@ -776,15 +878,21 @@ public sealed partial class ControlDeck : BackgroundService
                 }, ct);
             case "audio-route": return await RouteAudio(action, ct);
             case "mixer": case "mixer-mute": return MixerAction(action, value);
-            default:
-                var ok = await _native.PlatformAction(action.Kind, action.Target, action.Argument, value ?? action.Value, ct);
+            case "window-layout":
+            case "display-profile":
+            case "presentation":
+                var ok = await _native.PlatformAction(normKind, action.Target, action.Argument, value ?? action.Value, ct);
                 return new(ok, ok ? null : "Integration is unavailable or requires setup on the computer");
+            default:
+                var unknownLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(c.SecurityLogPath));
+                unknownLog.Record(action.Id, SecurityRejectionLog.UnknownAction, device: device, cfg: c, eventType: SecurityRejectionLog.QuickActionRejected);
+                return new(false, "Unknown control action", Reason: SecurityRejectionLog.UnknownAction);
         }
     }
 
     private static bool ShortcutRunning(Shortcut shortcut)
     {
-        if (shortcut.Cmd.StartsWith("builtin:", StringComparison.Ordinal) || Uri.TryCreate(shortcut.Cmd, UriKind.Absolute, out var uri) && !uri.IsFile) return false;
+        if (shortcut.Cmd.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase) || Uri.TryCreate(shortcut.Cmd, UriKind.Absolute, out var uri) && !uri.IsFile) return false;
         try
         {
             var name = Path.GetFileNameWithoutExtension(shortcut.Cmd);
@@ -795,8 +903,8 @@ public sealed partial class ControlDeck : BackgroundService
         }
         catch { return false; }
     }
-    private static DeckItem DescribeShortcut(Shortcut s) => new(s.Id, s.Label, s.Cmd switch
-    { "builtin:keys" => "keys", "builtin:text" => "text", "builtin:macro" => "macro", _ when s.Cmd.StartsWith("builtin:", StringComparison.Ordinal) => "shortcut", _ => "app" }, ShortcutRunning(s) ? "Running" : null, Confirm: Shortcuts.RequiresConfirmation(s));
+    private static DeckItem DescribeShortcut(Shortcut s) => new(s.Id, s.Label, (s.Cmd ?? "").Trim().ToLowerInvariant() switch
+    { "builtin:keys" => "keys", "builtin:text" => "text", "builtin:macro" => "macro", var c when c.StartsWith("builtin:", StringComparison.Ordinal) => "shortcut", _ => "app" }, ShortcutRunning(s) ? "Running" : null, Confirm: Shortcuts.RequiresConfirmation(s));
     private async Task<DeckResult> ShortcutAction(AgentConfig config, string id, string op, CancellationToken ct, string? lease = null, string? device = null, string? origin = null)
     {
         var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(config.SecurityLogPath));
