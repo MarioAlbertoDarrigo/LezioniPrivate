@@ -74,26 +74,3 @@ internal sealed class MicrophoneLeases(Func<string, bool?> read, Func<string, bo
         if (_original.TryGetValue(device, out var original) && write(device, original)) _original.Remove(device);
     }
 }
-
-internal sealed class PowerConfirmations(Func<long> now)
-{
-    private readonly Lock _gate = new();
-    private readonly Dictionary<string, (string Action, long At)> _pending = [];
-    public string Arm(string action)
-    {
-        lock (_gate)
-        {
-            foreach (var id in _pending.Where(p => now() - p.Value.At > 6000).Select(p => p.Key).ToArray()) _pending.Remove(id);
-            if (_pending.Count >= 64) throw new InvalidOperationException("Too many pending confirmations");
-            var nonce = Guid.NewGuid().ToString("N"); _pending[nonce] = (action, now()); return nonce;
-        }
-    }
-    public bool Consume(string nonce, string action)
-    {
-        lock (_gate)
-        {
-            if (!_pending.TryGetValue(nonce, out var item) || item.Action != action || now() - item.At is < 1500 or > 6000) return false;
-            _pending.Remove(nonce); return true;
-        }
-    }
-}

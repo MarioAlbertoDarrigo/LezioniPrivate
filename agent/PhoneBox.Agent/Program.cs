@@ -269,8 +269,26 @@ app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, stri
     {
         var currentCfg = cfg.Get();
         var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
-        secLog.Record(id ?? kind, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, SecurityRejectionLog.CustomCommandRejected);
-        return Results.Json(new DeckResult(false, Shortcuts.ConfirmationRequiredMessage, Reason: SecurityRejectionLog.InvalidOrExpiredConfirmation), statusCode: StatusCodes.Status428PreconditionRequired);
+        var evtType = kind is "power" or "power-arm" ? SecurityRejectionLog.QuickActionRejected : SecurityRejectionLog.CustomCommandRejected;
+        secLog.Record(id ?? kind, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, evtType);
+        string? newChallenge = null;
+        if (kind == "power" && currentCfg.Controls.AllowPower && id is "sleep" or "restart" or "shutdown" or "hibernate")
+        {
+            var conf = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+            newChallenge = conf.Arm(UserCommandGate.FormatLeaseTarget("power", id), device);
+        }
+        return Results.Json(new DeckResult(
+            Ok: false,
+            Error: Shortcuts.ConfirmationRequiredMessage,
+            Lease: newChallenge,
+            Reason: SecurityRejectionLog.InvalidOrExpiredConfirmation,
+            ConfirmationRequired: true,
+            ConfirmRequired: true,
+            Challenge: newChallenge,
+            ActionId: id,
+            TargetId: id,
+            TtlMs: ActionConfirmations.DefaultTtlMs,
+            ExpiresInSeconds: (int)(ActionConfirmations.DefaultTtlMs / 1000)), statusCode: StatusCodes.Status428PreconditionRequired);
     }
     var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
     var effectiveOp = arm == true ? "arm" : op;

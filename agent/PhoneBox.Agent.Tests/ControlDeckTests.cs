@@ -43,14 +43,22 @@ public sealed class ControlDeckTests
         Assert.False(leases.Renew(id)); Assert.True(muted);
     }
     [Fact]
-    public void PowerConfirmationIsDelayedBoundToTheActionAndSingleUse()
+    public void PowerConfirmationUsesUnifiedActionConfirmationsWith30sTtlDeviceBindingAndAntiReplay()
     {
-        long now = 0; var power = new PowerConfirmations(() => now);
-        var nonce = power.Arm("restart");
-        Assert.False(power.Consume(nonce, "restart"));
-        now = 2000; Assert.False(power.Consume(nonce, "shutdown"));
-        Assert.True(power.Consume(nonce, "restart")); Assert.False(power.Consume(nonce, "restart"));
-        nonce = power.Arm("sleep"); now += 6001; Assert.False(power.Consume(nonce, "sleep"));
+        Assert.Null(typeof(ControlDeck).Assembly.GetType("PhoneBox.Agent.PowerConfirmations"));
+        long now = 1000;
+        var conf = new ActionConfirmations(() => now, ttlMs: 30_000);
+        var lease = conf.Arm("power:restart", "dev-1");
+        Assert.False(conf.Consume(lease, "power:shutdown", "dev-1"));
+        var lease2 = conf.Arm("power:restart", "dev-1");
+        Assert.False(conf.Consume(lease2, "power:restart", "dev-2"));
+        var lease3 = conf.Arm("power:restart", "dev-1");
+        now += 20_000; // 20s (< 30s TTL) is still valid
+        Assert.True(conf.Consume(lease3, "power:restart", "dev-1"));
+        Assert.False(conf.Consume(lease3, "power:restart", "dev-1")); // replay rejected
+        var leaseExp = conf.Arm("power:sleep", "dev-1");
+        now += 30_001;
+        Assert.False(conf.Consume(leaseExp, "power:sleep", "dev-1"));
     }
     [Fact]
     public void OscUsesPaddedStringsAndNetworkByteOrder()

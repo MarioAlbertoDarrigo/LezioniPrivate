@@ -123,7 +123,7 @@ Le seguenti funzionalità verranno affrontate esclusivamente dopo il completamen
 
 ### 10. Rifiniture Sicurezza, Lease, Rate-Limit, Audit e UI Azioni Confermate (`m2`, `m4`, `m8`, `n4`)
 - **`m2` — Rate-limiting per dispositivo sull'emissione dei `lease` di armamento**: limitazione granulare per-device / per-IP della frequenza di richieste `?arm=true` / `op=arm` in `ActionConfirmations` (oltre al cap globale di 128 lease pendenti) per evitare che un singolo client possa saturare o far ruotare i lease pendenti di altri dispositivi associati.
-- **`m4` — Finestra minima di tenuta/conferma e binding esteso del `lease`**: introduzione opzionale di una soglia minima di tempo tra `arm` e `consume` (analoga a `PowerConfirmations`) e binding crittografico al digest della sessione/connessione TLS oltre a `target` e `device`.
+- **`m4` — Finestra minima di tenuta/conferma e binding esteso del `lease`**: introduzione opzionale di una soglia minima di tempo tra `arm` e `consume` e binding crittografico al digest della sessione/connessione TLS oltre a `target` e `device`.
 - **`m8` — Consultazione e diagnostica dell'audit log `security-rejections.jsonl` nella UI desktop**: pannello di sola lettura nelle Impostazioni desktop (`http://127.0.0.1:8765`) per ispezionare, filtrare ed esportare gli ultimi eventi registrati in `security-rejections.jsonl` e i file ruotati `.1`..`.3`.
 - **`n4` — Gestione granulare nella UI degli eseguibili fidati e countdown visivo del `lease`**: indicatore visivo del conto alla rovescia del TTL del `lease` (30 s) sui tasti/task armati nel pannello touch e possibilità di approvare nella configurazione locale del Mac una lista ristretta di eseguibili/app desktop firmati esenti da conferma ripetuta.
 

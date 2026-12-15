@@ -28,7 +28,6 @@ public sealed partial class ControlDeck : BackgroundService
     // Bumped whenever panic or "Mics off" records microphones (under _pttGate), so a prune based on an older device
     // reading never removes a newer record.
     private int _micsRecorded;
-    private readonly PowerConfirmations _power = new(() => Environment.TickCount64);
     // Linux: the ten-band equalizer of the Equalizer widget (a PipeWire filter chain); elsewhere it only says it is unavailable
     private readonly AudioEqualizer _equalizer = new();
     private readonly SemaphoreSlim _profiles = new(1, 1);
@@ -445,15 +444,8 @@ public sealed partial class ControlDeck : BackgroundService
                     finally { _planGate.Release(); }
                     break;
                 case "power-arm":
-                    if (!_config.Get().Controls.AllowPower || id is not ("sleep" or "restart" or "shutdown" or "hibernate")) return new(false, "Enable power controls in desktop settings");
-                    if (id == "hibernate" && !HibernateShown(_config.Get())) return new(false, "Enable Hibernate in the Power controls widget settings first");
-                    return new(true, Lease: _power.Arm(id));
                 case "power":
-                    if (!_config.Get().Controls.AllowPower || lease is null || !_power.Consume(lease, id)) return new(false, "Hold the power button to confirm");
-                    if (id == "hibernate" && !HibernateShown(_config.Get())) return new(false, "Enable Hibernate in the Power controls widget settings first");
-                    ok = await _native.PlatformAction("power", id, null, 0, ct);
-                    if (!ok && id == "hibernate") return new(false, "Hibernation is disabled or not supported on this device");
-                    break;
+                    return await HandlePowerControlAsync(kind, id, op, lease, device, origin, ct);
                 case "lock": case "monitor-off":
                     ok = Shortcuts.Execute(new Shortcut { Cmd = "builtin:" + kind, Label = kind }, _log, _config.Get()) is null; break;
                 case "equalizer":
@@ -476,6 +468,83 @@ public sealed partial class ControlDeck : BackgroundService
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { _log.LogDebug(ex, "Control {Kind} failed", kind); return new(false, "Control failed; check the computer's integration settings"); }
+    }
+
+    private async Task<DeckResult> HandlePowerControlAsync(
+        string kind,
+        string id,
+        string op,
+        string? lease,
+        string? device,
+        string? origin,
+        CancellationToken ct)
+    {
+        var cfgNow = _config.Get();
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+        var actionId = string.IsNullOrWhiteSpace(id) ? "power:unknown" : id;
+
+        if (!string.Equals(origin ?? "phone", "phone", StringComparison.OrdinalIgnoreCase))
+        {
+            secLog.Record(actionId, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? (origin ?? "automated"), cfgNow, SecurityRejectionLog.QuickActionRejected);
+            return new(false, Shortcuts.AutomatedTriggerBlockedMessage, Reason: SecurityRejectionLog.AutomatedTriggerBlocked);
+        }
+
+        if (!cfgNow.Controls.AllowPower || id is not ("sleep" or "restart" or "shutdown" or "hibernate"))
+        {
+            var reason = id is "sleep" or "restart" or "shutdown" or "hibernate"
+                ? SecurityRejectionLog.UnauthorizedCustomCommand
+                : SecurityRejectionLog.UnknownAction;
+            secLog.Record(actionId, reason, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Enable power controls in desktop settings");
+        }
+
+        if (id == "hibernate" && !HibernateShown(cfgNow))
+        {
+            secLog.Record(actionId, SecurityRejectionLog.UnauthorizedCustomCommand, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Enable Hibernate in the Power controls widget settings first");
+        }
+
+        var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+        var leaseTarget = UserCommandGate.FormatLeaseTarget("power", id);
+        var expSeconds = (int)(ActionConfirmations.DefaultTtlMs / 1000);
+
+        if (kind == "power-arm" || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
+        {
+            var issued = confirmations.Arm(leaseTarget, device);
+            return new(
+                Ok: true,
+                Lease: issued,
+                Challenge: issued,
+                ActionId: id,
+                TargetId: id,
+                TtlMs: ActionConfirmations.DefaultTtlMs,
+                ExpiresInSeconds: expSeconds);
+        }
+
+        if (!UserCommandGate.Shared.TryConsumeChallenge(leaseTarget, lease, device, out var failureReason, confirmations))
+        {
+            secLog.Record(id, failureReason, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+            var issuedChallenge = confirmations.Arm(leaseTarget, device);
+            return new(
+                Ok: false,
+                Error: Shortcuts.ConfirmationRequiredMessage,
+                Lease: issuedChallenge,
+                Reason: failureReason,
+                ConfirmationRequired: true,
+                ConfirmRequired: true,
+                Challenge: issuedChallenge,
+                ActionId: id,
+                TargetId: id,
+                TtlMs: ActionConfirmations.DefaultTtlMs,
+                ExpiresInSeconds: expSeconds);
+        }
+
+        var ok = await _native.PlatformAction("power", id, null, 0, ct);
+        if (!ok && id == "hibernate")
+            return new(false, "Hibernation is disabled or not supported on this device");
+
+        Invalidate();
+        return new(ok, ok ? null : "This control is unavailable on the selected device");
     }
 
     /// <summary>

@@ -848,7 +848,27 @@
       else if (op === 'band' && +id >= 0 && +id < eq.gains.length && value != null && Math.abs(value) <= 120) eq.gains[+id] = halfEven(value / 5) * 0.5;
       else return { ok: false, error: 'Unknown equalizer action' };
     }
-    else if (kind === 'power-arm' || kind === 'power') return { ok: false, error: 'Power controls are disabled in desktop settings' };
+    else if (kind === 'power-arm' || kind === 'power') {
+      if (!c.controls?.allowPower || !['sleep', 'restart', 'shutdown', 'hibernate'].includes(id))
+        return { ok: false, error: 'Power controls are disabled in desktop settings' };
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      const demoNow = () => (typeof window.__pbDemoNow === 'number' ? window.__pbDemoNow : Date.now());
+      const leaseTarget = 'power:' + id;
+      if (kind === 'power-arm' || op === 'arm') {
+        const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(token, { target: leaseTarget, at: demoNow() });
+        return { ok: true, lease: token, challenge: token, actionId: id, targetId: id, ttlMs: 30000, expiresInSeconds: 30 };
+      }
+      const given = q.get('lease') || '';
+      const entry = demoLeases.get(given);
+      demoLeases.delete(given);
+      if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+        const issued = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+        return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued, actionId: id, targetId: id, ttlMs: 30000, expiresInSeconds: 30, status: 428 };
+      }
+      return { ok: true };
+    }
     else if (!['desktop', 'lock', 'monitor-off'].includes(kind)) return { ok: false, error: 'Unknown control' };
     return { ok: true };
   }

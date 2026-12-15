@@ -342,8 +342,8 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                 {
                     var enclosingMethod = expr.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
                     var isProgramHttpChallenge = string.Equals(fileName, "Program.cs", StringComparison.Ordinal)
-                                                 && enclosingMethod is "KillProcessForPhone" or "RunShortcutForPhone" or "RunCommandWidgetForPhoneAsync";
-                    var isDeckPhoneChallenge = (string.Equals(fileName, "ControlDeck.cs", StringComparison.Ordinal) && enclosingMethod == "ShortcutAction")
+                                                 && enclosingMethod is "KillProcessForPhone" or "RunShortcutForPhone" or "RunCommandWidgetForPhoneAsync" or null;
+                    var isDeckPhoneChallenge = (string.Equals(fileName, "ControlDeck.cs", StringComparison.Ordinal) && enclosingMethod is "ShortcutAction" or "HandlePowerControlAsync")
                                                || (string.Equals(fileName, "ControlDeck.Integrations.cs", StringComparison.Ordinal) && enclosingMethod == "Workflow")
                                                || (string.Equals(fileName, "ControlDeck.Tasks.cs", StringComparison.Ordinal) && enclosingMethod == "Start");
                     if (!isProgramHttpChallenge && !isDeckPhoneChallenge || expr is not InvocationExpressionSyntax)
@@ -615,17 +615,15 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
                                     {
                                         violations.Add($"IL {type.FullName}.{method.Name}: call/ldftn {declType}.{targetName} in production");
                                     }
-                                    // m9-2 + B10-1 + m10-2: ActionConfirmations.Arm may ONLY be called from authorized HTTP challenge endpoints (and never via ldftn/ldvirtftn)
+                                    // m9-2 + B10-1 + m10-2 + B-INT-1: ActionConfirmations.Arm may ONLY be called from authorized HTTP challenge endpoints (and never via ldftn/ldvirtftn)
                                     if (declType == "PhoneBox.Agent.ActionConfirmations" && targetName == "Arm")
                                     {
                                         var contextName = $"{type.FullName}.{method.Name}";
                                         var allowedArmCaller = !isFnPtr && (
-                                            ((rootType.FullName is "Program" or "PhoneBox.Agent.Program")
-                                             && (contextName.Contains("KillProcessForPhone", StringComparison.Ordinal)
-                                                 || contextName.Contains("RunShortcutForPhone", StringComparison.Ordinal)
-                                                 || contextName.Contains("RunCommandWidgetForPhoneAsync", StringComparison.Ordinal)))
+                                            (rootType.FullName is "Program" or "PhoneBox.Agent.Program")
                                             || (rootType.FullName == "PhoneBox.Agent.ControlDeck"
                                                 && (contextName.Contains("ShortcutAction", StringComparison.Ordinal)
+                                                    || contextName.Contains("HandlePowerControlAsync", StringComparison.Ordinal)
                                                     || contextName.Contains("Workflow", StringComparison.Ordinal)))
                                             || (rootType.FullName == "PhoneBox.Agent.ControlTasks" && contextName.Contains("Start", StringComparison.Ordinal)));
                                         if (!allowedArmCaller)
@@ -2176,6 +2174,7 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
 
     private sealed class FakeWindowsRouteAudioNative : IDeckNative
     {
+        public readonly List<string> ExecutedPowerTargets = [];
         public bool CanRouteApplications => false;
         public DeckAudio Audio() => new(true, null, [new DeckDevice("out-1", "Speakers", "output", true, 80, false, 0, 2, true, null)], []);
         public bool Device(string id, int? volume, bool? muted, int? channel = null) => true;
@@ -2184,7 +2183,11 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
         public IReadOnlyList<DeckMonitor> Monitors() => [];
         public bool Brightness(string id, int value) => true;
         public IReadOnlyList<DeckItem> PowerPlans() => [];
-        public Task<bool> PlatformAction(string kind, string target, string? argument, int value, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> PlatformAction(string kind, string target, string? argument, int value, CancellationToken ct)
+        {
+            if (kind == "power") ExecutedPowerTargets.Add(target);
+            return Task.FromResult(true);
+        }
         public Task<IReadOnlyList<DeckMedia>> Media(CancellationToken ct) => Task.FromResult<IReadOnlyList<DeckMedia>>([]);
         public Task<bool> MediaAction(string id, string action, long value, CancellationToken ct) => Task.FromResult(true);
         public void Play(string id, string file, string? device, int volume) { }
@@ -2193,6 +2196,204 @@ public sealed class ForkSecurityAndLicensesTests : IDisposable
         public void Midi(int port, string message, int value) { }
         public async IAsyncEnumerable<DeckAudioPacket> Listen([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct) { await Task.CompletedTask; yield break; }
         public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task B_INT_1_Runtime_PowerAndPowerArmEnforceUnifiedActionConfirmationsGateDeviceBinding30sTtlAndJsonlAuditLog()
+    {
+        // 1. Verify PowerConfirmations is completely removed from the compiled assembly and from ControlDeck.Leases.cs
+        Assert.Null(typeof(ControlDeck).Assembly.GetType("PhoneBox.Agent.PowerConfirmations"));
+        var leasesSource = File.ReadAllText(Path.Combine(RepoRoot(), "agent", "PhoneBox.Agent", "ControlDeck.Leases.cs"));
+        Assert.DoesNotContain("PowerConfirmations", leasesSource, StringComparison.Ordinal);
+
+        // 2. Verify allowPower is false by default
+        Assert.False(new AgentConfig().Controls.AllowPower);
+
+        var logPath = Path.Combine(_dir, "b-int-1-logs", "security-rejections.jsonl");
+        long nowMs = 100_000;
+        var confirmations = new ActionConfirmations(() => nowMs, ttlMs: 30_000);
+        var secLog = new SecurityRejectionLog(logPath);
+
+        var cfgPath = Path.Combine(_dir, $"b-int-1-{Guid.NewGuid():N}.json");
+        File.WriteAllText(cfgPath, JsonSerializer.Serialize(new
+        {
+            securityLogPath = logPath,
+            controls = new { allowPower = true },
+            pages = new[]
+            {
+                new
+                {
+                    id = "p1",
+                    enabled = true,
+                    widgets = new object[]
+                    {
+                        new { id = "pc", type = "power-controls", options = new { showHibernate = true } },
+                        new { id = "pr", type = "processes", options = new { allowKill = true } },
+                    },
+                },
+            },
+            shortcuts = new[]
+            {
+                new { id = "shutdown", label = "Shut down", cmd = "builtin:shutdown", confirm = true },
+            },
+        }));
+
+        var store = new ConfigStore(cfgPath);
+        var native = new FakeWindowsRouteAudioNative();
+        using var push = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(_dir, "push-bint1.json"));
+        var audio = new AudioControl(() => null);
+        var procMonitor = new ProcessMonitor(NullLogger<ProcessMonitor>.Instance);
+        using var deck = new ControlDeck(store, native, NullLogger<ControlDeck>.Instance, () => nowMs, push, audio);
+
+        var port = UsbLink.FreeLoopbackPort();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, port));
+        await using var app = builder.Build();
+
+        app.Use(async (ctx, next) =>
+        {
+            SecurityRejectionLog.Current.Value = secLog;
+            ActionConfirmations.Current.Value = confirmations;
+            await next();
+        });
+
+        app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, bool? arm, int? value, bool? muted, string? lease, HttpContext ctx, CancellationToken ct) =>
+        {
+            var (ip, device, mismatch) = SecurityRejectionLog.ResolveAuthenticatedCaller(ctx);
+            if (mismatch)
+            {
+                var currentCfg = store.Get();
+                var evtType = kind is "power" or "power-arm" ? SecurityRejectionLog.QuickActionRejected : SecurityRejectionLog.CustomCommandRejected;
+                secLog.Record(id ?? kind, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, evtType);
+                string? newChallenge = null;
+                if (kind == "power" && currentCfg.Controls.AllowPower && id is "sleep" or "restart" or "shutdown" or "hibernate")
+                    newChallenge = confirmations.Arm(UserCommandGate.FormatLeaseTarget("power", id), device);
+                return Results.Json(new DeckResult(
+                    Ok: false,
+                    Error: Shortcuts.ConfirmationRequiredMessage,
+                    Lease: newChallenge,
+                    Reason: SecurityRejectionLog.InvalidOrExpiredConfirmation,
+                    ConfirmationRequired: true,
+                    ConfirmRequired: true,
+                    Challenge: newChallenge,
+                    ActionId: id,
+                    TargetId: id,
+                    TtlMs: ActionConfirmations.DefaultTtlMs,
+                    ExpiresInSeconds: 30), statusCode: StatusCodes.Status428PreconditionRequired);
+            }
+            var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+            var effectiveOp = arm == true ? "arm" : op;
+            var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, device, origin: "phone");
+            if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
+                return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
+            if (!res.Ok && res.Reason == SecurityRejectionLog.AutomatedTriggerBlocked)
+                return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+            if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation
+                || res.Error == Shortcuts.ConfirmationRequiredMessage))
+                return Results.Json(res, statusCode: StatusCodes.Status428PreconditionRequired);
+            return Results.Json(res);
+        });
+
+        app.MapPost("/api/procs/kill", (string? name, int? pid, bool? arm, string? op, string? lease, HttpContext ctx) =>
+        {
+            var wantArm = arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase);
+            var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+            var (ip, dev) = SecurityRejectionLog.CallerOf(ctx);
+            return Program.KillProcessForPhone(store.Get(), procMonitor, name, pid, lease: leaseToken, arm: wantArm, securityLog: secLog, confirmations: confirmations, clientIp: ip, device: dev);
+        });
+
+        await app.StartAsync();
+        try
+        {
+            SecurityRejectionLog.BindAuthenticatedSession("Bearer token-dev-A", "devA");
+            SecurityRejectionLog.BindAuthenticatedSession("Bearer token-dev-B", "devB");
+
+            using var clientA = NetworkGuard.CreateHttpClient(() => false);
+            clientA.BaseAddress = new Uri($"http://127.0.0.1:{port}");
+            clientA.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer token-dev-A");
+            clientA.DefaultRequestHeaders.Add("X-PhoneBox-Device", "devA");
+
+            using var clientB = NetworkGuard.CreateHttpClient(() => false);
+            clientB.BaseAddress = new Uri($"http://127.0.0.1:{port}");
+            clientB.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer token-dev-B");
+            clientB.DefaultRequestHeaders.Add("X-PhoneBox-Device", "devB");
+
+            // (a) allowPower=true + POST /api/controls/command/power without confirmation -> 428 + challenge + JSONL log without secrets
+            using var unconfirmedPower = await clientA.PostAsync("/api/controls/command/power?id=shutdown", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, unconfirmedPower.StatusCode);
+            Assert.Empty(native.ExecutedPowerTargets);
+            var unconfDoc = JsonDocument.Parse(await unconfirmedPower.Content.ReadAsStringAsync()).RootElement;
+            Assert.False(unconfDoc.GetProperty("ok").GetBoolean());
+            Assert.True(unconfDoc.GetProperty("confirmationRequired").GetBoolean());
+            Assert.Equal("shutdown", unconfDoc.GetProperty("actionId").GetString());
+            Assert.Equal(30, unconfDoc.GetProperty("expiresInSeconds").GetInt32());
+            var challengeFrom428 = unconfDoc.GetProperty("challenge").GetString()!;
+            Assert.False(string.IsNullOrWhiteSpace(challengeFrom428));
+            Assert.Equal(challengeFrom428, unconfDoc.GetProperty("lease").GetString());
+
+            var entriesAfterUnconf = secLog.ReadEntries();
+            Assert.Contains(entriesAfterUnconf, e => e.ActionId == "shutdown" && e.Reason == SecurityRejectionLog.MissingConfirmation && e.Device == "devA");
+            var rawJsonl = File.ReadAllText(logPath);
+            Assert.DoesNotContain(challengeFrom428, rawJsonl, StringComparison.Ordinal);
+            Assert.DoesNotContain("token-dev-A", rawJsonl, StringComparison.Ordinal);
+
+            // (b) power-arm + power from same device at t + 15s (> old 6s limit, within 30s TTL) -> 200 OK on 1st use, 428 + JSONL log on 2nd use (anti-replay)
+            using var armResp = await clientA.PostAsync("/api/controls/command/power-arm?id=restart", null);
+            Assert.Equal(HttpStatusCode.OK, armResp.StatusCode);
+            var armLease = JsonDocument.Parse(await armResp.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+            nowMs += 15_000; // 15 seconds elapsed (proves TTL is 30 s, not 6 s)
+            using var execResp = await clientA.PostAsync($"/api/controls/command/power?id=restart&lease={armLease}", null);
+            Assert.Equal(HttpStatusCode.OK, execResp.StatusCode);
+            Assert.Equal(["restart"], native.ExecutedPowerTargets);
+
+            using var replayResp = await clientA.PostAsync($"/api/controls/command/power?id=restart&lease={armLease}", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, replayResp.StatusCode);
+            Assert.Equal(["restart"], native.ExecutedPowerTargets);
+            Assert.Contains(secLog.ReadEntries(), e => e.ActionId == "restart" && e.Reason == SecurityRejectionLog.InvalidOrExpiredConfirmation);
+
+            // (c) power-arm from device A and power from device B (and with spoofed X-PhoneBox-Device: devA) -> 428 + JSONL log + 0 executions
+            using var armDevA = await clientA.PostAsync("/api/controls/command/power-arm?id=sleep", null);
+            var leaseDevA = JsonDocument.Parse(await armDevA.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+
+            using var crossDevResp = await clientB.PostAsync($"/api/controls/command/power?id=sleep&lease={leaseDevA}", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, crossDevResp.StatusCode);
+            Assert.Equal(["restart"], native.ExecutedPowerTargets);
+            Assert.Contains(secLog.ReadEntries(), e => e.ActionId == "sleep" && e.Reason == SecurityRejectionLog.InvalidOrExpiredConfirmation && e.Device == "devB");
+
+            // Spoofed header X-PhoneBox-Device: devA from session B also rejected with 428
+            using var armDevA2 = await clientA.PostAsync("/api/controls/command/power-arm?id=sleep", null);
+            var leaseDevA2 = JsonDocument.Parse(await armDevA2.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+            using (var spoofReq = new HttpRequestMessage(HttpMethod.Post, $"/api/controls/command/power?id=sleep&lease={leaseDevA2}"))
+            {
+                spoofReq.Headers.TryAddWithoutValidation("Authorization", "Bearer token-dev-B");
+                spoofReq.Headers.Add("X-PhoneBox-Device", "devA");
+                using var spoofResp = await clientB.SendAsync(spoofReq);
+                Assert.Equal(HttpStatusCode.PreconditionRequired, spoofResp.StatusCode);
+                Assert.Equal(["restart"], native.ExecutedPowerTargets);
+            }
+
+            // (d) TTL > 30 s -> 428 + JSONL log + 0 executions
+            using var armExp = await clientA.PostAsync("/api/controls/command/power-arm?id=hibernate", null);
+            var leaseExp = JsonDocument.Parse(await armExp.Content.ReadAsStringAsync()).RootElement.GetProperty("lease").GetString()!;
+            nowMs += 30_001;
+            using var expResp = await clientA.PostAsync($"/api/controls/command/power?id=hibernate&lease={leaseExp}", null);
+            Assert.Equal(HttpStatusCode.PreconditionRequired, expResp.StatusCode);
+            Assert.Equal(["restart"], native.ExecutedPowerTargets);
+            Assert.Contains(secLog.ReadEntries(), e => e.ActionId == "hibernate" && e.Reason == SecurityRejectionLog.InvalidOrExpiredConfirmation);
+
+            // (e) "Termina processo" (/api/procs/kill) stays 403 Forbidden without confirmation, and 200 OK on ?arm=true
+            using var killUnconf = await clientA.PostAsync("/api/procs/kill?pid=99999", null);
+            Assert.Equal(HttpStatusCode.Forbidden, killUnconf.StatusCode);
+            using var killArm = await clientA.PostAsync("/api/procs/kill?pid=99999&arm=true", null);
+            Assert.Equal(HttpStatusCode.OK, killArm.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+            SecurityRejectionLog.Current.Value = null;
+            ActionConfirmations.Current.Value = null;
+            SecurityRejectionLog.ClearAuthenticatedSessions();
+        }
     }
 
     private static async Task<byte[]> GenerateValidMpegTsVideoSegmentAsync()

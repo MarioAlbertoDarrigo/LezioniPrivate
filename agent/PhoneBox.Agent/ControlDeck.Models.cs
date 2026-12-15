@@ -82,7 +82,14 @@ public sealed record DeckResult(bool Ok, string? Error = null, string? Lease = n
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Camera = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Reason = null,
     [property: System.Text.Json.Serialization.JsonPropertyName("skippedConfirmationItems"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SkippedProfileItem>? SkippedConfirmationItems = null,
-    [property: System.Text.Json.Serialization.JsonPropertyName("skipped"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SkippedProfileItem>? Skipped = null);
+    [property: System.Text.Json.Serialization.JsonPropertyName("skipped"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SkippedProfileItem>? Skipped = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("confirmationRequired"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool ConfirmationRequired = false,
+    [property: System.Text.Json.Serialization.JsonPropertyName("confirmRequired"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool ConfirmRequired = false,
+    [property: System.Text.Json.Serialization.JsonPropertyName("challenge"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Challenge = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("actionId"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ActionId = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("targetId"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? TargetId = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("ttlMs"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] long? TtlMs = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("expiresInSeconds"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ExpiresInSeconds = null);
 public sealed record DeckAudioPacket(int Rate, int Channels, int Bits, string Encoding, string? Data);
 
 internal interface IDeckNative : IDisposable

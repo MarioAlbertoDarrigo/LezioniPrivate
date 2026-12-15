@@ -228,14 +228,18 @@ public sealed class ControlDeckCommandTests
             Assert.True(armedFail.Ok);
             Assert.NotNull(armedFail.Lease);
 
-            // too early (< 1500 ms hold)
-            Assert.False((await deck.Act("power", "hibernate", null, null, null, armed.Lease, default)).Ok);
+            // unconfirmed or wrong device fails without consuming armed.Lease
+            Assert.False((await deck.Act("power", "hibernate", null, null, null, null, default)).Ok);
+            Assert.False((await deck.Act("power", "hibernate", null, null, null, armed.Lease, default, device: "other-phone")).Ok);
 
-            await Task.Delay(1600);
-            var ok = await deck.Act("power", "hibernate", null, null, null, armed.Lease, default);
+            var armed2 = await deck.Act("power-arm", "hibernate", null, null, null, null, default);
+            var ok = await deck.Act("power", "hibernate", null, null, null, armed2.Lease, default);
             Assert.True(ok.Ok);
             Assert.Null(ok.Error);
             Assert.Equal("hibernate", native.LastPlatformTarget);
+
+            // replay with the same lease fails
+            Assert.False((await deck.Act("power", "hibernate", null, null, null, armed2.Lease, default)).Ok);
 
             // disabled/unsupported on Windows returns a clean error instead of throwing
             native.PlatformActionResult = false;
