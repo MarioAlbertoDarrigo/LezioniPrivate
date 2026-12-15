@@ -82,6 +82,45 @@ public sealed partial class ControlDeck
             return new(ok, ok ? null : "GitHub refused the workflow; check the computer's GitHub CLI account");
         }
     }
+
+    private async Task<DeckResult> ServiceAction(DeckAction action, int? value, CancellationToken ct, string? op = null, string? lease = null, string? device = null, string? origin = null)
+    {
+        var cfgNow = _config.Get();
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+        if (!string.Equals(origin ?? "phone", "phone", StringComparison.OrdinalIgnoreCase))
+        {
+            secLog.Record(action.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? (origin ?? "automated"), cfgNow, SecurityRejectionLog.QuickActionRejected);
+            return new(false, Shortcuts.AutomatedTriggerBlockedMessage, Reason: SecurityRejectionLog.AutomatedTriggerBlocked);
+        }
+        if (!Regex.IsMatch(action.Target ?? "", @"\A[A-Za-z0-9_.-]{1,256}\z")
+            || action.Argument is not ("start" or "stop" or "restart"))
+        {
+            return new(false, "Configure a service name and start, stop, or restart action");
+        }
+        var gate = UserCommandGate.Current;
+        if (ReferenceEquals(gate, UserCommandGate.Shared))
+        {
+            var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+            var leaseTarget = $"service:{action.Id}";
+            if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
+                return new(true, Lease: confirmations.Arm(leaseTarget, device));
+            if (!UserCommandGate.Shared.TryConsumeChallenge(leaseTarget, lease, device, out var failureReason, confirmations))
+            {
+                secLog.Record(action.Id, failureReason, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.QuickActionRejected);
+                var challenge = failureReason == SecurityRejectionLog.MissingConfirmation
+                    ? confirmations.Arm(leaseTarget, device)
+                    : null;
+                return new(false, Shortcuts.ConfirmationRequiredMessage, Lease: challenge, Reason: failureReason);
+            }
+        }
+        bool ok;
+        using (EnterApprovedPlatformActionScope("service", action.Target!))
+        {
+            ok = await _native.PlatformAction("service", action.Target!, action.Argument, value ?? action.Value, ct);
+        }
+        return new(ok, ok ? null : "Integration is unavailable or requires setup on the computer");
+    }
+
     internal async Task<DeckResult> RouteAudio(DeckAction action, CancellationToken ct, bool forceWindowsSystemHelper = false)
     {
         // Linux (pactl) moves the streams itself; Windows uses its fixed system helper via ToolProcess (zero config/phone args, no confirmation)
@@ -159,12 +198,14 @@ public sealed partial class ControlDeck
     }
     private DeckItem Describe(DeckAction action)
     {
-        var state = action.Kind is "task" or "server" ? _tasks.State(action.Id) : _actionResults.GetValueOrDefault(action.Id);
+        var normKind = (action.Kind ?? "").Trim().ToLowerInvariant();
+        var state = normKind is "task" or "server" ? _tasks.State(action.Id) : _actionResults.GetValueOrDefault(action.Id);
         var available = true;
-        if (action.Kind == "service") { state = _native.ActionState(action) ?? "Service unavailable"; available = state != "Service unavailable"; }
-        if (action.Kind is "sound" or "radio")
+        if (normKind is "power" or "power-arm") { available = false; state = "Use dedicated power controls"; }
+        if (normKind == "service") { state = _native.ActionState(action) ?? "Service unavailable"; available = state != "Service unavailable"; }
+        if (normKind is "sound" or "radio")
         {
-            if (action.Kind == "radio")
+            if (normKind == "radio")
             {
                 if (_radioGate.TryEnter())
                 {
@@ -182,25 +223,25 @@ public sealed partial class ControlDeck
             available = OperatingSystem.IsWindows() || state is not null;
             state ??= OperatingSystem.IsWindows() ? "Playback unavailable" : "Install ffplay, mpv, or vlc";
         }
-        if (action.Kind == "workflow" && ToolProcess.Find("gh") is null) { available = false; state = "Install GitHub CLI"; }
-        if (action.Kind == "playlist" && string.IsNullOrWhiteSpace(_config.Get().Controls.SpotifyClientId) && string.IsNullOrWhiteSpace(_config.Get().Controls.SpotifyToken)) { available = false; state = "Connect Spotify in desktop settings"; }
-        if (action.Kind == "plex-playlist" && (string.IsNullOrWhiteSpace(_config.Get().Controls.PlexUrl) || string.IsNullOrWhiteSpace(_config.Get().Controls.PlexToken))) { available = false; state = "Connect Plex in desktop settings"; }
-        if (action.Kind == "midi" && (!int.TryParse(action.Device, out var midiPort) || !_midi.Any(p => p.Id == midiPort.ToString()))) { available = false; state = "MIDI port unavailable"; }
-        if (action.Kind is "app" or "project" or "shortcut" or "focus")
+        if (normKind == "workflow" && ToolProcess.Find("gh") is null) { available = false; state = "Install GitHub CLI"; }
+        if (normKind == "playlist" && string.IsNullOrWhiteSpace(_config.Get().Controls.SpotifyClientId) && string.IsNullOrWhiteSpace(_config.Get().Controls.SpotifyToken)) { available = false; state = "Connect Spotify in desktop settings"; }
+        if (normKind == "plex-playlist" && (string.IsNullOrWhiteSpace(_config.Get().Controls.PlexUrl) || string.IsNullOrWhiteSpace(_config.Get().Controls.PlexToken))) { available = false; state = "Connect Plex in desktop settings"; }
+        if (normKind == "midi" && (!int.TryParse(action.Device, out var midiPort) || !_midi.Any(p => p.Id == midiPort.ToString()))) { available = false; state = "MIDI port unavailable"; }
+        if (normKind is "app" or "project" or "shortcut" or "focus")
         {
             var shortcut = _config.Get().Shortcuts.FirstOrDefault(s => s.Id == action.Target);
             available = shortcut is not null; state = shortcut is null ? "Shortcut is missing" : ShortcutRunning(shortcut) ? "Running" : "Ready";
         }
-        if (action.Kind is "mixer" or "mixer-mute") { state = MixerValue(action); available = state is not null; state ??= "Mixer is not connected"; }
-        if (action.Kind == "audio-route" && !_native.CanRouteApplications && !OperatingSystem.IsWindows())
+        if (normKind is "mixer" or "mixer-mute") { state = MixerValue(action); available = state is not null; state ??= "Mixer is not connected"; }
+        if (normKind == "audio-route" && !_native.CanRouteApplications && !OperatingSystem.IsWindows())
         { available = false; state = OperatingSystem.IsLinux() ? "Needs pactl and a sound server" : "Unavailable"; }
         var cfgNow = _config.Get();
         var targetShortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
-        var confirm = action.Kind is "task" or "server" or "workflow"
+        var confirm = normKind is "task" or "server" or "workflow" or "service"
             || (targetShortcut is not null && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut));
-        var rev = action.Kind == "radio"
+        var rev = normKind == "radio"
             ? RadioLogoCache.CacheKey(action, cfgNow.EnableOptionalInternetFeatures && cfgNow.Controls.AllowOnlineRadioLogos)[..12]
             : null;
-        return new(action.Id, action.Label, action.Kind, state, available, rev, Confirm: confirm);
+        return new(action.Id, action.Label, normKind, state, available, rev, Confirm: confirm);
     }
 }

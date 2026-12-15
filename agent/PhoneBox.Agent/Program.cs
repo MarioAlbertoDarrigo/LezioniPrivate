@@ -264,15 +264,16 @@ app.Services.GetRequiredService<ControlDeck>().RestoreEqualizer();
 app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, bool? arm, int? value, bool? muted,
     string? lease, HttpContext ctx, ConfigStore cfg, ControlDeck deck, CancellationToken ct) =>
 {
+    var normKind = (kind ?? "").Trim().ToLowerInvariant();
     var (ip, device, mismatch) = SecurityRejectionLog.ResolveAuthenticatedCaller(ctx);
     if (mismatch)
     {
         var currentCfg = cfg.Get();
         var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
-        var evtType = kind is "power" or "power-arm" ? SecurityRejectionLog.QuickActionRejected : SecurityRejectionLog.CustomCommandRejected;
-        secLog.Record(id ?? kind, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, evtType);
+        var evtType = normKind is "power" or "power-arm" ? SecurityRejectionLog.QuickActionRejected : SecurityRejectionLog.CustomCommandRejected;
+        secLog.Record(id ?? normKind, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, evtType);
         string? newChallenge = null;
-        if (kind == "power" && currentCfg.Controls.AllowPower && id is "sleep" or "restart" or "shutdown" or "hibernate")
+        if (normKind == "power" && currentCfg.Controls.AllowPower && id is "sleep" or "restart" or "shutdown" or "hibernate")
         {
             var conf = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
             newChallenge = conf.Arm(UserCommandGate.FormatLeaseTarget("power", id), device);
@@ -292,10 +293,10 @@ app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, stri
     }
     var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
     var effectiveOp = arm == true ? "arm" : op;
-    var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, device, origin: "phone");
+    var res = await deck.Act(normKind, id, effectiveOp, value, muted, leaseToken, ct, device, origin: "phone");
     if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
         return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
-    if (!res.Ok && res.Reason == SecurityRejectionLog.AutomatedTriggerBlocked)
+    if (!res.Ok && res.Reason is SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnauthorizedCustomCommand)
         return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
     if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation
         || res.Error == Shortcuts.ConfirmationRequiredMessage))
@@ -312,18 +313,27 @@ app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, 
         secLog.Record(id, SecurityRejectionLog.InvalidOrExpiredConfirmation, ip, device, currentCfg, SecurityRejectionLog.CustomCommandRejected);
         return Results.Json(new DeckResult(false, Shortcuts.ConfirmationRequiredMessage, Reason: SecurityRejectionLog.InvalidOrExpiredConfirmation), statusCode: StatusCodes.Status428PreconditionRequired);
     }
-    if (!currentCfg.Controls.Actions.Any(a => a.Id == id && a.Kind is "task" or "server"))
+    var matchedTask = currentCfg.Controls.Actions.FirstOrDefault(a => a.Id == id);
+    var matchedKind = (matchedTask?.Kind ?? "").Trim().ToLowerInvariant();
+    if (matchedTask is null || matchedKind is not ("task" or "server"))
     {
         var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
-        secLog.Record(id, SecurityRejectionLog.UnknownAction, ip, device, currentCfg, SecurityRejectionLog.CustomCommandRejected);
-        return Results.Json(new DeckResult(false, "Choose a configured control in desktop settings", Reason: SecurityRejectionLog.UnknownAction), statusCode: StatusCodes.Status404NotFound);
+        var isPowerKind = matchedKind is "power" or "power-arm";
+        var reason = isPowerKind ? SecurityRejectionLog.UnauthorizedCustomCommand : SecurityRejectionLog.UnknownAction;
+        var evtType = isPowerKind ? SecurityRejectionLog.QuickActionRejected : SecurityRejectionLog.CustomCommandRejected;
+        var errorMsg = isPowerKind
+            ? "Power controls are only available through the dedicated power control endpoints"
+            : "Choose a configured control in desktop settings";
+        secLog.Record(id, reason, ip, device, currentCfg, evtType);
+        return Results.Json(new DeckResult(false, errorMsg, Reason: reason),
+            statusCode: isPowerKind ? StatusCodes.Status403Forbidden : StatusCodes.Status404NotFound);
     }
     var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
     var effectiveOp = arm == true ? "arm" : op;
     var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, device, origin: "phone");
     if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
         return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
-    if (!res.Ok && res.Reason == SecurityRejectionLog.AutomatedTriggerBlocked)
+    if (!res.Ok && res.Reason is SecurityRejectionLog.AutomatedTriggerBlocked or SecurityRejectionLog.UnauthorizedCustomCommand)
         return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
     if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation
         || res.Error == Shortcuts.ConfirmationRequiredMessage))
