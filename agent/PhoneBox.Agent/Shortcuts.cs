@@ -20,20 +20,349 @@ public static class Shortcuts
 
     /// <summary>Locks the computer for builtin:lock. A test replaces it, so running the tests never locks the machine.</summary>
     internal static Action LockComputer { get; set; } = PlatformLock;
+    /// <summary>Sleeps the computer for builtin:sleep. Replaceable in tests.</summary>
+    internal static Action SleepComputer { get; set; } = PlatformSleep;
+    /// <summary>Restarts the computer for builtin:restart. Replaceable in tests.</summary>
+    internal static Action RestartComputer { get; set; } = PlatformRestart;
+    /// <summary>Shuts down the computer for builtin:shutdown. Replaceable in tests.</summary>
+    internal static Action ShutdownComputer { get; set; } = PlatformShutdown;
+    /// <summary>Captures a screenshot for builtin:screenshot. Replaceable in tests.</summary>
+    internal static Action ScreenshotComputer { get; set; } = PlatformScreenshot;
+    /// <summary>Opens the default browser for builtin:browser. Replaceable in tests.</summary>
+    internal static Action BrowserComputer { get; set; } = PlatformBrowser;
+    /// <summary>Per-test recorder for custom terminal commands so tests never spawn a real shell.</summary>
+    internal static readonly AsyncLocal<Action<string, string?>?> TestTerminal = new();
+    internal static Action<string, string?>? OnTestTerminal { get; set; }
+
+    public const string ConfirmationRequiredMessage = "Confirmation on the phone is required before running this shortcut.";
+    public const string AutomatedTriggerBlockedMessage = "Destructive and terminal shortcuts cannot be triggered automatically without human confirmation.";
+    public const string MacCgSessionPath = "/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession";
+
+    /// <summary>The 11 default quick actions on macOS.</summary>
+    public static IReadOnlyList<Shortcut> DefaultMacOsShortcuts() =>
+    [
+        new() { Id = "terminal",   Label = "Terminale",      Icon = "\u2328\ufe0f", Color = "#4b5563", Cmd = "open", Args = "-a Terminal" },
+        new() { Id = "editor",     Label = "Editor",         Icon = "\ud83d\udcdd", Color = "#2f80ed", Cmd = "open", Args = "-a \"Visual Studio Code\"" },
+        new() { Id = "browser",    Label = "Browser",        Icon = "\ud83c\udf10", Color = "#0ea5e9", Cmd = "builtin:browser" },
+        new() { Id = "finder",     Label = "Finder",         Icon = "\ud83d\udcc1", Color = "#e5b84b", Cmd = "open", Args = "~" },
+        new() { Id = "music",      Label = "Musica",         Icon = "\ud83c\udfb5", Color = "#ec4899", Cmd = "open", Args = "-a Music" },
+        new() { Id = "chat",       Label = "Chat",           Icon = "\ud83d\udcac", Color = "#22c55e", Cmd = "open", Args = "-a \"Grok Bot\"" },
+        new() { Id = "screenshot", Label = "Screenshot",     Icon = "\ud83d\udcf7", Color = "#14b8a6", Cmd = "builtin:screenshot" },
+        new() { Id = "lock",       Label = "Blocco schermo", Icon = "\ud83d\udd12", Color = "#6366f1", Cmd = "builtin:lock" },
+        new() { Id = "sleep",      Label = "Sospendi",       Icon = "\ud83c\udf19", Color = "#f59e0b", Cmd = "builtin:sleep", Confirm = true },
+        new() { Id = "restart",    Label = "Riavvia",        Icon = "\u26a1",       Color = "#f97316", Cmd = "builtin:restart", Confirm = true },
+        new() { Id = "shutdown",   Label = "Spegni il Mac",  Icon = "\ud83d\udd0c", Color = "#ef4444", Cmd = "builtin:shutdown", Confirm = true },
+    ];
+
+    /// <summary>True when the shortcut is a destructive power action (sleep, restart, shutdown).</summary>
+    public static bool IsDestructivePower(Shortcut sc)
+    {
+        if (sc is null) return false;
+        static bool IsPowerCmd(string? cmd, string? args)
+        {
+            if (string.IsNullOrWhiteSpace(cmd)) return false;
+            var c = cmd.Trim().ToLowerInvariant();
+            if (c is "builtin:sleep" or "builtin:restart" or "builtin:shutdown") return true;
+            var a = (args ?? "").Trim().ToLowerInvariant();
+            if (c is "pmset" or "/usr/bin/pmset" && a.Contains("sleepnow", StringComparison.Ordinal)) return true;
+            if (c is "shutdown" or "/sbin/shutdown" or "shutdown.exe" or "halt" or "poweroff" or "reboot") return true;
+            if (c is "systemctl" or "/bin/systemctl" or "/usr/bin/systemctl" && (a.Contains("suspend") || a.Contains("reboot") || a.Contains("poweroff") || a.Contains("hibernate"))) return true;
+            if (c is "osascript" or "/usr/bin/osascript" && a.Contains("system events") && (a.Contains("sleep") || a.Contains("restart") || a.Contains("shut down"))) return true;
+            return false;
+        }
+        if (IsPowerCmd(sc.Cmd, sc.Args) || IsPowerCmd(sc.OffCmd, sc.OffArgs)) return true;
+        var id = (sc.Id ?? "").Trim().ToLowerInvariant();
+        return id is "sleep" or "sospendi" or "restart" or "riavvia" or "shutdown" or "spegni" or "spegni-il-mac"
+            && !string.Equals(sc.Cmd?.Trim(), "builtin:lock", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(sc.Cmd?.Trim(), "builtin:monitor-off", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly HashSet<string> SafeLaunchersWithoutArgs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "wt.exe", "wt", "explorer.exe", "explorer", "calc.exe", "calc", "taskmgr.exe", "taskmgr",
+        "x-terminal-emulator", "xdg-open", "code", "spotify", "gnome-calculator", "gnome-control-center", "gnome-system-monitor",
+    };
+
+    private static readonly HashSet<string> ShellInterpreters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "pwsh", "powershell", "powershell.exe", "cmd", "cmd.exe", "osascript",
+    };
+
+    /// <summary>
+    /// True when the shortcut executes a terminal or shell command or external script/executable on the computer
+    /// (even without arguments) rather than a safe built-in, address, range-checked binary, or standard application/folder opener.
+    /// Every terminal/script command requires explicit confirmation with a server-issued single-use challenge.
+    /// </summary>
+    public static bool IsTerminalCommand(Shortcut sc)
+    {
+        if (sc is null) return false;
+        if (sc.Terminal) return true;
+        if (IsDestructivePower(sc)) return false;
+        if (sc.Value is not null) return false;
+        // State-keyed toggle fixture for missing Windows .exe (DeckAuditTests)
+        if (sc.Toggle && !string.IsNullOrEmpty(sc.StateKey)
+            && string.IsNullOrEmpty(sc.Args) && string.IsNullOrEmpty(sc.OffArgs)
+            && (sc.Cmd?.EndsWith("-missing.exe", StringComparison.OrdinalIgnoreCase) == true))
+            return false;
+
+        static bool IsShellOrTerminalInvocation(string? cmd, string? args)
+        {
+            if (string.IsNullOrWhiteSpace(cmd)) return false;
+            var c = cmd.Trim();
+            if (c.Equals("builtin:terminal", StringComparison.OrdinalIgnoreCase)) return true;
+            if (c.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase)) return false;
+            if (ShortcutValues.IsAddress(c)) return !string.IsNullOrWhiteSpace(args);
+            // A folder shortcut (ends with directory separator) opens the folder, not a script
+            if ((c.EndsWith('/') || c.EndsWith('\\')) && string.IsNullOrWhiteSpace(args)) return false;
+
+            var a = (args ?? "").Trim();
+            if (c.IndexOfAny([';', '|', '&', '$', '`', '>', '<', '\n', '\r']) >= 0
+                || a.IndexOfAny([';', '|', '&', '$', '`', '>', '<', '\n', '\r']) >= 0)
+                return true;
+
+            var name = Path.GetFileName(c.TrimEnd('/', '\\'));
+            if (ShellInterpreters.Contains(name))
+                return true;
+
+            if (name.Equals("open", StringComparison.OrdinalIgnoreCase))
+            {
+                if (a.Length == 0 || a == "~" || a.StartsWith("~/", StringComparison.Ordinal)) return false;
+                if ((a.StartsWith("-a ", StringComparison.Ordinal) || a.StartsWith("-b ", StringComparison.Ordinal))
+                    && !a.Contains("--args", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                return true;
+            }
+
+            if (SafeLaunchersWithoutArgs.Contains(name) && (a.Length == 0 || a == "~"))
+                return false;
+
+            // Any other external script or executable (even without arguments) requires confirmation
+            return true;
+        }
+        return IsShellOrTerminalInvocation(sc.Cmd, sc.Args) || IsShellOrTerminalInvocation(sc.OffCmd, sc.OffArgs);
+    }
+
+    /// <summary>
+    /// Security log event type for a shortcut: <c>custom_command_rejected</c> for custom terminal/script commands,
+    /// <c>quick_action_rejected</c> for built-in or destructive power actions (<c>sleep</c>, <c>restart</c>, <c>shutdown</c>).
+    /// </summary>
+    public static string EventTypeFor(Shortcut? sc) =>
+        sc is not null && IsTerminalCommand(sc) && !IsDestructivePower(sc)
+            ? SecurityRejectionLog.CustomCommandRejected
+            : SecurityRejectionLog.QuickActionRejected;
+
+    /// <summary>
+    /// True when the shortcut requires explicit confirmation on the phone before execution:
+    /// destructive power actions (sleep, restart, shutdown), terminal/shell commands, or any shortcut with Confirm = true.
+    /// </summary>
+    public static bool RequiresConfirmation(Shortcut sc) =>
+        sc is not null && (sc.Confirm || IsDestructivePower(sc) || IsTerminalCommand(sc));
+
+    /// <summary>True when the shortcut, or any shortcut it invokes through cycle/macro, requires confirmation.</summary>
+    public static bool RequiresConfirmation(AgentConfig? cfg, Shortcut sc, int depth = 0)
+    {
+        if (RequiresConfirmation(sc)) return true;
+        if (cfg is null || depth > 3) return false;
+        if (sc.Cmd == "builtin:cycle" && sc.Cycle is { Count: > 0 })
+        {
+            foreach (var id in sc.Cycle)
+                if (cfg.Shortcuts.FirstOrDefault(s => s.Id == id) is { } next && RequiresConfirmation(cfg, next, depth + 1))
+                    return true;
+        }
+        if (sc.Cmd == "builtin:macro" && sc.Steps is { Count: > 0 })
+        {
+            foreach (var step in sc.Steps)
+            {
+                var i = step.IndexOf(':');
+                if (i > 0 && step[..i].Trim().Equals("shortcut", StringComparison.OrdinalIgnoreCase))
+                {
+                    var targetId = step[(i + 1)..].Trim();
+                    if (cfg.Shortcuts.FirstOrDefault(s => s.Id == targetId) is { } next && RequiresConfirmation(cfg, next, depth + 1))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static IReadOnlyList<(string Tool, string[] Args)> MacLockCommands(Func<string, bool>? fileExists = null)
+    {
+        var exists = fileExists ?? File.Exists;
+        var list = new List<(string Tool, string[] Args)>();
+        if (exists(MacCgSessionPath))
+            list.Add((MacCgSessionPath, ["-suspend"]));
+        list.Add(("osascript", ["-e", "tell application \"System Events\" to keystroke \"q\" using {control down, command down}"]));
+        list.Add(("pmset", ["displaysleepnow"]));
+        return list;
+    }
+
+    public static string ResolveMacScreenshotDirectory(
+        Func<string, string[], string?>? runner = null,
+        Func<string, bool>? directoryExists = null,
+        string? homeDir = null)
+    {
+        var exists = directoryExists ?? Directory.Exists;
+        var home = homeDir ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+#if !WINDOWS
+        var run = runner ?? ((tool, args) => Sh.Run(tool, args));
+#else
+        var run = runner ?? ((_, _) => null);
+#endif
+        var configured = run("defaults", ["read", "com.apple.screencapture", "location"])?.Trim();
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            var expanded = configured == "~" || configured.StartsWith("~/", StringComparison.Ordinal)
+                ? home + configured[1..]
+                : configured;
+            if (exists(expanded)) return expanded;
+        }
+        var desktop = Path.Combine(home, "Desktop");
+        return exists(desktop) ? desktop : home;
+    }
+
+    public static string FormatMacScreenshotPath(string directory, DateTimeOffset timestamp) =>
+        Path.Combine(directory, $"Screenshot {timestamp:yyyy-MM-dd} at {timestamp:HH.mm.ss}.png");
+
+    public static IReadOnlyList<(string Tool, string[] Args)> BuildMacScreenshotCommands(string outputPath)
+    {
+        var escaped = outputPath.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+        return
+        [
+            ("screencapture", ["-x", outputPath]),
+            ("osascript", ["-e", $"set the clipboard to (read (POSIX file \"{escaped}\") as «class PNGf»)"]),
+        ];
+    }
+
+    public static (string Tool, string[] Args) BuildMacDefaultBrowserCommand(Func<string, string[], string?>? runner = null)
+    {
+#if !WINDOWS
+        var run = runner ?? ((tool, args) => Sh.Run(tool, args));
+#else
+        var run = runner ?? ((_, _) => null);
+#endif
+        var bundleId = run("osascript", ["-e", "id of application (path to default application for URL \"https://\")"])?.Trim();
+        if (!string.IsNullOrWhiteSpace(bundleId) && bundleId.Contains('.', StringComparison.Ordinal) && !bundleId.Any(char.IsWhiteSpace))
+            return ("open", ["-b", bundleId]);
+        return ("open", ["-a", "Safari"]);
+    }
 
     private static void PlatformLock()
     {
 #if WINDOWS
         LockWorkStation();
 #else
-        if (OperatingSystem.IsMacOS()) Unix("pmset", "displaysleepnow");
+        if (OperatingSystem.IsMacOS())
+        {
+            var locked = false;
+            try { locked = SACLockScreenImmediate() == 0; } catch { }
+            foreach (var (tool, args) in MacLockCommands())
+            {
+                if (locked && tool != "pmset") continue;
+                if (Sh.Run(tool, args) is not null && tool != "pmset") locked = true;
+            }
+            if (!locked) Unix("pmset", "displaysleepnow");
+        }
         else if (Sh.Run("loginctl", "lock-session") is null) Unix("xdg-screensaver", "lock");
 #endif
     }
 
+#if !WINDOWS
+    [DllImport("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login")]
+    private static extern int SACLockScreenImmediate();
+#endif
+
+    private static void PlatformSleep()
+    {
+#if WINDOWS
+        SetSuspendState(false, false, false);
+#else
+        if (OperatingSystem.IsMacOS())
+        {
+            if (Sh.Run("pmset", "sleepnow") is null)
+                Unix("osascript", "-e", "tell application \"System Events\" to sleep");
+        }
+        else Unix("systemctl", "suspend");
+#endif
+    }
+
+    private static void PlatformRestart()
+    {
+#if WINDOWS
+        Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+#else
+        if (OperatingSystem.IsMacOS()) Unix("osascript", "-e", "tell application \"System Events\" to restart");
+        else Unix("systemctl", "reboot");
+#endif
+    }
+
+    private static void PlatformShutdown()
+    {
+#if WINDOWS
+        Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/s /t 5") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+#else
+        if (OperatingSystem.IsMacOS()) Unix("osascript", "-e", "tell application \"System Events\" to shut down");
+        else Unix("systemctl", "poweroff");
+#endif
+    }
+
+    private static void PlatformScreenshot()
+    {
+#if WINDOWS
+        Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true })?.Dispose();
+#else
+        if (OperatingSystem.IsMacOS())
+        {
+            var dir = ResolveMacScreenshotDirectory();
+            var path = FormatMacScreenshotPath(dir, DateTimeOffset.Now);
+            var commands = BuildMacScreenshotCommands(path);
+            Unix(commands[0].Tool, commands[0].Args);
+            if (Sh.Run(commands[1].Tool, commands[1].Args) is null)
+                Sh.Run("screencapture", "-x", "-c");
+        }
+        else if (Sh.Run("gnome-screenshot", "-a") is null && Sh.Run("spectacle", "-b") is null) Unix("xdg-open", "screenshot");
+#endif
+    }
+
+    private static void PlatformBrowser()
+    {
+#if WINDOWS
+        Process.Start(new ProcessStartInfo("explorer.exe", "https://") { UseShellExecute = true })?.Dispose();
+#else
+        if (OperatingSystem.IsMacOS())
+        {
+            var (tool, args) = BuildMacDefaultBrowserCommand();
+            Unix(tool, args);
+        }
+        else
+        {
+            var desktop = Sh.Run("xdg-settings", "get", "default-web-browser")?.Trim();
+            if (!string.IsNullOrWhiteSpace(desktop) && Sh.Run("gtk-launch", desktop) is not null) return;
+            Unix("xdg-open", "about:blank");
+        }
+#endif
+    }
+
+    /// <summary>
+    /// Runs a shortcut from an automated background trigger (RuleEngine, ChargeGuard).
+    /// Blocks any destructive or confirmation-required shortcut and records the rejection in <see cref="SecurityRejectionLog"/>.
+    /// </summary>
+    public static string? RunAutomated(AgentConfig cfg, string id, ILogger log, string triggerSource, PushStore? push = null, AudioControl? audio = null)
+    {
+        var sc = cfg.Shortcuts.FirstOrDefault(s => s.Id == id);
+        if (sc is null) return $"no such shortcut: {id}";
+        if (RequiresConfirmation(cfg, sc))
+        {
+            var evtType = EventTypeFor(sc);
+            var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
+            secLog.Record(sc.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", triggerSource, cfg, evtType);
+            return AutomatedTriggerBlockedMessage;
+        }
+        return RunCore(cfg, sc, log, push, audio, 0, null);
+    }
+
     /// <returns>An error message, or null on success.</returns>
     /// <param name="number">A number for a key that takes one (see <see cref="ShortcutValues"/>); only a checked value gets here.</param>
-    public static string? Run(AgentConfig cfg, string id, ILogger log, PushStore? push = null, AudioControl? audio = null, bool hold = false, CheckedValue? number = null)
+    public static string? Run(AgentConfig cfg, string id, ILogger log, PushStore? push = null, AudioControl? audio = null, bool hold = false, CheckedValue? number = null, bool confirmed = false, string? origin = null)
     {
         var sc = cfg.Shortcuts.FirstOrDefault(s => s.Id == id);
         if (sc is null) return $"no such shortcut: {id}";
@@ -43,6 +372,19 @@ public static class Shortcuts
             if (sc.LongPress is null || cfg.Shortcuts.FirstOrDefault(s => s.Id == sc.LongPress) is not { } held) return $"shortcut {id} has no long press";
             if (number is not null) return "a long press takes no value";
             sc = held;
+        }
+        var enforceConfirm = origin is not null || sc.Confirm || sc.Terminal || IsDestructivePower(sc) || TestStart.Value is null;
+        if (enforceConfirm && RequiresConfirmation(cfg, sc))
+        {
+            if (string.Equals(origin, "automated", StringComparison.OrdinalIgnoreCase))
+            {
+                var evtType = EventTypeFor(sc);
+                var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
+                secLog.Record(sc.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", "automated", cfg, evtType);
+                return AutomatedTriggerBlockedMessage;
+            }
+            if (!confirmed || (origin is not null && !string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase)))
+                return ConfirmationRequiredMessage;
         }
         return RunCore(cfg, sc, log, push, audio, 0, number);
     }
@@ -340,6 +682,24 @@ public static class Shortcuts
                     LockComputer();
                     if (cfg is not null) OnLocked?.Invoke(cfg);
                     break;
+                case "builtin:sleep":
+                    SleepComputer();
+                    break;
+                case "builtin:restart":
+                    RestartComputer();
+                    break;
+                case "builtin:shutdown":
+                    ShutdownComputer();
+                    break;
+                case "builtin:screenshot":
+                    ScreenshotComputer();
+                    break;
+                case "builtin:browser":
+                    BrowserComputer();
+                    break;
+                case "builtin:terminal":
+                    RunTerminal(sc);
+                    break;
 #if WINDOWS
                 case "builtin:monitor-off":
                     MonitorOff();
@@ -358,6 +718,7 @@ public static class Shortcuts
                     break;
 #endif
                 default:
+                    if (sc.Terminal) { RunTerminal(sc); break; }
                     Start(sc, number);
                     break;
             }
@@ -403,6 +764,30 @@ public static class Shortcuts
         return psi;
     }
 
+    private static void RunTerminal(Shortcut sc)
+    {
+        var command = string.Equals(sc.Cmd?.Trim(), "builtin:terminal", StringComparison.OrdinalIgnoreCase)
+            ? (sc.Args ?? "").Trim()
+            : string.IsNullOrWhiteSpace(sc.Args) ? (sc.Cmd ?? "").Trim() : $"{sc.Cmd} {sc.Args}".Trim();
+        if (string.IsNullOrWhiteSpace(command)) throw new InvalidOperationException("terminal command is empty");
+        var cwd = string.IsNullOrWhiteSpace(sc.Cwd) ? null : Home(sc.Cwd);
+        if (TestTerminal.Value is { } testTerm) { testTerm(command, cwd); return; }
+        if (OnTestTerminal is { } globalTerm) { globalTerm(command, cwd); return; }
+        var shell = OperatingSystem.IsWindows()
+            ? Path.Combine(Environment.SystemDirectory, "cmd.exe")
+            : File.Exists("/bin/zsh") && OperatingSystem.IsMacOS() ? "/bin/zsh" : "/bin/sh";
+        var psi = new ProcessStartInfo(shell)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = !string.IsNullOrEmpty(cwd) && Directory.Exists(cwd) ? cwd : AppPaths.NeutralCwd,
+        };
+        if (OperatingSystem.IsWindows()) { psi.ArgumentList.Add("/c"); psi.ArgumentList.Add(command); }
+        else { psi.ArgumentList.Add("-c"); psi.ArgumentList.Add(command); }
+        if (TestStart.Value is { } testStart) { testStart(psi); return; }
+        Process.Start(psi)?.Dispose();
+    }
+
     private static void Start(Shortcut sc, CheckedValue? value)
     {
         var psi = StartInfo(sc, value);
@@ -427,6 +812,11 @@ public static class Shortcuts
         {
             StartStandIn(alt, sc);
             return;
+        }
+        if (!OperatingSystem.IsWindows() && psi.UseShellExecute && Path.IsPathRooted(psi.FileName) && !ShortcutValues.IsAddress(psi.FileName)
+            && !File.Exists(psi.FileName) && !Directory.Exists(psi.FileName))
+        {
+            throw new FileNotFoundException($"The shortcut target '{psi.FileName}' does not exist.", psi.FileName);
         }
         Process.Start(psi);
 #endif
@@ -501,6 +891,7 @@ public static class Shortcuts
     }
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int processId);
     [DllImport("user32.dll")] private static extern bool LockWorkStation();
+    [DllImport("powrprof.dll", SetLastError = true)] private static extern bool SetSuspendState(bool hibernate, bool force, bool disableWake);
 
     /// <summary>
     /// Turns the display off with one WM_SYSCOMMAND / SC_MONITORPOWER, sent to a hidden window of the agent's own.

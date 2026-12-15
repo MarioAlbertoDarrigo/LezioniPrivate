@@ -115,6 +115,7 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
             var access = usb.Authorize(ctx.Request.Method, ctx.Request.Path, origin, ctx.Request.Headers.Authorization);
             if (access != UsbLink.Access.Allowed)
             {
+                RecordUnauthorized(ctx, config.Get());
                 ctx.Response.StatusCode = access == UsbLink.Access.Unauthorized ? StatusCodes.Status401Unauthorized : StatusCodes.Status403Forbidden;
                 return;
             }
@@ -134,6 +135,7 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
                     BrowserPanel.SecureHeaders(ctx.Response);
                     if (verdict == BrowserPanel.Verdict.Denied)
                     {
+                        RecordUnauthorized(ctx, config.Get());
                         ctx.Response.StatusCode = status;
                         return;
                     }
@@ -149,6 +151,7 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
                 ctx.Request.Headers.Authorization, ctx.Request.Query["token"]);
             if (access == Lan.LanAccess.Denied)
             {
+                RecordUnauthorized(ctx, config.Get());
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
@@ -226,5 +229,12 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
         // only the panel may be framed, and only by the settings page itself (the live preview)
         ctx.Response.Headers["X-Frame-Options"] = ctx.Request.Path.StartsWithSegments("/panel") ? "SAMEORIGIN" : "DENY";
         await next();
+    }
+
+    private static void RecordUnauthorized(HttpContext ctx, AgentConfig cfg)
+    {
+        var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
+        secLog.Record(ctx.Request.Path.Value ?? "/", SecurityRejectionLog.MissingOrInvalidToken, ip, device, cfg, SecurityRejectionLog.UnauthorizedRequest);
     }
 }

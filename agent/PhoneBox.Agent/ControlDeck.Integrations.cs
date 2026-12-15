@@ -146,9 +146,13 @@ public sealed partial class ControlDeck
         if (action.Kind == "audio-route" && !_native.CanRouteApplications
             && (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(_config.Get().Controls.MixerExecutable) || !File.Exists(_config.Get().Controls.MixerExecutable)))
         { available = false; state = OperatingSystem.IsWindows() ? "Configure SoundVolumeView" : OperatingSystem.IsLinux() ? "Needs pactl and a sound server" : "Unavailable"; }
+        var cfgNow = _config.Get();
+        var targetShortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
+        var confirm = action.Kind is "task" or "server"
+            || (targetShortcut is not null && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut));
         var rev = action.Kind == "radio"
-            ? RadioLogoCache.CacheKey(action, _config.Get().Controls.AllowOnlineRadioLogos)[..12]
+            ? RadioLogoCache.CacheKey(action, cfgNow.Controls.AllowOnlineRadioLogos)[..12]
             : null;
-        return new(action.Id, action.Label, action.Kind, state, available, rev);
+        return new(action.Id, action.Label, action.Kind, state, available, rev, Confirm: confirm);
     }
 }

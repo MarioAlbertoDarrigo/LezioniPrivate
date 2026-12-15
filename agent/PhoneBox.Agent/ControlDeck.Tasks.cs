@@ -17,7 +17,7 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
     private readonly Dictionary<string, Job> _jobs = [];
     public string State(string id) { lock (_gate) return _jobs.TryGetValue(id, out var job) ? job.State : "Not started"; }
     public string Output(string id) { lock (_gate) return _jobs.TryGetValue(id, out var job) ? job.Output : "No task output"; }
-    public DeckResult Start(DeckAction action, bool stop)
+    public DeckResult Start(DeckAction action, bool stop, string? op = null, string? lease = null, string? device = null, bool automated = true, string? origin = null)
     {
         lock (_gate)
         {
@@ -26,9 +26,50 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
                 if (!_jobs.TryGetValue(action.Id, out var current) || current.Work?.IsCompleted != false) return new(false, "This task is not running");
                 current.Stop.Cancel(); return new(true);
             }
+            var cfgNow = config.Get();
+            var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+            var shortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
+            var isInteractivePhone = !automated
+                && (string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase)
+                    || (origin is null && (!string.IsNullOrWhiteSpace(op) || !string.IsNullOrWhiteSpace(lease))));
+            if (shortcut is not null && !isInteractivePhone && Shortcuts.RequiresConfirmation(cfgNow, shortcut))
+            {
+                // When invoked without an explicit interactive phone context (or without arm/lease parameters),
+                // automated triggers are blocked and direct unconfirmed starts are rejected.
+                var reason = automated && string.IsNullOrWhiteSpace(op) && string.IsNullOrWhiteSpace(lease) && string.Equals(origin, "automated", StringComparison.OrdinalIgnoreCase)
+                    ? SecurityRejectionLog.AutomatedTriggerBlocked
+                    : (automated && origin is null && string.IsNullOrWhiteSpace(op) && string.IsNullOrWhiteSpace(lease)
+                        ? SecurityRejectionLog.MissingConfirmation
+                        : SecurityRejectionLog.AutomatedTriggerBlocked);
+                var msg = reason == SecurityRejectionLog.AutomatedTriggerBlocked ? Shortcuts.AutomatedTriggerBlockedMessage : Shortcuts.ConfirmationRequiredMessage;
+                var evtType = Shortcuts.EventTypeFor(shortcut);
+                secLog.Record(reason == SecurityRejectionLog.AutomatedTriggerBlocked ? shortcut.Id : action.Id, reason, "127.0.0.1", device ?? ("deck-task:" + action.Id), cfgNow, evtType);
+                return new(false, msg, Reason: reason);
+            }
+            if (shortcut is null)
+            {
+                secLog.Record(action.Id, SecurityRejectionLog.UnknownAction, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.CustomCommandRejected);
+                return new(false, "Choose an executable shortcut for this task", Reason: SecurityRejectionLog.UnknownAction);
+            }
+            if (shortcut.Cmd.StartsWith("builtin:", StringComparison.Ordinal)
+                && !string.Equals(shortcut.Cmd, "builtin:terminal", StringComparison.OrdinalIgnoreCase))
+            {
+                return new(false, "Choose an executable shortcut for this task");
+            }
+            if (Shortcuts.RequiresConfirmation(cfgNow, shortcut))
+            {
+                var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+                var leaseTarget = $"task:{action.Id}";
+                if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
+                    return new(true, Lease: confirmations.Arm(leaseTarget, device));
+                if (!confirmations.TryConsume(lease, leaseTarget, device, out var failureReason))
+                {
+                    var evtType = Shortcuts.EventTypeFor(shortcut);
+                    secLog.Record(action.Id, failureReason, device: device, cfg: cfgNow, eventType: evtType);
+                    return new(false, Shortcuts.ConfirmationRequiredMessage, Reason: failureReason);
+                }
+            }
             if (_jobs.TryGetValue(action.Id, out var previous) && previous.Work?.IsCompleted == false) return new(false, "This task is already running");
-            var shortcut = config.Get().Shortcuts.FirstOrDefault(s => s.Id == action.Target);
-            if (shortcut is null || shortcut.Cmd.StartsWith("builtin:", StringComparison.Ordinal)) return new(false, "Choose an executable shortcut for this task");
             previous?.Stop.Dispose();
             var job = new Job(); _jobs[action.Id] = job;
             job.Work = Run(job, shortcut, action.Kind == "server" ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(30));

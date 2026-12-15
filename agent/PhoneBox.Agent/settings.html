@@ -1895,6 +1895,7 @@ const PRESETS_MACOS = [
   ['https://', 'Web address (URL in the command field)'],
   ['shortcuts', 'Run a Shortcut (args: run "Name")'],
   ['osascript', 'AppleScript (args: -e "…")'],
+  ['builtin:screenshot', 'Screen snip'],
   ['builtin:mute', 'Built-in: toggle mute'],
   ['builtin:monitor-off', 'Built-in: sleep the display'],
   ['builtin:lock', 'Built-in: lock (sleeps the display)'],
@@ -6007,6 +6008,17 @@ function actionFields(s, upd, text, cmdIn, preset) {
       h('option', { value: '' }, t('s.k.longPressNone')),
       ...others.map((o) => h('option', { value: o.id, selected: o.id === s.longPress }, o.label || o.id))),
     h('span', { class: 'hint' }, t('s.k.longPressHint'))));
+  const isMandatoryConfirm = (sc) => {
+    const c = (sc.cmd || '').trim().toLowerCase();
+    return !!sc.terminal || c === 'builtin:terminal' || c === 'builtin:sleep' || c === 'builtin:restart' || c === 'builtin:shutdown';
+  };
+  const mustConfirm = isMandatoryConfirm(s);
+  if (mustConfirm) s.confirm = true;
+  fields.push(h('label', { class: 'check', style: { marginTop: '4px' } },
+    h('input', { type: 'checkbox', checked: !!s.confirm || mustConfirm, disabled: mustConfirm,
+      onchange: (e) => { s.confirm = e.target.checked; changed(); } }),
+    t('panel.tapToConfirm')),
+    h('span', { class: 'hint' }, t('s.k.confirmTerminalNote')));
   return fields;
 }
 

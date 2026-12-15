@@ -56,6 +56,7 @@ Questo repository è un fork personalizzato di [`ersinkoc/phonebox`](https://git
 - **Telefono di test: Emulatore Android e Android 5.0+ (API 21)**: l'app Android (`Kotlin + WebView`, `minSdk = 21`) può essere provata direttamente nell'**Emulatore Android** su macOS oppure installata tramite sideload APK su telefoni fisici Android 5.0+.
 - **Connessione USB (`adb reverse`) e Wi-Fi locale (LAN)**: entrambe le modalità sono supportate e documentate nell'MVP, incluso il caso dell'emulatore Android collegato via `adb reverse` o tramite rete virtuale verso l'host macOS (`10.0.2.2` / IP LAN).
 - **Politica Internet / Offline**: tutte le funzionalità dell'MVP operano **offline** e **nessun dato esce dalla rete locale**, con le sole eccezioni del **Meteo** (opzionale e disattivabile, mediato dall'agent desktop) e, nel futuro Backlog post-MVP, dei moduli **Cursor** (Cloud Agents API) e **Grok Bot** (lancio routine via webhook + apertura app), che saranno accesi di default ma sempre disattivabili dalle impostazioni.
+- **Sicurezza dei Comandi e degli Eseguibili Esterni**: ogni comando da terminale o eseguibile esterno (così come `Sospendi`, `Riavvia`, `Spegni il Mac` e `Termina` processo) **chiede sempre conferma (tocco per armare, poi conferma entro 30 s)** tramite challenge/lease monouso emessa dal server.
 
 ---
 

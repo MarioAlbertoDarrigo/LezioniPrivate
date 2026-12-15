@@ -261,6 +261,29 @@ public sealed class ProcessMonitor(ILogger<ProcessMonitor> log, SessionMonitor s
             list.OrderByDescending(i => i.Cpu).ThenByDescending(i => i.MemMb).ToList());
     }
 
+    /// <summary>True when <paramref name="pid"/> or <paramref name="name"/> refers to a protected system/agent process.</summary>
+    public bool IsProtectedTarget(string? name, int? pid)
+    {
+        if (pid is { } id)
+        {
+            if (id <= 4 || id == _selfPid) return true;
+            try
+            {
+                using var p = Process.GetProcessById(id);
+#if !WINDOWS
+                var pName = MacDisplayName(p) ?? "";
+#else
+                var pName = p.ProcessName;
+#endif
+                if (Protected.Contains(pName)) return true;
+            }
+            catch { }
+        }
+        if (!string.IsNullOrWhiteSpace(name) && Protected.Contains(name.Trim()))
+            return true;
+        return false;
+    }
+
     /// <summary>Terminates every unprotected process with this name in the current user session.</summary>
     public KillResult Kill(string name)
     {

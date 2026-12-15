@@ -122,3 +122,84 @@ test('the key editor offers the other keys as the long press, and not the key it
   await select.selectOption({ index: 1 });
   await expect(select).not.toHaveValue('');
 });
+
+test('a confirmation-required shortcut and a Control Deck task arm on the first tap and execute with a single-use lease on the second tap', async ({ page }) => {
+  await page.addInitScript((config) => localStorage.setItem('pb-demo-config', config), JSON.stringify({
+    night: { enabled: false },
+    rules: [],
+    shortcuts: [
+      { id: 'shutdown', label: 'Spegni il Mac', icon: '🔌', color: '#ef4444', cmd: 'builtin:shutdown', confirm: true },
+      { id: 'build-sc', label: 'Build', icon: '🛠️', color: '#0ea5e9', cmd: 'builtin:terminal', args: 'npm run build', confirm: true, terminal: true },
+    ],
+    controls: {
+      actions: [
+        { id: 'build', label: 'Build', kind: 'task', target: 'build-sc', enabled: true },
+      ],
+      profiles: [
+        { id: 'work', label: 'Work profile', levels: [], actions: ['shortcut:shutdown', 'build'] },
+      ],
+    },
+    pages: [
+      {
+        id: 'confirm-test',
+        title: 'Confirm',
+        widgets: [
+          { id: 'b0', type: 'button', x: 0, y: 0, w: 4, h: 6, options: { id: 'shutdown' } },
+          { id: 't0', type: 'task-runner', x: 4, y: 0, w: 4, h: 6, options: {} },
+          { id: 'p0', type: 'audio-profiles', x: 8, y: 0, w: 4, h: 6, options: {} },
+        ],
+      },
+    ],
+  }));
+  await page.goto('/panel/');
+  const key = page.locator('[data-id="confirm-test"] .w-button .key');
+  const taskBtn = page.locator('[data-id="confirm-test"] .w-task-runner .deck-button').first();
+  const profBtn = page.locator('[data-id="confirm-test"] .w-audio-profiles .deck-button').first();
+  await expect(key).toBeVisible();
+  await expect(taskBtn).toBeVisible();
+  await expect(profBtn).toBeVisible();
+
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.__confirmCalls = [];
+    window.fetch = (input, init) => {
+      const u = new URL(String(input.url || input), location.href);
+      if (u.pathname.includes('/api/run/') || u.pathname.includes('/api/controls/command/')) {
+        window.__confirmCalls.push(u.pathname + u.search);
+      }
+      return original(input, init);
+    };
+  });
+
+  // 1st tap on shortcut: arms with ?arm=true, button gets .armed class and "Confirm: Spegni il Mac", toast shows the 30 s note
+  await key.click();
+  await expect(key).toHaveClass(/armed/);
+  await expect(key.locator('.k-label')).toContainText('Confirm: Spegni il Mac');
+  await expect(page.locator('#toast')).toContainText('30 s');
+  await expect.poll(() => page.evaluate(() => window.__confirmCalls)).toEqual(['/agent/api/run/shutdown?arm=true']);
+
+  // 2nd tap on shortcut: consumes lease (?lease=...) and clears .armed
+  await key.click();
+  await expect(key).not.toHaveClass(/armed/);
+  const callsAfterShortcut = await page.evaluate(() => window.__confirmCalls);
+  expect(callsAfterShortcut).toHaveLength(2);
+  expect(callsAfterShortcut[1]).toMatch(/^\/agent\/api\/run\/shutdown\?lease=demo-lease-/);
+
+  // 1st tap on Control Deck task button: arms with op=arm
+  await taskBtn.click();
+  await expect(taskBtn).toHaveClass(/armed/);
+  const callsAfterTaskArm = await page.evaluate(() => window.__confirmCalls);
+  expect(callsAfterTaskArm).toHaveLength(3);
+  expect(callsAfterTaskArm[2]).toContain('/agent/api/controls/command/action?id=build&op=arm');
+
+  // 2nd tap on Control Deck task button: confirms with op=confirm&lease=...
+  await taskBtn.click();
+  await expect(taskBtn).not.toHaveClass(/armed/);
+  const callsAfterTaskConfirm = await page.evaluate(() => window.__confirmCalls);
+  expect(callsAfterTaskConfirm).toHaveLength(4);
+  expect(callsAfterTaskConfirm[3]).toMatch(/\/agent\/api\/controls\/command\/action\?id=build&op=confirm&lease=demo-lease-/);
+
+  // Tapping a profile with confirmation-required items applies the profile and shows a warning toast naming the skipped items
+  await profBtn.click();
+  await expect(page.locator('#toast')).toContainText('Spegni il Mac, Build');
+});

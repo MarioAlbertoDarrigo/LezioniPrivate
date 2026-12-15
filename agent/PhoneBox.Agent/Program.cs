@@ -266,12 +266,47 @@ Shortcuts.OnLocked = cfgNow =>
 ControlDeck.MapState(app);
 ControlDeck.MapLevels(app);
 app.Services.GetRequiredService<ControlDeck>().RestoreEqualizer();
-app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, int? value, bool? muted,
-    string? lease, ControlDeck deck, CancellationToken ct) => Results.Json(await deck.Act(kind, id, op, value, muted, lease, ct)));
+app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, bool? arm, int? value, bool? muted,
+    string? lease, HttpContext ctx, ControlDeck deck, CancellationToken ct) =>
+{
+    var (_, device) = SecurityRejectionLog.CallerOf(ctx);
+    var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+    var effectiveOp = arm == true ? "arm" : op;
+    var res = await deck.Act(kind, id, effectiveOp, value, muted, leaseToken, ct, device, origin: "phone");
+    if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
+        return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
+    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
+        || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
+        return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+    return Results.Json(res);
+});
+app.MapPost("/api/controls/task/{id}", async (string id, string? op, bool? arm, string? lease, HttpContext ctx, ConfigStore cfg, ControlDeck deck, CancellationToken ct) =>
+{
+    var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+    var currentCfg = cfg.Get();
+    if (!currentCfg.Controls.Actions.Any(a => a.Id == id && a.Kind is "task" or "server"))
+    {
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+        secLog.Record(id, SecurityRejectionLog.UnknownAction, ip, device, currentCfg, SecurityRejectionLog.CustomCommandRejected);
+        return Results.Json(new DeckResult(false, "Choose a configured control in desktop settings", Reason: SecurityRejectionLog.UnknownAction), statusCode: StatusCodes.Status404NotFound);
+    }
+    var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+    var effectiveOp = arm == true ? "arm" : op;
+    var res = await deck.Act("action", id, effectiveOp, null, null, leaseToken, ct, device, origin: "phone");
+    if (!res.Ok && res.Reason == SecurityRejectionLog.UnknownAction)
+        return Results.Json(res, statusCode: StatusCodes.Status404NotFound);
+    if (!res.Ok && (res.Reason is SecurityRejectionLog.MissingConfirmation or SecurityRejectionLog.InvalidOrExpiredConfirmation or SecurityRejectionLog.AutomatedTriggerBlocked
+        || res.Error == Shortcuts.ConfirmationRequiredMessage || res.Error == Shortcuts.AutomatedTriggerBlockedMessage))
+        return Results.Json(res, statusCode: StatusCodes.Status403Forbidden);
+    return Results.Json(res);
+});
 app.MapGet("/api/controls/listen", async (HttpRequest req, HttpResponse response, string? widget, ControlDeck deck, CancellationToken ct) =>
     await deck.Listen(req.Headers["X-PhoneBox-Device"].ToString(), widget, response, ct));
 app.MapPost("/api/controls/capture", (ControlDeck deck) => Results.Json(deck.CaptureProfile()));
-app.MapGet("/api/controls/task-output/{id}", (string id, ControlDeck deck) => Results.Text(deck.TaskOutput(id), "text/plain"));
+app.MapGet("/api/controls/task-output/{id}", (string id, ConfigStore cfg, ControlDeck deck) =>
+    cfg.Get().Controls.Actions.Any(a => a.Id == id && a.Kind is "task" or "server")
+        ? Results.Text(deck.TaskOutput(id), "text/plain")
+        : Results.NotFound(new { error = "Task not found", reason = SecurityRejectionLog.UnknownAction }));
 app.MapGet("/api/controls/radio-logo", async (string? id, ControlDeck deck, HttpContext ctx, CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(id)) return Results.NotFound();
@@ -404,6 +439,38 @@ var gate = new RequestGate(Port, SameOrigins, usb, activeLanPort, configStore,
 app.UseWebSockets();
 app.UseRouting();
 app.Use(gate.InvokeAsync);
+app.Use(async (ctx, next) =>
+{
+    var rawTarget = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()?.RawTarget ?? ctx.Request.Path.Value ?? "";
+    if (ctx.Request.Path.StartsWithSegments("/api/run", out var runRest))
+    {
+        var rawId = runRest.Value is { Length: > 1 } ? runRest.Value[1..] : "";
+        if (rawTarget.Contains("%00", StringComparison.OrdinalIgnoreCase) || IsInvalidActionId(rawId))
+        {
+            var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+            var currentCfg = configStore.Get();
+            var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+            secLog.Record(rawId, SecurityRejectionLog.InvalidActionId, ip, device, currentCfg, SecurityRejectionLog.QuickActionRejected);
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await ctx.Response.WriteAsJsonAsync(new { error = "Invalid shortcut identifier.", reason = SecurityRejectionLog.InvalidActionId });
+            return;
+        }
+    }
+    else if (ctx.Request.Path.StartsWithSegments("/api/procs/kill") || ctx.Request.Path.StartsWithSegments("/api/kill"))
+    {
+        if (rawTarget.Contains("%00", StringComparison.OrdinalIgnoreCase))
+        {
+            var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+            var currentCfg = configStore.Get();
+            var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+            secLog.Record("proc:invalid", SecurityRejectionLog.InvalidActionId, ip, device, currentCfg, SecurityRejectionLog.ProcessKillRejected);
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await ctx.Response.WriteAsJsonAsync(new { error = "Invalid process identifier.", reason = SecurityRejectionLog.InvalidActionId });
+            return;
+        }
+    }
+    await next();
+});
 
 app.Map("/api/trackpad", (HttpContext ctx, IHostApplicationLifetime life) =>
 {
@@ -1914,18 +1981,39 @@ app.MapGet("/api/apps/icon", async (string id, AppCatalog apps, HttpResponse res
 app.MapPost("/api/apps/open", (string id, AppCatalog apps, CancellationToken ct) =>
     apps.Open(id, ct) is { } error ? Results.BadRequest(new { error }) : Results.Ok(new { ok = true }));
 
-// ?name=X ends every instance of X; ?pid=N ends one process together with its children.
-app.MapPost("/api/procs/kill", (string? name, int? pid, ProcessMonitor procs, ConfigStore cfg) =>
+// ?name=X ends every instance of X; ?pid=N ends one process together with its children. Requires a single-use server lease (?arm=true then ?lease=<token>).
+app.MapPost("/api/procs/kill", (string? name, int? pid, bool? arm, string? op, string? lease, HttpContext ctx, ProcessMonitor procs, ConfigStore cfg) =>
 {
-    if (!cfg.Get().AllowKill())
-        return Results.Json(new KillResult(0, 0, "Terminating processes is disabled in the settings"), statusCode: 403);
-    var r = pid is { } id ? procs.KillPid(id) : procs.Kill(name ?? "");
-    return r.Killed > 0 ? Results.Json(r) : Results.Json(r, statusCode: 409);
+    var wantArm = arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase);
+    var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+    var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+    var currentCfg = cfg.Get();
+    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+    return KillProcessForPhone(currentCfg, procs, name, pid, lease: leaseToken, arm: wantArm, securityLog: secLog, clientIp: ip, device: device);
+});
+
+app.MapPost("/api/kill/{pid:int}", (int pid, bool? arm, string? op, string? lease, HttpContext ctx, ProcessMonitor procs, ConfigStore cfg) =>
+{
+    var wantArm = arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase);
+    var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+    var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+    var currentCfg = cfg.Get();
+    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+    return KillProcessForPhone(currentCfg, procs, null, pid, lease: leaseToken, arm: wantArm, securityLog: secLog, clientIp: ip, device: device);
 });
 
 // ?value=37: a number for a key that takes one (its settings give a range); see ShortcutValues
-app.MapPost("/api/run/{id}", (string id, bool? hold, string? value, ConfigStore cfg, PushStore push, AudioControl audio, ILogger<Program> log) =>
-    RunShortcutForPhone(cfg.Get(), id, log, push, audio, hold == true, value));
+// ?arm=true issues a single-use challenge lease; ?lease=<token> consumes it for destructive or terminal shortcuts.
+app.MapPost("/api/run/{id}", (string id, bool? hold, string? value, bool? arm, string? op, string? lease, HttpContext ctx, ConfigStore cfg, PushStore push, AudioControl audio, ILogger<Program> log) =>
+{
+    var wantArm = arm == true || string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase);
+    var leaseToken = !string.IsNullOrWhiteSpace(lease) ? lease.Trim() : ctx.Request.Headers["X-PhoneBox-Lease"].ToString().Trim();
+    var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+    var rawCmdAttempt = HasForbiddenCommandParams(ctx.Request);
+    var currentCfg = cfg.Get();
+    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(currentCfg.SecurityLogPath));
+    return RunShortcutForPhone(currentCfg, id, log, push, audio, hold == true, value, gate: null, lease: leaseToken, arm: wantArm, securityLog: secLog, clientIp: ip, device: device, rawCommandAttempt: rawCmdAttempt);
+});
 
 // Real icon for a shortcut: an image the user uploaded (settings page) takes priority; otherwise its program's own
 // icon, when its command is an actual file on disk. 404 when neither exists (shell addresses, protocol handlers,
@@ -2320,24 +2408,172 @@ public partial class Program
         });
     }
 
+    internal static bool IsInvalidActionId(string? id) =>
+        string.IsNullOrWhiteSpace(id)
+        || id.Length > SecurityRejectionLog.MaxFieldChars
+        || id.Any(c => char.IsControl(c) || c == '\0');
+
+    internal static bool HasForbiddenCommandParams(HttpRequest? req)
+    {
+        if (req is null) return false;
+        if (req.ContentLength is > 0) return true;
+        foreach (var key in req.Query.Keys)
+        {
+            if (key.Equals("cmd", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("command", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("args", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("script", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("shell", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("exec", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool LooksLikeRawCommand(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return false;
+        return id.IndexOfAny([' ', '\t', ';', '|', '&', '$', '`', '>', '<', '/', '\\', '\n', '\r']) >= 0
+            || id.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// POST /api/procs/kill (and /api/kill/{pid}). Requires a single-use server-issued challenge lease
+    /// (<c>?arm=true</c> followed by <c>?lease=&lt;token&gt;</c>) and AllowKill enabled on an active page;
+    /// every refusal is recorded in <see cref="SecurityRejectionLog"/>.
+    /// </summary>
+    internal static IResult KillProcessForPhone(AgentConfig cfg, ProcessMonitor procs, string? name, int? pid,
+        string? lease = null, bool arm = false, SecurityRejectionLog? securityLog = null,
+        ActionConfirmations? confirmations = null, string? clientIp = null, string? device = null)
+    {
+        var secLog = securityLog ?? SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
+        var conf = confirmations ?? ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+        var callerDevice = string.IsNullOrWhiteSpace(device) ? (clientIp ?? "local") : device;
+
+        if (name is not null && (name.Length > SecurityRejectionLog.MaxFieldChars || name.Any(c => char.IsControl(c) || c == '\0')))
+        {
+            secLog.Record($"proc:{name}", SecurityRejectionLog.InvalidActionId, clientIp, callerDevice, cfg, SecurityRejectionLog.ProcessKillRejected);
+            return Results.Json(new KillResult(0, 0, "Invalid process name"), statusCode: StatusCodes.Status400BadRequest);
+        }
+        var targetId = pid is { } p ? $"pid:{p}" : !string.IsNullOrWhiteSpace(name) ? $"proc:{name.Trim()}" : "proc:unknown";
+        if (!cfg.AllowKill())
+        {
+            secLog.Record(targetId, SecurityRejectionLog.KillDisabled, clientIp, callerDevice, cfg, SecurityRejectionLog.ProcessKillRejected);
+            return Results.Json(new KillResult(0, 0, "Terminating processes is disabled in the settings"), statusCode: StatusCodes.Status403Forbidden);
+        }
+        if (pid is null && string.IsNullOrWhiteSpace(name))
+        {
+            secLog.Record(targetId, SecurityRejectionLog.UnknownAction, clientIp, callerDevice, cfg, SecurityRejectionLog.ProcessKillRejected);
+            return Results.Json(new KillResult(0, 0, "no name given"), statusCode: StatusCodes.Status400BadRequest);
+        }
+        if (procs.IsProtectedTarget(name, pid))
+        {
+            secLog.Record(targetId, SecurityRejectionLog.ProtectedProcess, clientIp, callerDevice, cfg, SecurityRejectionLog.ProcessKillRejected);
+            return Results.Json(new KillResult(0, 0, $"{targetId} is protected and cannot be terminated"), statusCode: StatusCodes.Status403Forbidden);
+        }
+        var leaseKey = $"kill:{targetId}";
+        if (arm)
+        {
+            var issued = conf.Arm(leaseKey, callerDevice);
+            return Results.Ok(new { armed = true, lease = issued, targetId, ttlMs = ActionConfirmations.DefaultTtlMs });
+        }
+        if (!conf.TryConsume(lease, leaseKey, callerDevice, out var killReason))
+        {
+            secLog.Record(targetId, killReason, clientIp, callerDevice, cfg, SecurityRejectionLog.ProcessKillRejected);
+            return Results.Json(new { killed = 0, failed = 0, error = "Confirmation on the phone is required before terminating a process", reason = killReason, confirmRequired = true }, statusCode: StatusCodes.Status403Forbidden);
+        }
+        var r = pid is { } id ? procs.KillPid(id) : procs.Kill(name ?? "");
+        if (r.Error?.Contains("protected", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            secLog.Record(targetId, SecurityRejectionLog.ProtectedProcess, clientIp, callerDevice, cfg, SecurityRejectionLog.ProcessKillRejected);
+            return Results.Json(r, statusCode: StatusCodes.Status403Forbidden);
+        }
+        return r.Killed > 0 ? Results.Json(r) : Results.Json(r, statusCode: StatusCodes.Status409Conflict);
+    }
+
     /// <summary>
     /// POST /api/run/{id}. Why a shortcut failed stays in the agent log: an exception text can carry the configured
     /// command, its arguments, a key sequence or a working folder (Process.Start names the program and the folder).
     /// A refused value answers 400 with the agent's own reason (it names no configured text), and too many values for
-    /// one key in a second answer 429.
+    /// one key in a second answer 429. Destructive actions and terminal commands require a single-use server-issued
+    /// challenge lease (<paramref name="arm"/> then <paramref name="lease"/>).
     /// </summary>
     internal static IResult RunShortcutForPhone(AgentConfig cfg, string id, ILogger log, PushStore push, AudioControl audio, bool hold = false,
-        string? value = null, ValueRateGate? gate = null)
+        string? value = null, ValueRateGate? gate = null, string? lease = null, bool arm = false,
+        SecurityRejectionLog? securityLog = null, ActionConfirmations? confirmations = null,
+        string? clientIp = null, string? device = null, bool rawCommandAttempt = false)
     {
-        CheckedValue? number = null;
-        if (value is not null && cfg.Shortcuts.FirstOrDefault(s => s.Id == id) is { } sc)
+        var secLog = securityLog ?? SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
+        var conf = confirmations ?? ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+        var callerDevice = string.IsNullOrWhiteSpace(device) ? (clientIp ?? "local") : device;
+
+        if (IsInvalidActionId(id))
         {
-            if (hold) return Results.BadRequest(new { error = "A long press takes no value." });
-            if (ShortcutValues.Check(sc, value, out number) is { } refusal) return Results.BadRequest(new { error = refusal });
-            if (!(gate ?? ValueRateGate.Shared).TryTake(id))
-                return Results.Json(new { error = $"At most {ValueRateGate.PerSecond} values a second for one shortcut." }, statusCode: StatusCodes.Status429TooManyRequests);
+            secLog.Record(id, SecurityRejectionLog.InvalidActionId, clientIp, callerDevice, cfg, SecurityRejectionLog.QuickActionRejected);
+            return Results.BadRequest(new { error = "Invalid shortcut identifier.", reason = SecurityRejectionLog.InvalidActionId });
         }
-        return Shortcuts.Run(cfg, id, log, push, audio, hold, number) is { } error ? Results.Problem(HintOrGeneric(error)) : Results.Ok();
+        if (rawCommandAttempt)
+        {
+            secLog.Record(id, SecurityRejectionLog.UnauthorizedCustomCommand, clientIp, callerDevice, cfg, SecurityRejectionLog.CustomCommandRejected);
+            return Results.Json(new { error = "Custom commands must be defined on the computer; arbitrary command strings from the phone are refused.", reason = SecurityRejectionLog.UnauthorizedCustomCommand }, statusCode: StatusCodes.Status403Forbidden);
+        }
+        var sc = cfg.Shortcuts.FirstOrDefault(s => s.Id == id);
+        if (sc is null)
+        {
+            var isRawCmd = LooksLikeRawCommand(id);
+            var reason = isRawCmd ? SecurityRejectionLog.UnauthorizedCustomCommand : SecurityRejectionLog.UnknownAction;
+            var evtType = isRawCmd ? SecurityRejectionLog.CustomCommandRejected : SecurityRejectionLog.QuickActionRejected;
+            secLog.Record(id, reason, clientIp, callerDevice, cfg, evtType);
+            return Results.Json(new
+            {
+                error = reason == SecurityRejectionLog.UnauthorizedCustomCommand
+                    ? "Custom commands must be defined on the computer; arbitrary command strings from the phone are refused."
+                    : "The requested shortcut is not defined on this computer.",
+                reason,
+            }, statusCode: StatusCodes.Status403Forbidden);
+        }
+        var target = sc;
+        if (hold)
+        {
+            if (value is not null)
+            {
+                secLog.Record(id, SecurityRejectionLog.InvalidValue, clientIp, callerDevice, cfg, SecurityRejectionLog.QuickActionRejected);
+                return Results.BadRequest(new { error = "A long press takes no value." });
+            }
+            if (sc.LongPress is null || cfg.Shortcuts.FirstOrDefault(s => s.Id == sc.LongPress) is not { } held)
+            {
+                secLog.Record(id, SecurityRejectionLog.UnknownAction, clientIp, callerDevice, cfg, SecurityRejectionLog.QuickActionRejected);
+                return Results.BadRequest(new { error = $"Shortcut '{id}' has no long press.", reason = SecurityRejectionLog.UnknownAction });
+            }
+            target = held;
+        }
+        CheckedValue? number = null;
+        if (value is not null)
+        {
+            if (ShortcutValues.Check(sc, value, out number) is { } refusal)
+            {
+                secLog.Record(id, SecurityRejectionLog.InvalidValue, clientIp, callerDevice, cfg, SecurityRejectionLog.QuickActionRejected);
+                return Results.BadRequest(new { error = refusal });
+            }
+        }
+        var leaseKey = hold ? $"shortcut:{id}:hold:{target.Id}" : $"shortcut:{target.Id}";
+        if (arm)
+        {
+            var issued = conf.Arm(leaseKey, callerDevice);
+            return Results.Ok(new { armed = true, lease = issued, targetId = target.Id, ttlMs = ActionConfirmations.DefaultTtlMs });
+        }
+        if (Shortcuts.RequiresConfirmation(cfg, target))
+        {
+            if (!conf.TryConsume(lease, leaseKey, callerDevice, out var runReason))
+            {
+                var evtType = Shortcuts.EventTypeFor(target);
+                secLog.Record(target.Id, runReason, clientIp, callerDevice, cfg, evtType);
+                return Results.Json(new { error = Shortcuts.ConfirmationRequiredMessage, reason = runReason, confirmRequired = true }, statusCode: StatusCodes.Status403Forbidden);
+            }
+        }
+        if (value is not null && !(gate ?? ValueRateGate.Shared).TryTake(id))
+            return Results.Json(new { error = $"At most {ValueRateGate.PerSecond} values a second for one shortcut." }, statusCode: StatusCodes.Status429TooManyRequests);
+        return Shortcuts.Run(cfg, id, log, push, audio, hold, number, confirmed: true, origin: "phone") is { } error ? Results.Problem(HintOrGeneric(error)) : Results.Ok();
     }
 
     /// <summary>

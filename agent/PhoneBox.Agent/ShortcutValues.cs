@@ -18,7 +18,8 @@ public static partial class ShortcutValues
     /// macros, the phone mic…), and not an on / off key, whose off command would run without it.
     /// </summary>
     public static bool CanTake(Shortcut s) =>
-        !s.Toggle && !string.IsNullOrWhiteSpace(s.Cmd) && !s.Cmd.TrimStart().StartsWith("builtin:", StringComparison.OrdinalIgnoreCase);
+        !s.Toggle && !Shortcuts.RequiresConfirmation(s) && !Shortcuts.IsTerminalCommand(s)
+        && !string.IsNullOrWhiteSpace(s.Cmd) && !s.Cmd.TrimStart().StartsWith("builtin:", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The saved range: dropped for a key that cannot take a value; bounds kept finite, ordered and within limits.</summary>
     internal static ShortcutValue? Normalize(Shortcut s) => s.Value is { } v && CanTake(s) ? Range(v) : null;

@@ -466,6 +466,13 @@ const groups = {
   soundboard: ['sound'], radio: ['radio'], playlists: ['playlist'], 'plex-playlists': ['plex-playlist'], 'audio-routing': ['audio-route'],
   'external-mixer': ['mixer', 'mixer-mute'], 'midi-pad': ['midi'], 'osc-pad': ['osc'],
 };
+function notifySkippedProfileItems(r) {
+  const items = r?.skippedConfirmationItems || r?.skipped;
+  if (!Array.isArray(items) || !items.length) return;
+  const names = items.map(x => (typeof x === 'string' ? x : (x?.label || x?.id || ''))).filter(Boolean).join(', ');
+  if (names) toast(`${t('panel.tapToConfirm')}: ${names}`, 'warn', '', 5);
+}
+
 function actionsView(box, options, type) {
   const grid = h('div', 'deck-actions'); box.append(grid); let signature = '';
   return data => {
@@ -478,7 +485,32 @@ function actionsView(box, options, type) {
     if (!items.length) { empty(grid, 'Assign controls in the computer’s Control Deck settings'); return; }
     grid.replaceChildren(...items.map(item => {
       const label = h('span', '', item.name), state = h('small', '', tp(item.state || 'Ready'));
-      const b = button('', async () => { await deckCommand(item.kind === 'profile' ? 'profile' : 'action', { id: item.id, op: item.kind === 'radio' ? 'toggle' : (type === 'app-dock' ? 'focus' : '') }); signature = ''; });
+      let armedLease = null, armTimer = 0;
+      const b = button('', async () => {
+        if (item.confirm) {
+          if (!armedLease) {
+            const res = await deckCommand('action', { id: item.id, op: 'arm' });
+            armedLease = res?.lease || null;
+            if (!armedLease) return;
+            b.classList.add('armed');
+            state.textContent = t('panel.confirm');
+            toast(t('s.k.confirmTerminalNote'), 'info', '', 3);
+            clearTimeout(armTimer);
+            armTimer = setTimeout(() => { armedLease = null; b.classList.remove('armed'); state.textContent = tp(item.state || 'Ready'); }, 3500);
+            return;
+          }
+          const lease = armedLease;
+          clearTimeout(armTimer);
+          armedLease = null;
+          b.classList.remove('armed');
+          await deckCommand('action', { id: item.id, op: 'confirm', lease });
+          signature = '';
+          return;
+        }
+        const res = await deckCommand(item.kind === 'profile' ? 'profile' : 'action', { id: item.id, op: item.kind === 'radio' ? 'toggle' : (type === 'app-dock' ? 'focus' : '') });
+        if (item.kind === 'profile') notifySkippedProfileItems(res);
+        signature = '';
+      });
       b.disabled = item.available === false;
       b.append(label, state);
       if (type === 'dev-servers') return h('div', 'deck-task', b, button(tp('Stop'), () => deckCommand('action', { id: item.id, op: 'stop' }), tp('Stop') + ' ' + item.name));
@@ -1005,7 +1037,10 @@ export function registerDeckWidget(type, title, mode = type) {
         const list = h('div', 'deck-actions'); box.append(list); let key = '';
         render = data => { const next = JSON.stringify(data.profiles); if (next === key) return; key = next;
           if (!data.profiles?.length) empty(list, 'Save an audio profile in desktop settings');
-          else list.replaceChildren(...data.profiles.map(p => button(p.name, () => deckCommand('profile', { id: p.id })))); };
+          else list.replaceChildren(...data.profiles.map(p => button(p.name, async () => {
+            const res = await deckCommand('profile', { id: p.id });
+            notifySkippedProfileItems(res);
+          }))); };
       } else if (mode === 'sleep') {
         let player = null; const caption = h('div', 'deck-caption');
         box.append(button(tpv('Sleep in {n} min', { n: o.minutes || 30 }), () => deckCommand('sleep', { id: player?.id || '', value: o.minutes || 30 })),

@@ -130,7 +130,7 @@ public sealed class ChargeGuard(ConfigStore config, HomeAssistant ha, PushStore 
             var id = action == "on" ? c.OnShortcut : c.OffShortcut;
             var cfg = config.Get();
             submitted = cfg.Shortcuts.Any(s => s.Id == id);
-            error = string.IsNullOrWhiteSpace(id) ? $"no shortcut set for power {action}" : Shortcuts.Run(cfg, id, log, push, audio);
+            error = string.IsNullOrWhiteSpace(id) ? $"no shortcut set for power {action}" : Shortcuts.RunAutomated(cfg, id, log, "charge-guard:" + action, push, audio);
         }
         else if (string.IsNullOrWhiteSpace(target.Entity)) error = "no Home Assistant switch set";
         else

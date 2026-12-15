@@ -195,18 +195,18 @@
   ],
 
   // Shortcut keys. The phone only sends the "id"; commands live in this file only.
-  // cmd: a program, a URL, or builtin:lock | builtin:monitor-off | builtin:mute
+  // cmd: a program, a URL, builtin:terminal (with args), or builtin:lock | builtin:monitor-off | builtin:mute | builtin:browser | builtin:screenshot | builtin:sleep | builtin:restart | builtin:shutdown
   "shortcuts": [
-    { "id": "terminal", "label": "Terminal", "icon": "\u2328\ufe0f", "color": "#4b5563", "cmd": "open", "args": "-a Terminal" },
-    { "id": "files", "label": "Finder", "icon": "\ud83d\udcc1", "color": "#e5b84b", "cmd": "open", "args": "~" },
-    { "id": "vscode", "label": "VS Code", "icon": "\ud83d\udcdd", "color": "#2f80ed", "cmd": "open", "args": "-a \"Visual Studio Code\"" },
-    { "id": "browser", "label": "Browser", "icon": "\ud83c\udf10", "color": "#0ea5e9", "cmd": "https://github.com" },
-    { "id": "spotify", "label": "Spotify", "icon": "\ud83c\udfa7", "color": "#1db954", "cmd": "open", "args": "-a Spotify" },
-    { "id": "calc", "label": "Calculator", "icon": "\ud83e\uddee", "color": "#64748b", "cmd": "open", "args": "-a Calculator" },
-    { "id": "settings", "label": "Settings", "icon": "\u2699\ufe0f", "color": "#94a3b8", "cmd": "open", "args": "-a \"System Settings\"" },
-    { "id": "monitor", "label": "Activity Monitor", "icon": "\ud83d\udcca", "color": "#22c55e", "cmd": "open", "args": "-a \"Activity Monitor\"" },
-    { "id": "mute", "label": "Mute", "icon": "\ud83d\udd07", "color": "#f59e0b", "cmd": "builtin:mute" },
-    { "id": "monitoroff", "label": "Screen Off", "icon": "\ud83c\udf19", "color": "#6366f1", "cmd": "builtin:monitor-off" },
-    { "id": "lock", "label": "Lock", "icon": "\ud83d\udd12", "color": "#ef4444", "cmd": "builtin:lock" }
+    { "id": "terminal",   "label": "Terminale",      "icon": "\u2328\ufe0f", "color": "#4b5563", "cmd": "open", "args": "-a Terminal" },
+    { "id": "editor",     "label": "Editor",         "icon": "\ud83d\udcdd", "color": "#2f80ed", "cmd": "open", "args": "-a \"Visual Studio Code\"" },
+    { "id": "browser",    "label": "Browser",        "icon": "\ud83c\udf10", "color": "#0ea5e9", "cmd": "builtin:browser" },
+    { "id": "finder",     "label": "Finder",         "icon": "\ud83d\udcc1", "color": "#e5b84b", "cmd": "open", "args": "~" },
+    { "id": "music",      "label": "Musica",         "icon": "\ud83c\udfb5", "color": "#ec4899", "cmd": "open", "args": "-a Music" },
+    { "id": "chat",       "label": "Chat",           "icon": "\ud83d\udcac", "color": "#22c55e", "cmd": "open", "args": "-a \"Grok Bot\"" },
+    { "id": "screenshot", "label": "Screenshot",     "icon": "\ud83d\udcf7", "color": "#14b8a6", "cmd": "builtin:screenshot" },
+    { "id": "lock",       "label": "Blocco schermo", "icon": "\ud83d\udd12", "color": "#6366f1", "cmd": "builtin:lock" },
+    { "id": "sleep",      "label": "Sospendi",       "icon": "\ud83c\udf19", "color": "#f59e0b", "cmd": "builtin:sleep", "confirm": true },
+    { "id": "restart",    "label": "Riavvia",        "icon": "\u26a1",       "color": "#f97316", "cmd": "builtin:restart", "confirm": true },
+    { "id": "shutdown",   "label": "Spegni il Mac",  "icon": "\ud83d\udd0c", "color": "#ef4444", "cmd": "builtin:shutdown", "confirm": true }
   ]
 }

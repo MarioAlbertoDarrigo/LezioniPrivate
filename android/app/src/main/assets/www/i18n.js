@@ -803,6 +803,7 @@
       's.approvals.title': 'AI coding agent permission prompts',
       's.approvals.hint': 'When Codex or Claude Code asks for permission, the phone shows the request with <b>Allow</b> and <b>Deny</b>. Install the hook for each agent you use; existing hook files are preserved and backed up.',
       's.approvals.confirmHighRiskSecondTap': 'Confirm high-risk Allow with a second tap',
+      's.k.confirmTerminalNote': 'Every terminal command or external executable always asks for confirmation (tap to arm, then confirm within 30 s).',
       's.approvals.codex': 'Codex',
       's.approvals.claude': 'Claude Code',
       's.approvals.hookInstalled': '{agent} hook installed — new sessions pick it up',

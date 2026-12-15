@@ -235,7 +235,7 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
                 if (r.WhileActive && cfgNow.Shortcuts.FirstOrDefault(s => s.Id == r.Shortcut) is { } target
                     && (target.Toggle || target.Cmd == "builtin:mute") && Shortcuts.State(target, push, audio) == true)
                     break;
-                if (Shortcuts.Run(cfgNow, r.Shortcut, log, push, audio) is { } error) log.LogWarning("rule {Id}: {Error}", r.Id, error);
+                if (Shortcuts.RunAutomated(cfgNow, r.Shortcut, log, "rule:" + r.Id, push, audio) is { } error) log.LogWarning("rule {Id}: {Error}", r.Id, error);
                 break;
             case "night":
                 // no event: the phone shows the night screen while the rule is in its active list and goes back when
@@ -258,7 +258,7 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             // only the last one to end switches it off
             if (_states.Values.Any(o => !ReferenceEquals(o.Rule, r) && o.Active && o.Rule.WhileActive
                     && o.Rule.Then == "shortcut" && o.Rule.Shortcut == r.Shortcut)) return;
-            if (Shortcuts.Run(cfgNow, sc.Id, log, push, audio) is { } error) // a toggle switches back off
+            if (Shortcuts.RunAutomated(cfgNow, sc.Id, log, "rule:" + r.Id, push, audio) is { } error) // a toggle switches back off
                 log.LogWarning("rule {Id}: could not switch {Shortcut} back off: {Error}", r.Id, sc.Id, error);
         }
     }

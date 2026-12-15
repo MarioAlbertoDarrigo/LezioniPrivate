@@ -197,7 +197,11 @@
       // iconRev / iconUpload: the agent sets them when a shortcut has a picture (and when the user uploaded it). The demo
       // has no uploads and serves no /agent/api/shortcuts/icon, so a config that sets them also needs that image mocked
       // (see button-cover.spec.js); without one the key keeps its emoji.
-      shortcuts: (c.shortcuts || []).map(({ id, label, icon, color, toggle, cmd, longPress, cycle, iconRev, iconUpload, iconSize }) => ({ id, label, icon, color, iconSize: typeof iconSize === 'string' && ['m', 'l', 'max'].includes(iconSize.trim().toLowerCase()) ? iconSize.trim().toLowerCase() : undefined, toggle: !!toggle || cmd === 'builtin:mute', cycle: cmd === 'builtin:cycle' && (cycle || []).length > 0, hold: !!longPress && longPress !== id && (c.shortcuts || []).some((x) => x.id === longPress), iconRev: iconRev ?? null, iconUpload: iconUpload === true })),
+      shortcuts: (c.shortcuts || []).map(({ id, label, icon, color, toggle, cmd, longPress, cycle, confirm, terminal, iconRev, iconUpload, iconSize }) => {
+        const needsConfirm = (x) => !!(x && (x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')));
+        const hp = longPress && longPress !== id ? (c.shortcuts || []).find((x) => x.id === longPress) : null;
+        return { id, label, icon, color, iconSize: typeof iconSize === 'string' && ['m', 'l', 'max'].includes(iconSize.trim().toLowerCase()) ? iconSize.trim().toLowerCase() : undefined, toggle: !!toggle || cmd === 'builtin:mute', cycle: cmd === 'builtin:cycle' && (cycle || []).length > 0, hold: !!hp, holdConfirm: needsConfirm(hp), confirm: needsConfirm({ confirm, terminal, cmd }), terminal: !!(terminal || /^builtin:terminal$/i.test(cmd || '')), iconRev: iconRev ?? null, iconUpload: iconUpload === true };
+      }),
       rules: (c.rules || []).map(({ id, name, enabled, when }) => ({ id, name, enabled: enabled !== false, when })),
       // like AgentConfig.ToPublic: each camera's rate, and whether it is this computer's screen; never its name or address
       cameras: (c.cameras?.sources || []).map((s) => ({ id: s.id, fps: s.fps || 5, screen: s.kind === 'desktop' || s.kind === 'tab' })),
@@ -637,8 +641,10 @@
     return { ...deck, platform: window.__demoOs || deck.platform, audio: deckAudio, allowListening: !!controls.allowListening, allowPower: !!controls.allowPower,
       // ControlDeck.Describe / DescribeShortcut: ids, labels and kinds only
       actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.label, kind: a.kind, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(a.kind) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
-        available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target) })),
-      shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true })),
+        available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target),
+        confirm: a.kind === 'task' || a.kind === 'server' || !!a.confirm })),
+      shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true,
+        confirm: !!(x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')) })),
       profiles: (controls.profiles || []).map((x) => ({ id: x.id, name: x.label, kind: 'profile', state: null, available: true })),
       micsToUnmute: portable ? 0 : deck.audio.devices.filter((d) => d.direction === 'input' && deckReopen.has(d.id)).length,
       equalizer: equalizerState() };
@@ -783,12 +789,57 @@
       if (!deck.powerPlans.some(x => x.id === id)) return { ok: false, error: 'Power plan unavailable' };
       deck.powerPlans.forEach(x => x.state = x.id === id ? 'Active' : 'Available');
     } else if (kind === 'profile') {
-      if (!(c.controls?.profiles || []).some(x => x.id === id)) return { ok: false, error: 'Profile unavailable' };
+      const prof = (c.controls?.profiles || []).find(x => x.id === id);
+      if (!prof) return { ok: false, error: 'Profile unavailable', status: 404 };
+      const skipped = [];
+      for (const act of prof.actions || []) {
+        const deckAct = act.startsWith('shortcut:') ? null : (c.controls?.actions || []).find(x => x.id === act);
+        const scId = act.startsWith('shortcut:') ? act.slice(9) : deckAct?.target;
+        const sc = scId ? (c.shortcuts || []).find(x => x.id === scId) : null;
+        if (deckAct?.kind === 'task' || deckAct?.kind === 'server' || (sc && (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')))) {
+          skipped.push({ id: act, label: deckAct?.label || sc?.label || scId || act });
+        }
+      }
+      if (skipped.length) return { ok: true, skippedConfirmationItems: skipped, skipped };
     } else if (kind === 'action') {
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
       // "shortcut:<id>" runs one of the settings' shortcuts; anything else is a configured control
-      if (id?.startsWith('shortcut:')) return c.shortcuts.some(x => x.id === id.slice(9)) ? { ok: true } : { ok: false, error: 'Configured shortcut is missing' };
-      const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured' };
+      if (id?.startsWith('shortcut:')) {
+        const sc = c.shortcuts.find(x => x.id === id.slice(9));
+        if (!sc) return { ok: false, error: 'Configured shortcut is missing', reason: 'unknown_action', status: 404 };
+        const needsConfirm = !!(sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || ''));
+        if (needsConfirm) {
+          const leaseTarget = 'shortcut:' + sc.id;
+          if (op === 'arm') {
+            const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+            demoLeases.set(token, { target: leaseTarget, at: Date.now() });
+            return { ok: true, lease: token };
+          }
+          const given = q.get('lease') || '';
+          const entry = demoLeases.get(given);
+          demoLeases.delete(given);
+          if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
+            return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', status: 403 };
+          }
+        }
+        return { ok: true };
+      }
+      const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured', reason: 'unknown_action', status: 404 };
       if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(a.kind))) return { ok: false, error: 'Control is disabled' };
+      if ((a.kind === 'task' || a.kind === 'server') && op !== 'stop') {
+        const leaseTarget = 'task:' + a.id;
+        if (op === 'arm') {
+          const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+          demoLeases.set(token, { target: leaseTarget, at: Date.now() });
+          return { ok: true, lease: token };
+        }
+        const given = q.get('lease') || '';
+        const entry = demoLeases.get(given);
+        demoLeases.delete(given);
+        if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
+          return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', status: 403 };
+        }
+      }
       if (a.kind === 'server') actionState[id] = op === 'stop' ? 'Stopped' : 'Running';
       else if (a.kind === 'task') { if (op === 'stop') actionState[id] = 'Stopped'; else { actionState[id] = 'Running'; setTimeout(() => { actionState[id] = 'Finished'; }, 4000); } }
       else if (a.kind === 'radio') {
@@ -889,7 +940,10 @@
       return json({ devices: (audio.devices || []).map((d) => ({ id: d.id, peak: wobble(d.peak) })),
         sessions: (audio.sessions || []).map((x) => ({ id: x.id, peak: wobble(x.peak) })) });
     }
-    if (path.startsWith('/api/controls/command/') && method === 'POST') return json(await controlCommand(path.split('/').pop(), q));
+    if (path.startsWith('/api/controls/command/') && method === 'POST') {
+      const res = await controlCommand(path.split('/').pop(), q);
+      return json(res, res.status || 200);
+    }
     if (path === '/api/state') return json(state(q.has('ev') ? +q.get('ev') : null));
     if (path === '/api/config') return json({ version: cfgVersion(), config: publicConfig(await config()) });
     if (path.startsWith('/api/widget/') && path.endsWith('/note') && method === 'POST') {
@@ -964,9 +1018,23 @@
     if (path === '/api/media' && method === 'GET') return json({ media: state(null).media });
     if (path.startsWith('/api/media/') && method === 'POST') return json({}, mediaAction(path.slice(11), q.has('ms') ? +q.get('ms') : null) ? 200 : 400);
     if (path === '/api/procs/kill' && method === 'POST') {
+      const arm = ['true', '1'].includes((q.get('arm') || '').toLowerCase()) || (q.get('op') || '').toLowerCase() === 'arm';
+      const targetId = q.has('pid') ? 'pid:' + q.get('pid') : 'proc:' + (q.get('name') || 'unknown');
       // KillResult; refused unless an enabled page has a processes widget that allows it (AgentConfig.AllowKill)
       const c = await config(), allowed = (c.pages || []).filter((p) => p.enabled !== false).some((p) => widgets({ pages: [p] }).some((w) => w.type === 'processes' && w.options?.allowKill !== false));
       if (!allowed) return json({ killed: 0, failed: 0, error: 'Terminating processes is disabled in the settings' }, 403);
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      if (arm) {
+        const lease = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(lease, { target: 'kill:' + targetId, at: Date.now() });
+        return json({ armed: true, lease, targetId, ttlMs: 30000 });
+      }
+      const lease = q.get('lease') || '';
+      const entry = demoLeases.get(lease);
+      demoLeases.delete(lease);
+      if (!entry || entry.target !== 'kill:' + targetId || Date.now() - entry.at > 30000) {
+        return json({ killed: 0, failed: 0, error: 'Confirmation on the phone is required before terminating a process' }, 403);
+      }
       const i = PROCS.findIndex((x) => x[0] === q.get('name'));
       if (q.has('pid')) { const g = PROCS.find((x) => procDetail(x[0]).instances.some((n) => n.pid === +q.get('pid'))); if (g && g[0] !== 'explorer' && g[2] > 1) { g[2]--; return json({ killed: 1, failed: 0, error: null }); } if (g && g[0] !== 'explorer') { PROCS.splice(PROCS.indexOf(g), 1); return json({ killed: 1, failed: 0, error: null }); } }
       else if (i >= 0 && PROCS[i][0] !== 'explorer') { const [g] = PROCS.splice(i, 1); return json({ killed: g[2], failed: 0, error: null }); }
@@ -978,6 +1046,8 @@
       let sc = shortcuts.find((s) => s.id === id);
       // ?hold=: read once, like the agent's bool binding ("True" is true), for the value check and the long press
       const hold = (q.get('hold') || '').toLowerCase() === 'true';
+      const arm = ['true', '1'].includes((q.get('arm') || '').toLowerCase()) || (q.get('op') || '').toLowerCase() === 'arm';
+      const lease = q.get('lease') || '';
       // ?value=: only a key that starts a program or opens an address and has a range takes a number, inside it and on
       // a step from its lowest; never with a long press (the agent's own check, ShortcutValues; no rate limit here)
       if (sc && q.has('value')) {
@@ -985,8 +1055,25 @@
         if (refused) return json({ error: refused }, 400);
       }
       // ?hold=true runs the key's long-press shortcut instead (the agent resolves it; the phone sends only the held key's id)
-      if (sc && hold) sc = sc.longPress && sc.longPress !== sc.id ? shortcuts.find((s) => s.id === sc.longPress) : null;
-      if (!sc) return json({ title: 'An error occurred while processing your request.', status: 500, detail: 'unknown shortcut' }, 500);
+      if (sc && hold) {
+        sc = sc.longPress && sc.longPress !== sc.id ? shortcuts.find((s) => s.id === sc.longPress) : null;
+        if (!sc) return json({ error: `Shortcut '${id}' has no long press.`, reason: 'unknown_action' }, 400);
+      }
+      if (!sc) return json({ error: 'The requested shortcut is not defined on this computer.', reason: 'unknown_action' }, 403);
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      const leaseTarget = hold ? `shortcut:${id}:hold:${sc.id}` : `shortcut:${sc.id}`;
+      if (arm) {
+        const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(token, { target: leaseTarget, at: Date.now() });
+        return json({ armed: true, lease: token, targetId: sc.id, ttlMs: 30000 });
+      }
+      if (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')) {
+        const entry = demoLeases.get(lease);
+        demoLeases.delete(lease);
+        if (!entry || entry.target !== leaseTarget || Date.now() - entry.at > 30000) {
+          return json({ error: 'Confirmation on the phone is required before running this shortcut.', reason: 'missing_confirmation', confirmRequired: true }, 403);
+        }
+      }
       if (sc.cmd === 'builtin:cycle') {
         const list = JSON.stringify(sc.cycle || []), n = (sc.cycle || []).length;
         if (cyclePos[sc.id]?.list !== list) cyclePos[sc.id] = { list, at: -1 }; // an edited list starts over
