@@ -1,4 +1,4 @@
-import { API, PANEL_HEADERS, api, applyState, bridge, buzz, curPage, D, dimmed, eInk, evSeq, fmtTime, h, en, haptic, icon, idle, nightOn, pages, toast, store, scrollBehavior, t, tp, tpv } from '../main.js';
+import { API, PANEL_HEADERS, api, applyState, askActionConfirmation, bridge, buzz, curPage, D, dimmed, eInk, evSeq, fmtTime, h, en, haptic, icon, idle, nightOn, pages, toast, store, scrollBehavior, t, tp, tpv } from '../main.js';
 import { W } from '../registry.js';
 
 let cached = null, at = 0, epoch = 0, pending = null, cachedLevels = false, pendingLevels = false;
@@ -27,7 +27,24 @@ export async function deckCommand(kind, values = {}) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) if (value != null) query.set(key, String(value));
   invalidateDeckState();
-  const result = await api(`/controls/command/${encodeURIComponent(kind)}?${query}`, 'POST', 20000);
+  let result;
+  try {
+    result = await api(`/controls/command/${encodeURIComponent(kind)}?${query}`, 'POST', 20000);
+  } catch (err) {
+    if (err?.status === 428 && !values.lease && values.op !== 'arm') {
+      let challenge = err.body?.lease || err.body?.challenge || null;
+      if (!challenge) {
+        const armQuery = new URLSearchParams();
+        for (const [k, v] of Object.entries({ ...values, op: 'arm' })) if (v != null) armQuery.set(k, String(v));
+        challenge = await api(`/controls/command/${encodeURIComponent(kind)}?${armQuery}`, 'POST', 10000).then((r) => r?.lease || r?.challenge || null).catch(() => null);
+      }
+      const confirmed = await askActionConfirmation(values.id || kind);
+      if (!confirmed) return { ok: false, cancelled: true };
+      if (!challenge) throw err;
+      return await deckCommand(kind, { ...values, op: 'confirm', lease: challenge });
+    }
+    throw err;
+  }
   if (!result.ok) {
     // the whole answer stays on the error, for a control that reports more than one outcome (mics-camera-off)
     const error = new Error(result.error || tp('Control is unavailable')); error.result = result;
@@ -467,6 +484,13 @@ const groups = {
   soundboard: ['sound'], radio: ['radio'], playlists: ['playlist'], 'plex-playlists': ['plex-playlist'], 'audio-routing': ['audio-route'],
   'external-mixer': ['mixer', 'mixer-mute'], 'midi-pad': ['midi'], 'osc-pad': ['osc'],
 };
+function notifySkippedProfileItems(r) {
+  const items = r?.skippedConfirmationItems || r?.skipped;
+  if (!Array.isArray(items) || !items.length) return;
+  const names = items.map(x => (typeof x === 'string' ? x : (x?.label || x?.id || ''))).filter(Boolean).join(', ');
+  if (names) toast(`${t('panel.tapToConfirm')}: ${names}`, 'warn', '', 5);
+}
+
 function actionsView(box, options, type) {
   const grid = h('div', 'deck-actions'); box.append(grid); let signature = '';
   return data => {
@@ -479,7 +503,32 @@ function actionsView(box, options, type) {
     if (!items.length) { empty(grid, 'Assign controls in the computer’s Control Deck settings'); return; }
     grid.replaceChildren(...items.map(item => {
       const label = h('span', '', item.name), state = h('small', '', tp(item.state || 'Ready'));
-      const b = button('', async () => { await deckCommand(item.kind === 'profile' ? 'profile' : 'action', { id: item.id, op: item.kind === 'radio' ? 'toggle' : (type === 'app-dock' ? 'focus' : '') }); signature = ''; }, item.name);
+      let armedLease = null, armTimer = 0;
+      const b = button('', async () => {
+        if (item.confirm) {
+          if (!armedLease) {
+            const res = await deckCommand('action', { id: item.id, op: 'arm' });
+            armedLease = res?.lease || null;
+            if (!armedLease) return;
+            b.classList.add('armed');
+            state.textContent = t('panel.confirm');
+            toast(t('s.k.confirmTerminalNote'), 'info', '', 3);
+            clearTimeout(armTimer);
+            armTimer = setTimeout(() => { armedLease = null; b.classList.remove('armed'); state.textContent = tp(item.state || 'Ready'); }, 3500);
+            return;
+          }
+          const lease = armedLease;
+          clearTimeout(armTimer);
+          armedLease = null;
+          b.classList.remove('armed');
+          await deckCommand('action', { id: item.id, op: 'confirm', lease });
+          signature = '';
+          return;
+        }
+        const res = await deckCommand(item.kind === 'profile' ? 'profile' : 'action', { id: item.id, op: item.kind === 'radio' ? 'toggle' : (type === 'app-dock' ? 'focus' : '') });
+        if (item.kind === 'profile') notifySkippedProfileItems(res);
+        signature = '';
+      }, item.name);
       b.disabled = item.available === false;
       b.append(label, state);
       if (type === 'dev-servers') return h('div', 'deck-task', b, button(tp('Stop'), () => deckCommand('action', { id: item.id, op: 'stop' }), tp('Stop') + ' ' + item.name));
@@ -1007,7 +1056,10 @@ export function registerDeckWidget(type, title, mode = type) {
         const list = h('div', 'deck-actions'); box.append(list); let key = '';
         render = data => { const next = JSON.stringify(data.profiles); if (next === key) return; key = next;
           if (!data.profiles?.length) empty(list, 'Save an audio profile in desktop settings');
-          else list.replaceChildren(...data.profiles.map(p => button(p.name, () => deckCommand('profile', { id: p.id })))); };
+          else list.replaceChildren(...data.profiles.map(p => button(p.name, async () => {
+            const res = await deckCommand('profile', { id: p.id });
+            notifySkippedProfileItems(res);
+          }))); };
       } else if (mode === 'sleep') {
         let player = null; const caption = h('div', 'deck-caption');
         box.append(button(tpv('Sleep in {n} min', { n: o.minutes || 30 }), () => deckCommand('sleep', { id: player?.id || '', value: o.minutes || 30 })),

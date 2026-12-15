@@ -138,7 +138,7 @@ public sealed class OctoPrintMonitor(ConfigStore config, ILogger<OctoPrintMonito
     internal TimeSpan ConfigCheck { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>The same client as the Klipper printers': local addresses only, no redirects, no proxy, 1 MB at most.</summary>
-    private static readonly HttpClient Http = KlipperMonitor.NewClient(Dns.GetHostAddressesAsync);
+    private static readonly HttpClient Http = KlipperMonitor.NewClient(NetworkGuard.DefaultDnsResolveAsync);
 
     /// <summary>The client the monitor asks printers with; a test passes one with its own resolver.</summary>
     internal HttpClient Client { get; init; } = Http;

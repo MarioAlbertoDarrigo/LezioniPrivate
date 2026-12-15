@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">Die letzte Benachrichtigung hat den Mac nicht erreicht; sie wird zwei Minuten aufbewahrt</string>
     <string name="bridge_access_idle">Der Zugriff auf Benachrichtigungen ist erlaubt, aber Android hat den Listener noch nicht gestartet. Öffne diesen Bildschirm erneut oder prüfe die Akku-Einstellung von PhoneBox.</string>
     <string name="no_clock_app">Keine Uhr-App gefunden</string>
+    <string name="licenses_short">Lizenzen</string>
+    <string name="licenses_button">Open-Source-Lizenzen</string>
+    <string name="pair_manual_button">Manueller Code (IP:Port + 8 Zeichen)</string>
+    <string name="pair_manual_short">Manueller Code</string>
+    <string name="pair_manual_host_label">Host / IP und Port:</string>
+    <string name="pair_manual_code_label">Einmaliger manueller Code (8 Zeichen, 5 Min., max. 5 Versuche):</string>
+    <string name="pair_apk_ci_note">Hinweis: Noch keine öffentlichen Releases; Test-APK aus den GitHub-Actions-CI-Artefakten laden.</string>
+    <string name="pair_sas_message">Prüfen Sie vor dem Bestätigen, dass der Computer den 6-stelligen Bestätigungscode %1$s für %2$s (%3$s) anzeigt.</string>
 </resources>

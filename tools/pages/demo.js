@@ -26,8 +26,8 @@
     ['snip', 'Snip', '✂️', '#14b8a6'], ['taskmgr', 'Task Manager', '📊', '#22c55e'], ['mute', 'Mute', '🔇', '#f59e0b'],
     ['screenoff', 'Screen Off', '🌙', '#8b5cf6'], ['lock', 'Lock', '🔒', '#ef4444'], ['settings', 'Settings', '⚙️', '#94a3b8'],
   ].map(([id, label, icon, color]) => ({ id, label, icon, color, cmd: id === 'mute' ? 'builtin:mute' : 'demo', args: null, toggle: false }));
-  const PAGES = ['home', 'dashboard', 'ai', 'work', 'system', 'procs', 'deck', 'music', 'status', 'ambient', 'world', 'daily', 'markets', 'feeds', 'focus', 'calm', 'clock', 'automation', 'planner', 'nightstand', 'weekend', 'focuswork',
-    'codexbar', 'devops', 'audio-deck', 'stream-deck', 'meeting-deck', 'development-deck', 'music-deck', 'system-deck', 'desktop', 'music-visualizer', 'hermes'];
+  const PAGES = ['home', 'dashboard', 'system', 'procs', 'deck', 'music', 'status', 'ambient', 'world', 'daily', 'markets', 'feeds', 'focus', 'calm', 'clock', 'automation', 'planner', 'nightstand', 'weekend', 'focuswork',
+    'devops', 'audio-deck', 'stream-deck', 'meeting-deck', 'development-deck', 'music-deck', 'system-deck', 'desktop', 'music-visualizer'];
 
   let catalog = null;
   async function loadCatalog() {
@@ -54,7 +54,6 @@
     const action = (id, label, kind, target, value = 0) => ({ id, label, kind, target, argument: null, value, device: null });
     // every section the agent serves, with its defaults (Config.cs), so the settings page shows what a real one does
     c = {
-      codexBar: { providers: ['claude', 'codex', 'antigravity', 'grok', 'vibe'], rotate: true, pageSize: 2, rotateInterval: 8 },
       controls: { allowListening: false, allowPower: false, actions: [
         action('build', 'Build', 'task', 'npm run build'), action('tests', 'Run tests', 'task', 'npm test'),
         action('web', 'Web dev server', 'server', 'npm run dev'), action('api', 'API dev server', 'server', 'dotnet watch'),
@@ -73,11 +72,7 @@
         artTint: true, autoBrightness: false, nightWhenDark: false, nightWhenUnreachable: false, unreachableNightDelayMin: 5, proximityWake: true, pin: false, homeScreen: false, keepAwake: true, openOnConnect: true, followComputerLock: false,
         homePage: null, switchCountdownSec: 3, touchGraceSec: 20, minDwellSec: 15, holdMaxMin: 30 },
       lan: { enabled: true, port: 8766, token: 'demo', webhookToken: 'demo-webhook-key' },
-      updates: { auto: true, repo: 'ersinkoc/phonebox' },
-      claude: { phoneApprovals: true, timeoutSec: 90, onlyWhenAway: false },
-      antigravity: { sessions: false, shareSessionTitles: false },
-       hermes: { sessions: false, shareSessionTitles: false, office: true, shareTaskTitles: true },
-      opencode: { phoneApprovals: false, sessions: false, timeoutSec: 90, onlyWhenAway: false, alwaysCountdownSec: 10, watchWsl: false, shareSessionTitles: false },
+      updates: { auto: true, repo: 'MarioAlbertoDarrigo/LezioniPrivate' },
       pages: PAGES.filter((id) => byId[id]).map((id) => {
         const t = byId[id], seen = {};
         return { appearance: null, id, title: t.title, icon: t.icon, enabled: true, idleSec: null, widgets: t.widgets.map((w) => {
@@ -88,7 +83,6 @@
       }),
       shortcuts: SHORTCUTS,
       rules: [
-        rule({ id: 'claude-needs-me', name: 'Claude needs me', when: 'session-waiting', then: 'goto', page: 'ai', priority: 8 }),
         rule({ id: 'music', name: 'Music', when: 'media-playing', match: 'Spotify', then: 'goto', page: 'music', priority: 2 }),
         rule({ id: 'in-a-meeting', name: 'In a meeting', when: 'calendar-event', then: 'push', key: 'onair', pushValue: '{detail}' }),
         rule({ id: 'review-requested', name: 'Review requested', when: 'review-requested', then: 'notify', text: '{detail}', whileActive: false, days: 'mon,tue,wed,thu,fri', during: '09:00-18:00' }),
@@ -197,7 +191,11 @@
       // iconRev / iconUpload: the agent sets them when a shortcut has a picture (and when the user uploaded it). The demo
       // has no uploads and serves no /agent/api/shortcuts/icon, so a config that sets them also needs that image mocked
       // (see button-cover.spec.js); without one the key keeps its emoji.
-      shortcuts: (c.shortcuts || []).map(({ id, label, icon, color, toggle, cmd, longPress, cycle, iconRev, iconUpload, iconSize }) => ({ id, label, icon, color, iconSize: typeof iconSize === 'string' && ['m', 'l', 'max'].includes(iconSize.trim().toLowerCase()) ? iconSize.trim().toLowerCase() : undefined, toggle: !!toggle || cmd === 'builtin:mute', cycle: cmd === 'builtin:cycle' && (cycle || []).length > 0, hold: !!longPress && longPress !== id && (c.shortcuts || []).some((x) => x.id === longPress), iconRev: iconRev ?? null, iconUpload: iconUpload === true })),
+      shortcuts: (c.shortcuts || []).map(({ id, label, icon, color, toggle, cmd, longPress, cycle, confirm, terminal, iconRev, iconUpload, iconSize }) => {
+        const needsConfirm = (x) => !!(x && (x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')));
+        const hp = longPress && longPress !== id ? (c.shortcuts || []).find((x) => x.id === longPress) : null;
+        return { id, label, icon, color, iconSize: typeof iconSize === 'string' && ['m', 'l', 'max'].includes(iconSize.trim().toLowerCase()) ? iconSize.trim().toLowerCase() : undefined, toggle: !!toggle || cmd === 'builtin:mute', cycle: cmd === 'builtin:cycle' && (cycle || []).length > 0, hold: !!hp, holdConfirm: needsConfirm(hp), confirm: needsConfirm({ confirm, terminal, cmd }), terminal: !!(terminal || /^builtin:terminal$/i.test(cmd || '')), iconRev: iconRev ?? null, iconUpload: iconUpload === true };
+      }),
       rules: (c.rules || []).map(({ id, name, enabled, when }) => ({ id, name, enabled: enabled !== false, when })),
       // like AgentConfig.ToPublic: each camera's rate, and whether it is this computer's screen; never its name or address
       cameras: (c.cameras?.sources || []).map((s) => ({ id: s.id, fps: s.fps || 5, screen: s.kind === 'desktop' || s.kind === 'tab' })),
@@ -209,11 +207,6 @@
       // bridge: the agent says whether this computer has a phone bridge (macOS) and whether its switch is on; the demo has
       // none, so only a config that sets it carries it (see bridge-overview.spec.js)
       ...(c.bridge ? { bridge: { clipboard: !!c.bridge.clipboard, supported: c.bridge.supported === true } } : {}),
-      // like AgentConfig.ToPublic: the WorkBuddy switches as booleans, so the phone can follow them (the paths and
-      // timeouts stay with the agent). showProgress is the switch the sessions widget's light sits behind.
-      ...(c.workBuddy ? { workBuddy: { phoneApprovals: !!c.workBuddy.phoneApprovals, sessions: !!c.workBuddy.sessions,
-        onlyWhenAway: !!c.workBuddy.onlyWhenAway, showProgress: !!c.workBuddy.showProgress,
-        alwaysCountdownSec: c.workBuddy.alwaysCountdownSec ?? 10 } } : {}),
       // like the agent: the Home Assistant address (never the token), only while a page has a Home Assistant dashboard widget
       homeAssistant: (c.pages || []).some((p) => (p.widgets || []).some((w) => w.type === 'hadash' || (w.type === 'stack' && (w.options?.widgets || []).some((x) => x.type === 'hadash')))) ? // like the agent: also a Smart Stack card
         { url: c.homeAssistant?.url ?? null, alternatives: c.homeAssistant?.alternatives ?? [] } : null, // alternatives: what the agent finds for a .local name
@@ -254,17 +247,8 @@
     { tool: 'Fetch a web page', detail: 'https://docs.github.com/en/rest/pulls', description: '', project: 'blog-engine' },
     { tool: 'Write a file', detail: 'src/config/quota.json\n\n{ "weeklyCap": 10_000 }', description: 'Rewrite the quota config', project: 'docs-site', highRisk: true },
     { tool: 'Use context7 › resolve-library-id', detail: 'library: react-router', description: 'Look up the library id', project: 'blog-engine', highRisk: true },
-    // WorkBuddy's card for a read-only tool: Always allow (remembered for the workspace + tool on the agent) only while
-    // Settings › General › WorkBuddy › Allow always is on, see wbAlways below
-    { tool: 'Read a file', detail: 'src/config/quota.json', description: '', project: 'phonebox-dev', cwd: '/Users/me/work/phonebox-dev', source: 'WorkBuddy', always: true },
-    // a WorkBuddy Elicitation form, answered on the phone (a question card with choices)
-    { tool: 'WorkBuddy has a question', detail: 'Which environment should this deploy to?', source: 'WorkBuddy', project: 'WorkBuddy', cwd: '', kind: 'question', options: [{ value: 'Staging', label: 'Staging' }, { value: 'Production', label: 'Production' }] },
   ];
-  // like ClaudeHook.DecideAsync: a WorkBuddy card offers Always allow only with the switch on, and never for a question
-  // or a high-risk request; every other source keeps what the sample says (OpenCode's own cards)
-  const wbAlways = (s) => /workbuddy/i.test(s.source || '')
-    ? { always: s.always === true && store.get('pb-demo-config', null)?.workBuddy?.alwaysAllow === true && !s.highRisk && s.kind !== 'question' }
-    : {};
+  const wbAlways = () => ({});
   function ask(sample, broadcast = true) {
     const pick = sample || SAMPLE_PROMPTS[Math.floor(Math.random() * SAMPLE_PROMPTS.length)];
     const s = { ...pick, ...wbAlways(pick) };
@@ -495,16 +479,16 @@
       lastInputTokens: null, contextWindow: null, lastTool: null, turnStartedAt: null,
       ...(tool === 'codex' || tool === 'grok' ? { model: tool === 'grok' ? 'grok-demo' : 'Demo coding model', effort: 'high', totalTokens: 187000, inputTokens: 150000, outputTokens: 37000, cachedInputTokens: 90000, reasoningTokens: 12000, lastInputTokens: 42000, contextWindow: 256000, lastTool: 'read', turnStartedAt: n - 45000 } : {}) });
     const pr = (repo, number, title, ci = null, review = null, draft = false, author = null) => ({ repo, number, title, ci, review, draft, author, updated: n - (number % 9 + 1) * 3600e3 });
-    // workbuddy rows carry the agent's own freshness (heartbeat and recent, judged on the
+    // assistant rows carry the agent's own freshness (heartbeat and recent, judged on the
     // computer's clock): the lost-feed row shows the stale badge
-    const wb = (i, name, status, mins, outcome = null, stale = false) => ({ ...s(i, 'workbuddy', name, status, mins),
+    const wb = (i, name, status, mins, outcome = null, stale = false) => ({ ...s(i, 'assistant', name, status, mins),
       outcome, heartbeat: n - (stale ? 120e3 : 15e3), recent: !stale });
     return {
       sessions: [{ ...s(15, 'hermes', 'e-commerce', 'idle', 2), project: 'E-commerce Project', title: 'Chat Yahpos!', model: 'upstage/solar-mini-4-5:free', totalTokens: 21561653, inputTokens: 20683275, outputTokens: 878378, cachedInputTokens: 411855616, reasoningTokens: 514807 },
         s(1, 'claude', 'api-gateway', 'busy', 4), s(2, 'claude', 'docs-site', 'waiting', 2, 'approve a file edit'), s(3, 'codex', 'mobile-app', 'busy', 11),
         s(4, 'claude', 'infra', 'shell', 1), s(5, 'claude', 'blog-engine', 'idle', 38), s(6, 'codex', 'data-pipeline', 'idle', 74), s(7, 'claude', 'design-system', 'idle', 125),
         s(8, 'cursor', 'phonebox', 'busy', 3), s(9, 'cursor', 'fueltrack', 'idle', 1), s(10, 'antigravity', 'phonebox', 'busy', 2), s(11, 'grok', 'desk-widget', 'busy', 6),
-        wb(12, 'workbuddy-host', 'completed', 5, 'completed'), wb(13, 'night-build', 'failed', 22, 'failed'),
+        wb(12, 'assistant-host', 'completed', 5, 'completed'), wb(13, 'night-build', 'failed', 22, 'failed'),
         wb(14, 'lost-feed', 'unknown', 4, null, true)],
       github: { user: 'octocat', notifications: 7, error: null, updatedAt: n - 90e3,
         reviewRequests: [pr('acme/api', 412, 'Rate limiter for public endpoints', null, null, false, 'hubot'), pr('acme/web', 1288, 'Dark mode for the dashboard', null, null, false, 'monalisa'),
@@ -516,7 +500,7 @@
           { repo: 'acme/web', title: 'Dark mode for the dashboard', type: 'PullRequest', reason: 'review_requested', number: 1288, updated: n - 4 * 60e3 },
           { repo: 'acme/api', title: 'Deploy failed on main', type: 'CheckSuite', reason: 'ci_activity', number: 0, updated: n - 20 * 60e3 },
           { repo: 'acme/cli', title: 'Crash when the config file is empty', type: 'Issue', reason: 'mention', number: 61, updated: n - 3 * 3600e3 }] },
-      // the same hook state and approval switch the settings page's demo shows (/api/workbuddy/hook, the defaults),
+      // the same hook state and approval switch the settings page's demo shows (/api/assistant/hook, the defaults),
       // plus the usage aggregates the details panel draws (showUsage on: today, this month, the busiest models)
          hermes: { online: true, titles: true, agents: [
          { name: 'arquitecto', status: 'idle', tokens: 412000, cost: 1.24, sessions: 12, lastActive: now() - 3 * 3600e3, model: 'upstage/solar-mini-4-5:free' },
@@ -532,7 +516,7 @@
          { id: 't5', status: 'done', title: 'Set up CI pipeline', assignee: 'infra', priority: 2 },
          { id: 't6', status: 'done', title: 'Design system tokens', assignee: 'frontend', priority: 1 },
        ] }] },
-       workbuddy: { installed: false, approvals: false, sessions: true, usage: {
+       assistant: { installed: false, approvals: false, sessions: true, usage: {
         today: { calls: 876, tokens: 100371128, credit: 2.5 },
         month: { calls: 12854, tokens: 1204823119, credit: 28.4 },
         models: [
@@ -637,8 +621,10 @@
     return { ...deck, platform: window.__demoOs || deck.platform, audio: deckAudio, allowListening: !!controls.allowListening, allowPower: !!controls.allowPower,
       // ControlDeck.Describe / DescribeShortcut: ids, labels and kinds only
       actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.label, kind: a.kind, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(a.kind) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
-        available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target) })),
-      shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true })),
+        available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target),
+        confirm: a.kind === 'task' || a.kind === 'server' || a.kind === 'workflow' || !!a.confirm })),
+      shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true,
+        confirm: !!(x.confirm || x.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(x.cmd || '')) })),
       profiles: (controls.profiles || []).map((x) => ({ id: x.id, name: x.label, kind: 'profile', state: null, available: true })),
       micsToUnmute: portable ? 0 : deck.audio.devices.filter((d) => d.direction === 'input' && deckReopen.has(d.id)).length,
       equalizer: equalizerState() };
@@ -783,14 +769,67 @@
       if (!deck.powerPlans.some(x => x.id === id)) return { ok: false, error: 'Power plan unavailable' };
       deck.powerPlans.forEach(x => x.state = x.id === id ? 'Active' : 'Available');
     } else if (kind === 'profile') {
-      if (!(c.controls?.profiles || []).some(x => x.id === id)) return { ok: false, error: 'Profile unavailable' };
+      const prof = (c.controls?.profiles || []).find(x => x.id === id);
+      if (!prof) return { ok: false, error: 'Profile unavailable', status: 404 };
+      const skipped = [];
+      for (const act of prof.actions || []) {
+        const deckAct = act.startsWith('shortcut:') ? null : (c.controls?.actions || []).find(x => x.id === act);
+        const scId = act.startsWith('shortcut:') ? act.slice(9) : deckAct?.target;
+        const sc = scId ? (c.shortcuts || []).find(x => x.id === scId) : null;
+        if (deckAct?.kind === 'task' || deckAct?.kind === 'server' || deckAct?.kind === 'workflow' || (sc && (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')))) {
+          skipped.push({ id: act, label: deckAct?.label || sc?.label || scId || act });
+        }
+      }
+      if (skipped.length) return { ok: true, skippedConfirmationItems: skipped, skipped };
     } else if (kind === 'action') {
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      const demoNow = () => (typeof window.__pbDemoNow === 'number' ? window.__pbDemoNow : Date.now());
       // "shortcut:<id>" runs one of the settings' shortcuts; anything else is a configured control
-      if (id?.startsWith('shortcut:')) return c.shortcuts.some(x => x.id === id.slice(9)) ? { ok: true } : { ok: false, error: 'Configured shortcut is missing' };
-      const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured' };
+      if (id?.startsWith('shortcut:')) {
+        const sc = c.shortcuts.find(x => x.id === id.slice(9));
+        if (!sc) return { ok: false, error: 'Configured shortcut is missing', reason: 'unknown_action', status: 404 };
+        const needsConfirm = !!(sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || ''));
+        if (needsConfirm) {
+          const leaseTarget = 'shortcut:' + sc.id;
+          if (op === 'arm') {
+            const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+            demoLeases.set(token, { target: leaseTarget, at: demoNow() });
+            return { ok: true, lease: token };
+          }
+          const given = q.get('lease') || '';
+          const entry = demoLeases.get(given);
+          demoLeases.delete(given);
+          if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+            const issued = !given ? 'demo-lease-' + Math.random().toString(36).slice(2) : null;
+            if (issued) demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+            return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued, status: 428 };
+          }
+        }
+        window.__pbDemoActionRuns = (window.__pbDemoActionRuns || 0) + 1;
+        return { ok: true };
+      }
+      const a = (c.controls?.actions || []).find(x => x.id === id); if (!a) return { ok: false, error: 'Control is not configured', reason: 'unknown_action', status: 404 };
       if (a.enabled === false && !(op === 'stop' && /^(task|server|sound|radio)$/.test(a.kind))) return { ok: false, error: 'Control is disabled' };
+      if ((a.kind === 'task' || a.kind === 'server' || a.kind === 'workflow') && op !== 'stop') {
+        const leaseTarget = (a.kind === 'workflow' ? 'workflow:' : 'task:') + a.id;
+        if (op === 'arm') {
+          const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+          demoLeases.set(token, { target: leaseTarget, at: demoNow() });
+          return { ok: true, lease: token };
+        }
+        const given = q.get('lease') || '';
+        const entry = demoLeases.get(given);
+        demoLeases.delete(given);
+        if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+          const issued = !given ? 'demo-lease-' + Math.random().toString(36).slice(2) : null;
+          if (issued) demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+          return { ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued, status: 428 };
+        }
+        window.__pbDemoActionRuns = (window.__pbDemoActionRuns || 0) + 1;
+      }
       if (a.kind === 'server') actionState[id] = op === 'stop' ? 'Stopped' : 'Running';
       else if (a.kind === 'task') { if (op === 'stop') actionState[id] = 'Stopped'; else { actionState[id] = 'Running'; setTimeout(() => { actionState[id] = 'Finished'; }, 4000); } }
+      else if (a.kind === 'workflow') { actionState[id] = 'Workflow dispatched'; }
       else if (a.kind === 'radio') {
         const stop = op === 'stop' || (op === 'toggle' && actionState[id] === 'Playing');
         for (const r of (c.controls?.actions || []).filter(x => x.kind === 'radio')) actionState[r.id] = 'Stopped';
@@ -889,7 +928,10 @@
       return json({ devices: (audio.devices || []).map((d) => ({ id: d.id, peak: wobble(d.peak) })),
         sessions: (audio.sessions || []).map((x) => ({ id: x.id, peak: wobble(x.peak) })) });
     }
-    if (path.startsWith('/api/controls/command/') && method === 'POST') return json(await controlCommand(path.split('/').pop(), q));
+    if (path.startsWith('/api/controls/command/') && method === 'POST') {
+      const res = await controlCommand(path.split('/').pop(), q);
+      return json(res, res.status || 200);
+    }
     if (path === '/api/state') return json(state(q.has('ev') ? +q.get('ev') : null));
     if (path === '/api/config') return json({ version: cfgVersion(), config: publicConfig(await config()) });
     if (path.startsWith('/api/widget/') && path.endsWith('/note') && method === 'POST') {
@@ -964,9 +1006,23 @@
     if (path === '/api/media' && method === 'GET') return json({ media: state(null).media });
     if (path.startsWith('/api/media/') && method === 'POST') return json({}, mediaAction(path.slice(11), q.has('ms') ? +q.get('ms') : null) ? 200 : 400);
     if (path === '/api/procs/kill' && method === 'POST') {
+      const arm = ['true', '1'].includes((q.get('arm') || '').toLowerCase()) || (q.get('op') || '').toLowerCase() === 'arm';
+      const targetId = q.has('pid') ? 'pid:' + q.get('pid') : 'proc:' + (q.get('name') || 'unknown');
       // KillResult; refused unless an enabled page has a processes widget that allows it (AgentConfig.AllowKill)
       const c = await config(), allowed = (c.pages || []).filter((p) => p.enabled !== false).some((p) => widgets({ pages: [p] }).some((w) => w.type === 'processes' && w.options?.allowKill !== false));
       if (!allowed) return json({ killed: 0, failed: 0, error: 'Terminating processes is disabled in the settings' }, 403);
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      if (arm) {
+        const lease = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(lease, { target: 'kill:' + targetId, at: Date.now() });
+        return json({ armed: true, lease, targetId, ttlMs: 30000 });
+      }
+      const lease = q.get('lease') || '';
+      const entry = demoLeases.get(lease);
+      demoLeases.delete(lease);
+      if (!entry || entry.target !== 'kill:' + targetId || Date.now() - entry.at > 30000) {
+        return json({ killed: 0, failed: 0, error: 'Confirmation on the phone is required before terminating a process' }, 403);
+      }
       const i = PROCS.findIndex((x) => x[0] === q.get('name'));
       if (q.has('pid')) { const g = PROCS.find((x) => procDetail(x[0]).instances.some((n) => n.pid === +q.get('pid'))); if (g && g[0] !== 'explorer' && g[2] > 1) { g[2]--; return json({ killed: 1, failed: 0, error: null }); } if (g && g[0] !== 'explorer') { PROCS.splice(PROCS.indexOf(g), 1); return json({ killed: 1, failed: 0, error: null }); } }
       else if (i >= 0 && PROCS[i][0] !== 'explorer') { const [g] = PROCS.splice(i, 1); return json({ killed: g[2], failed: 0, error: null }); }
@@ -978,6 +1034,8 @@
       let sc = shortcuts.find((s) => s.id === id);
       // ?hold=: read once, like the agent's bool binding ("True" is true), for the value check and the long press
       const hold = (q.get('hold') || '').toLowerCase() === 'true';
+      const arm = ['true', '1'].includes((q.get('arm') || '').toLowerCase()) || (q.get('op') || '').toLowerCase() === 'arm';
+      const lease = q.get('lease') || '';
       // ?value=: only a key that starts a program or opens an address and has a range takes a number, inside it and on
       // a step from its lowest; never with a long press (the agent's own check, ShortcutValues; no rate limit here)
       if (sc && q.has('value')) {
@@ -985,8 +1043,29 @@
         if (refused) return json({ error: refused }, 400);
       }
       // ?hold=true runs the key's long-press shortcut instead (the agent resolves it; the phone sends only the held key's id)
-      if (sc && hold) sc = sc.longPress && sc.longPress !== sc.id ? shortcuts.find((s) => s.id === sc.longPress) : null;
-      if (!sc) return json({ title: 'An error occurred while processing your request.', status: 500, detail: 'unknown shortcut' }, 500);
+      if (sc && hold) {
+        sc = sc.longPress && sc.longPress !== sc.id ? shortcuts.find((s) => s.id === sc.longPress) : null;
+        if (!sc) return json({ error: `Shortcut '${id}' has no long press.`, reason: 'unknown_action' }, 400);
+      }
+      if (!sc) return json({ error: 'The requested shortcut is not defined on this computer.', reason: 'unknown_action' }, 403);
+      const demoLeases = (window.__pbDemoLeases ??= new Map());
+      const demoNow = () => (typeof window.__pbDemoNow === 'number' ? window.__pbDemoNow : Date.now());
+      const leaseTarget = hold ? `shortcut:${id}:hold:${sc.id}` : `shortcut:${sc.id}`;
+      if (arm) {
+        const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+        demoLeases.set(token, { target: leaseTarget, at: demoNow() });
+        return json({ armed: true, lease: token, challenge: token, targetId: sc.id, ttlMs: 30000 });
+      }
+      if (sc.confirm || sc.terminal || /^builtin:(terminal|sleep|restart|shutdown)$/i.test(sc.cmd || '')) {
+        const entry = demoLeases.get(lease);
+        demoLeases.delete(lease);
+        if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+          const issued = !lease ? 'demo-lease-' + Math.random().toString(36).slice(2) : null;
+          if (issued) demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+          return json({ error: 'Confirmation on the phone is required before running this shortcut.', reason: lease ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued }, 428);
+        }
+      }
+      window.__pbDemoShortcutRuns = (window.__pbDemoShortcutRuns || 0) + 1;
       if (sc.cmd === 'builtin:cycle') {
         const list = JSON.stringify(sc.cycle || []), n = (sc.cycle || []).length;
         if (cyclePos[sc.id]?.list !== list) cyclePos[sc.id] = { list, at: -1 }; // an edited list starts over
@@ -1118,7 +1197,7 @@
         if (i >= 8) return { repo, stars: null, today: null, week: null, weekDays: null, error: 'tooMany', updated: null };
         if (/missing/i.test(repo)) return { repo, stars: null, today: null, week: null, weekDays: null, error: 'notFound', updated: now() - 60000 };
         const h = hash(repo.toLowerCase()), fresh = /new/i.test(repo);
-        const stars = repo.toLowerCase() === 'ersinkoc/phonebox' ? 10234 : 50 + h % 40000;
+        const stars = ['marioalbertodarrigo/lezioniprivate', 'ersinkoc/phonebox'].includes(repo.toLowerCase()) ? 10234 : 50 + h % 40000;
         return { repo, stars, today: fresh ? null : 3 + h % 60, week: fresh ? null : 20 + h % 400, weekDays: fresh ? null : 7, error: null, updated: now() - 120000 };
       }) });
     }
@@ -1184,11 +1263,11 @@
       if (!g.enabled) return json({ enabled: false, snapshot: null }); // the agent answers like this when Gitea is off
       const pr = (repo, number, title, author, ci) => ({ repo, number, title, author, draft: number === 4, ci: ci || null, updated: now() - 3_600_000 * number });
       return json({ enabled: true, snapshot: { user: 'vadim', notifications: 3, updatedAt: now() - 60_000, error: null,
-        reviewRequests: [pr('ersinkoc/phonebox', 1514, 'Stabilize the audio meter browser fixture', 'someone', null),
-          pr('ersinkoc/phonebox', 1523, 'Add the Gitea widget', 'contributor', null)],
+        reviewRequests: [pr('GooDAnDReaDY/phonebox', 1514, 'Stabilize the audio meter browser fixture', 'someone', null),
+          pr('GooDAnDReaDY/phonebox', 1523, 'Add the Gitea widget', 'contributor', null)],
         myPrs: [pr('GooDAnDReaDY/phonebox', 1, 'Gitea: read the pull requests of your own server', 'vadim', 'SUCCESS'),
           pr('GooDAnDReaDY/phonebox', 2, 'Document the Gitea access token', 'vadim', 'PENDING')],
-        notificationItems: [{ repo: 'ersinkoc/phonebox', title: 'Issue #42: the demo server is slow', type: 'Issue', updated: now() - 1_800_000 },
+        notificationItems: [{ repo: 'GooDAnDReaDY/phonebox', title: 'Issue #42: the demo server is slow', type: 'Issue', updated: now() - 1_800_000 },
           { repo: 'GooDAnDReaDY/phonebox', title: 'Release v0.11.1 is out', type: 'Release', updated: now() - 7_200_000 }] } });
     }
     // Mail: made-up unread counts for the accounts in the config (never a server or a user name)
@@ -1569,7 +1648,45 @@
     if (path === '/api/work') return json(work());
     if (path === '/api/procs') return json(procs());
     if (path === '/api/procs/detail') return json(procDetail(q.get('name')));
-    if (path.startsWith('/api/widget/')) return json({ output: String(3 + Math.floor(Math.random() * 3)), at: now() - 8000, ok: true, running: false, durationMs: 412 });
+    if (path.startsWith('/api/widget/')) {
+      const parts = path.slice('/api/widget/'.length).split('/').map(decodeURIComponent);
+      const pageId = parts[0], widgetId = parts[1];
+      const c = await config();
+      const pageObj = (c.pages || []).find((p) => p.id === pageId);
+      const wObj = (pageObj?.widgets || []).find((x) => x.id === widgetId);
+      const hasCustomCmd = !!(wObj?.options?.command || wObj?.options?.commandUnix);
+      const resultsMap = (window.__pbDemoWidgetResults ??= new Map());
+      const wKey = pageId + '/' + widgetId;
+      if (method === 'GET') {
+        if (resultsMap.has(wKey)) return json(resultsMap.get(wKey));
+        if (hasCustomCmd) return json({ output: '(confirmation required)', at: 0, ok: false, running: false, durationMs: 0, confirmationRequired: true });
+        return json({ output: String(3 + Math.floor(Math.random() * 3)), at: now() - 8000, ok: true, running: false, durationMs: 412 });
+      }
+      if (method === 'POST') {
+        const demoLeases = (window.__pbDemoLeases ??= new Map());
+        const demoNow = () => (typeof window.__pbDemoNow === 'number' ? window.__pbDemoNow : Date.now());
+        const leaseTarget = 'widget:' + wKey;
+        const arm = ['true', '1'].includes((q.get('arm') || '').toLowerCase()) || (q.get('op') || '').toLowerCase() === 'arm';
+        if (arm) {
+          const token = 'demo-lease-' + Math.random().toString(36).slice(2);
+          demoLeases.set(token, { target: leaseTarget, at: demoNow() });
+          return json({ ok: true, armed: true, lease: token, challenge: token, targetId: wKey, ttlMs: 30000 });
+        }
+        const given = q.get('lease') || '';
+        const entry = demoLeases.get(given);
+        demoLeases.delete(given);
+        if (!entry || entry.target !== leaseTarget || demoNow() - entry.at > 30000) {
+          const issued = !given ? 'demo-lease-' + Math.random().toString(36).slice(2) : null;
+          if (issued) demoLeases.set(issued, { target: leaseTarget, at: demoNow() });
+          return json({ ok: false, error: 'Confirmation on the phone is required before running this shortcut.', reason: given ? 'invalid_or_expired_confirmation' : 'missing_confirmation', confirmRequired: true, confirmationRequired: true, lease: issued, challenge: issued, targetId: wKey, ttlMs: 30000 }, 428);
+        }
+        window.__pbDemoCommandRuns = (window.__pbDemoCommandRuns || 0) + 1;
+        const outText = wObj?.options?.demoOutput || wObj?.options?.commandUnix || wObj?.options?.command || 'Uptime: 14 days';
+        const res = { output: outText, at: now(), ok: true, running: false, durationMs: 42, confirmationRequired: false };
+        resultsMap.set(wKey, res);
+        return json(res);
+      }
+    }
     if (path === '/api/approvals' && method === 'GET') return json({ items: approvals.filter((a) => a.expiresAt > now()), now: Date.now() });
     if (path.startsWith('/api/approvals/') && method === 'POST') {
       const id = decodeURIComponent(path.slice(15));
@@ -1674,18 +1791,18 @@
         [0, 22].flatMap((x) => [0, 22].filter((y) => !(x === 22 && y === 22)).map((y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#000"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#000"/>`)).join('')
       }<text x="14.5" y="16" font-size="3" text-anchor="middle" font-family="sans-serif">${label}</text></svg>`;
       return json({ enabled: true, pc: 'DEMO-PC', hosts: ['192.168.1.20', '100.101.102.103'], port: 8766, expiresAt: now() + 300e3, claims: 0, attempt: 1, check: 'DE40 0001',
-        link: 'https://ersinkoc.github.io/phonebox/pair/#v=1&pc=DEMO-PC&fp=demo&port=8766&h=192.168.1.20&c=demo',
-        qr: box('demo pairing'), app: 'https://github.com/ersinkoc/phonebox/releases/latest', appQr: box('demo app') });
+        link: 'phonebox://pair?v=1&pc=DEMO-PC&fp=demo&port=8766&h=192.168.1.20&c=demo',
+        qr: box('demo pairing'), app: 'https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases', appQr: box('demo app') });
     }
     if (path === '/api/pair/status') return json({ claims: 0 });
     if (path === '/api/pair/cancel' && method === 'POST') return json({});
     if (path === '/api/lan') return json({ configured: true, active: true, port: 8766, restartNeeded: false, hosts: ['192.168.1.20', '100.101.102.103'], fingerprint: 'demo' });
-    if (path === '/api/update') return json({ status: { agentVersion: VERSION, appVersion: VERSION, latest: VERSION, releaseUrl: 'https://github.com/ersinkoc/phonebox/releases/latest', agentUpdate: false, appUpdate: false,
+    if (path === '/api/update') return json({ status: { agentVersion: VERSION, appVersion: VERSION, latest: VERSION, releaseUrl: 'https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/latest', agentUpdate: false, appUpdate: false,
       lastCheck: now() - 3600e3, state: 'idle', error: null }, auto: (await config()).updates?.auto !== false, installed: true });
     if (path === '/api/update/changelog') return json({ from: '0.10.6', latest: '0.10.8', releases: [
-      { version: '0.10.8', date: '2026-06-02', url: 'https://github.com/ersinkoc/phonebox/releases/tag/v0.10.8',
-        notes: '- Calendar widget: **‹ and ›** next to the month show the previous and next months.\n- Docker widget: Podman containers show again when `docker ps` finds none (report by [a user](https://github.com/ersinkoc/phonebox/issues)).' },
-      { version: '0.10.7', date: '2026-05-20', url: 'https://github.com/ersinkoc/phonebox/releases/tag/v0.10.7',
+      { version: '0.10.8', date: '2026-06-02', url: 'https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/tag/v0.10.8',
+        notes: '- Calendar widget: **‹ and ›** next to the month show the previous and next months.\n- Docker widget: Podman containers show again when `docker ps` finds none (report by [a user](https://github.com/MarioAlbertoDarrigo/LezioniPrivate/issues)).' },
+      { version: '0.10.7', date: '2026-05-20', url: 'https://github.com/MarioAlbertoDarrigo/LezioniPrivate/releases/tag/v0.10.7',
         notes: '- Night screen: a *flashlight* option lights the phone\'s flash\n  or a white screen for a few minutes.' },
     ] });
     if (path === '/api/stocks') return json({ quotes: [
@@ -1703,11 +1820,11 @@
       });
       return json({ error: 'code not in watchlist' }, 404);
     }
-    if (path === '/api/workbuddy/hook') return json({ installed: false, path: '~/.workbuddy/settings.json' });
+    if (path === '/api/assistant/hook') return json({ installed: false, path: '~/.assistant/settings.json' });
     // the Pet widget's own Claude Code hook (Settings › AI), off until installed
     if (path === '/api/pet/hook') return json({ installed: false, path: '' });
-    // what WorkBuddy's Allow always remembered (WorkBuddyAlways.ForSettings), with Forget (?key=) and Forget all
-    if (path === '/api/workbuddy/always') {
+    // what assistant's Allow always remembered (assistantAlways.ForSettings), with Forget (?key=) and Forget all
+    if (path === '/api/assistant/always') {
       let list = store.get('pb-demo-wb-always', null) ?? [
         { key: '/users/me/work/phonebox-dev|Read', name: 'phonebox-dev', path: '/Users/me/work/phonebox-dev', tool: 'Read', allowedAt: now() - 3600e3 },
         { key: '/users/me/work/blog-engine|Grep', name: 'blog-engine', path: '/Users/me/work/blog-engine', tool: 'Grep', allowedAt: now() - 86400e3 },

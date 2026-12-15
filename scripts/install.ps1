@@ -45,6 +45,10 @@ try {
     foreach ($entry in (Get-ChildItem -LiteralPath $stage -Force)) {
         Copy-Item -LiteralPath $entry.FullName -Destination $app -Recurse -Force
     }
+    foreach ($doc in @('LICENSE', 'NOTICE')) {
+        $docPath = Join-Path $root $doc
+        if (Test-Path -LiteralPath $docPath) { Copy-Item -LiteralPath $docPath -Destination (Join-Path $app $doc) -Force }
+    }
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }

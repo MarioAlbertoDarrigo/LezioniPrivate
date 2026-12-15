@@ -74,7 +74,7 @@ public sealed class BambuCamera : IDisposable
         _jpegPort = jpegPort;
         _config = config;
         _log = log;
-        _launch = launch ?? ((ffmpeg, args, onFrame) => FfmpegRun.Start(ffmpeg, args, onFrame));
+        _launch = launch ?? ((ffmpeg, args, onFrame) => FfmpegRun.Start(ffmpeg, args, onFrame, () => false));
         _now = now ?? (() => Environment.TickCount64);
         _findFfmpeg = findFfmpeg ?? (() => CameraFeeds.FindFfmpeg(_config.Get().Cameras.Ffmpeg));
         _cameraStream = cameraStream;
@@ -553,9 +553,9 @@ internal sealed class BambuJpegStream : ICameraRun
     {
         try
         {
-            using var client = new TcpClient();
-            await client.ConnectAsync(_printer.Host!, _port, _stop.Token);
-            using var ssl = new SslStream(client.GetStream(), false, (_, _, _, _) => true);
+            using var socket = await NetworkGuard.ConnectSocketAsync(_printer.Host!, _port, allowInternet: false, ct: _stop.Token);
+            await using var netStream = NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
+            using var ssl = new SslStream(netStream, false, (_, _, _, _) => true);
             // the printer's certificate is its own; the server name is its serial number
             await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
             {

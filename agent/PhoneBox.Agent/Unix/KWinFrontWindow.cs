@@ -202,17 +202,15 @@ internal sealed partial class KWinFrontWindow : IDisposable
     /// <summary>dbus-monitor on the session bus with <see cref="Match"/>; lines to <paramref name="line"/>.</summary>
     private static IDisposable? Watch(string monitor, Action<string> line, Action ended)
     {
-        var psi = new ProcessStartInfo(monitor)
-        {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true,
-            WorkingDirectory = AppPaths.NeutralCwd,
-        };
+        var psi = ToolProcess.CreateLocalStartInfo(monitor,
+            useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true,
+            workingDirectory: AppPaths.NeutralCwd);
         psi.ArgumentList.Add("--session");
         psi.ArgumentList.Add(Match);
         Process? process = null;
         try
         {
-            process = Process.Start(psi);
+            process = ToolProcess.StartLocalProcess(psi);
             if (process is null) return null;
             var p = process;
             _ = p.StandardError.ReadToEndAsync();

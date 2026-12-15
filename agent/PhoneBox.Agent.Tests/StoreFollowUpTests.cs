@@ -140,36 +140,4 @@ public sealed class StoreFollowUpTests : IDisposable
     [InlineData("2606:4700::1111", true)]
     public void DocumentationAddressesAreNotPublic(string address, bool expected) =>
         Assert.Equal(expected, WidgetFeedProxy.IsPublicAddress(IPAddress.Parse(address)));
-
-    // ---- Claude Code settings file ----
-
-    // The settings file can hold API keys: its replacement and backup are owner-only, whatever the umask.
-    [Fact]
-    public void ReplacingClaudeSettingsKeepsThemOwnerOnly()
-    {
-        var path = Path.Combine(_dir, "settings.json");
-        File.WriteAllText(path, """{ "env": { "ANTHROPIC_API_KEY": "not-a-real-key" } }""");
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        Assert.Null(ClaudeHook.Configure(true, 18765, 30, path));
-        Assert.True(ClaudeHook.Installed(path));
-        Assert.Contains("not-a-real-key", File.ReadAllText(path));
-        if (OperatingSystem.IsWindows()) return; // Windows keeps the profile's ACLs
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path + ".phonebox.bak"));
-    }
-
-    // A hooks value of another shape is the user's to fix: neither installing nor removing may replace or drop it.
-    [Theory]
-    [InlineData("""{ "hooks": { "PermissionRequest": { "matcher": "*" } } }""")]
-    [InlineData("""{ "hooks": ["not", "an", "object"] }""")]
-    public void AMalformedHooksValueIsLeftAsItIs(string json)
-    {
-        var path = Path.Combine(_dir, "settings.json");
-        foreach (var install in new[] { false, true })
-        {
-            File.WriteAllText(path, json);
-            Assert.NotNull(ClaudeHook.Configure(install, 18765, 30, path));
-            Assert.Equal(json, File.ReadAllText(path));
-        }
-    }
 }

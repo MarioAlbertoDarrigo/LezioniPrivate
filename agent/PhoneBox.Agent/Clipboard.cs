@@ -119,13 +119,12 @@ public static class Clipboard
     /// </summary>
     private static void Pipe(string tool, string text, params string[] args)
     {
-        var psi = new ProcessStartInfo(Sh.Which(tool) ?? throw new InvalidOperationException(Missing))
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
-            StandardInputEncoding = new UTF8Encoding(false), WorkingDirectory = AppPaths.NeutralCwd,
-        };
+        var psi = ToolProcess.CreateLocalStartInfo(Sh.Which(tool) ?? throw new InvalidOperationException(Missing),
+            useShellExecute: false, createNoWindow: true, redirectStandardInput: true,
+            workingDirectory: AppPaths.NeutralCwd);
+        psi.StandardInputEncoding = new UTF8Encoding(false);
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var process = Process.Start(psi) ?? throw new IOException("Could not start " + tool);
+        using var process = ToolProcess.StartLocalProcess(psi) ?? throw new IOException("Could not start " + tool);
         // the write has the same deadline as the tool: one that stops reading would block it once the pipe is full
         var feed = Task.Run(() =>
         {

@@ -48,6 +48,7 @@ public sealed class JellyfinTests
             var path = Path.Combine(_dir, "config.json");
             File.WriteAllText(path, JsonSerializer.Serialize(new
             {
+                enableOptionalInternetFeatures = true,
                 jellyfin = new { enabled, url, apiKey = key, userId, userName = "Ann" },
                 pages = new[] { new { id = "p1", title = "P", enabled = page, widgets = new[] { new { id = "w1", type = "jellyfin", x = 0, y = 0, w = 6, h = 4, options = options ?? new { } } } },
                     new { id = "p2", title = "Other", enabled = true, widgets = new[] { new { id = "w2", type = "clock", x = 0, y = 0, w = 6, h = 4, options = (object)new { } } } } },

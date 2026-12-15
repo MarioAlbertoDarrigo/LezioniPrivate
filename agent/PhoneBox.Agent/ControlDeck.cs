@@ -65,14 +65,14 @@ public sealed partial class ControlDeck : BackgroundService
     private readonly AudioControl? _master;
     private readonly IVirtualCamera? _camera;
     public ControlDeck(ConfigStore config, AudioControl audio, MediaMonitor media, ILogger<ControlDeck> log, SpotifyControl spotify, PlexControl plex, PushStore push, ObsMonitor obs)
-        : this(config, CreateNative(audio, media, log), log, null, push, audio, spotify, plex: plex, camera: obs) { }
+        : this(config, CreateNative(config, audio, media, log), log, null, push, audio, spotify, plex: plex, camera: obs) { }
 
-    private static IDeckNative CreateNative(AudioControl audio, MediaMonitor media, ILogger log)
+    private static IDeckNative CreateNative(ConfigStore config, AudioControl audio, MediaMonitor media, ILogger log)
     {
 #if WINDOWS
-        return new WindowsDeckNative(media, log);
+        return new WindowsDeckNative(media, log, () => NetworkGuard.IsInternetAllowed(config.Get()));
 #else
-        return new PortableDeckNative(audio, media, pulse: PulseDeckAudio.TryCreate(), brightness: KdeBrightness.TryCreate());
+        return new PortableDeckNative(audio, media, pulse: PulseDeckAudio.TryCreate(), brightness: KdeBrightness.TryCreate(), allowInternet: () => NetworkGuard.IsInternetAllowed(config.Get()));
 #endif
     }
     internal ControlDeck(ConfigStore config, IDeckNative native, ILogger<ControlDeck> log, Func<long>? now = null, PushStore? push = null, AudioControl? master = null, SpotifyControl? spotify = null, RadioLogoCache? logos = null, PlexControl? plex = null, IVirtualCamera? camera = null)
@@ -314,7 +314,7 @@ public sealed partial class ControlDeck : BackgroundService
 
     public string TaskOutput(string id) => _tasks.Output(id);
 
-    public async Task<DeckResult> Act(string kind, string? id, string? op, int? value, bool? muted, string? lease, CancellationToken ct)
+    public async Task<DeckResult> Act(string kind, string? id, string? op, int? value, bool? muted, string? lease, CancellationToken ct, string? device = null, string? origin = null)
     {
         id ??= ""; op ??= "";
         if (id.Length > 2048 || op.Length > 64 || lease?.Length > 64) return new(false, "Invalid control request");
@@ -384,7 +384,7 @@ public sealed partial class ControlDeck : BackgroundService
                         ok = lease is not null && (op == "renew" ? _ptt.Renew(lease) : op == "end" && _ptt.End(lease));
                     }
                     break;
-                case "profile": return await Profile(id, ct);
+                case "profile": return await Profile(id, ct, device);
                 case "duck":
                     lock (_state) { _duckPercent = op == "off" ? null : Math.Clamp(value ?? 25, 0, 100); }
                     ok = true; break;
@@ -421,7 +421,7 @@ public sealed partial class ControlDeck : BackgroundService
                     if (string.IsNullOrEmpty(id)) { StopAllRadios(clearLast: true); _native.StopSound(null); }
                     else { StopRadio(id, clearLast: true); }
                     ok = true; break;
-                case "action": return await Action(id, op, value, ct);
+                case "action": return await Action(id, op, value, ct, lease, device, origin ?? "phone");
                 case "brightness":
                     // one set at a time, so the level shown is the one the monitor got last when a drag sends sets at once
                     lock (_brightnessGate)
@@ -609,7 +609,7 @@ public sealed partial class ControlDeck : BackgroundService
         }
     }
 
-    private async Task<DeckResult> Profile(string id, CancellationToken ct)
+    private async Task<DeckResult> Profile(string id, CancellationToken ct, string? device = null)
     {
         var profile = _config.Get().Controls.Profiles.FirstOrDefault(p => p.Id == id);
         if (profile is null) return new(false, "No such profile");
@@ -640,16 +640,46 @@ public sealed partial class ControlDeck : BackgroundService
             foreach (var pair in profile.Defaults) { audioRole(pair.Key, out var role); if (!_native.DefaultDevice(pair.Value, role)) return new(false, "A profile's audio role could not be restored"); }
             if (profile.Output is { Length: > 0 } output && !_native.DefaultDevice(output)) return new(false, "Profile output is unavailable");
             if (profile.Input is { Length: > 0 } input && !_native.DefaultDevice(input)) return new(false, "Profile microphone is unavailable");
-            var configuredActions = _config.Get().Controls.Actions;
+            var cfgNow = _config.Get();
+            var configuredActions = cfgNow.Controls.Actions;
+            var skippedItems = new List<SkippedProfileItem>();
             foreach (var action in profile.Actions)
             {
-                if (!action.StartsWith("shortcut:", StringComparison.Ordinal)
-                    && configuredActions.FirstOrDefault(a => a.Id == action) is { Enabled: false })
+                var deckAction = action.StartsWith("shortcut:", StringComparison.Ordinal)
+                    ? null
+                    : configuredActions.FirstOrDefault(a => a.Id == action);
+                if (deckAction is { Enabled: false })
                     continue;
-                var result = await Action(action, "", null, ct);
+                var targetShortcutId = action.StartsWith("shortcut:", StringComparison.Ordinal)
+                    ? action[9..]
+                    : deckAction?.Target;
+                if (deckAction is { Kind: "workflow" })
+                {
+                    var wfLabel = !string.IsNullOrWhiteSpace(deckAction.Label) ? deckAction.Label : deckAction.Id;
+                    skippedItems.Add(new SkippedProfileItem(action, wfLabel));
+                    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+                    secLog.Record(deckAction.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? ("profile:" + profile.Id), cfgNow, SecurityRejectionLog.CustomCommandRejected);
+                    continue;
+                }
+                if (targetShortcutId is not null
+                    && cfgNow.Shortcuts.FirstOrDefault(s => s.Id == targetShortcutId) is { } targetShortcut
+                    && Shortcuts.RequiresConfirmation(cfgNow, targetShortcut))
+                {
+                    var itemLabel = !string.IsNullOrWhiteSpace(deckAction?.Label)
+                        ? deckAction!.Label
+                        : (!string.IsNullOrWhiteSpace(targetShortcut.Label) ? targetShortcut.Label : targetShortcut.Id);
+                    skippedItems.Add(new SkippedProfileItem(action, itemLabel));
+                    var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+                    var evtType = Shortcuts.EventTypeFor(targetShortcut);
+                    secLog.Record(targetShortcut.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? ("profile:" + profile.Id), cfgNow, evtType);
+                    continue;
+                }
+                var result = await Action(action, "", null, ct, lease: null, device: device, origin: "automated");
                 if (!result.Ok) return result;
             }
-            Invalidate(); return new(true);
+            Invalidate();
+            var skippedOut = skippedItems.Count > 0 ? skippedItems.ToArray() : null;
+            return new(true, SkippedConfirmationItems: skippedOut, Skipped: skippedOut);
         }
         finally { _profiles.Release(); }
         static bool audioRole(string text, out int role)
@@ -671,20 +701,26 @@ public sealed partial class ControlDeck : BackgroundService
         Invalidate();
     }
 
-    private async Task<DeckResult> Action(string id, string op, int? value, CancellationToken ct)
+    private async Task<DeckResult> Action(string id, string op, int? value, CancellationToken ct, string? lease = null, string? device = null, string? origin = null)
     {
         var c = _config.Get();
+        var isPhone = string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase);
         if (id.StartsWith("shortcut:", StringComparison.Ordinal))
-            return await ShortcutAction(c, id[9..], op, ct);
+            return await ShortcutAction(c, id[9..], op, ct, lease, device, origin ?? "phone");
         var action = c.Controls.Actions.FirstOrDefault(a => a.Id == id);
-        if (action is null) return new(false, "Choose a configured control in desktop settings");
+        if (action is null)
+        {
+            var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(c.SecurityLogPath));
+            secLog.Record(id, SecurityRejectionLog.UnknownAction, device: device, cfg: c, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Choose a configured control in desktop settings", Reason: SecurityRejectionLog.UnknownAction);
+        }
         if (!action.Enabled && !(op == "stop" && action.Kind is "task" or "server" or "sound" or "radio"))
             return new(false, "Control is disabled");
         switch (action.Kind)
         {
-            case "task": case "server": return _tasks.Start(action, op == "stop");
+            case "task": case "server": return _tasks.Start(action, op == "stop", op, lease, device, automated: !isPhone, origin: origin ?? "phone");
             case "shortcut": case "macro": case "snippet": case "meeting": case "discord": case "project": case "app": case "focus":
-                return await ShortcutAction(c, action.Target, op, ct);
+                return await ShortcutAction(c, action.Target, op, ct, lease, device, origin ?? "phone");
             case "keys": KeySender.SendKeys(action.Target); return new(true);
             case "text": KeySender.TypeText(action.Target); return new(true);
             case "sound":
@@ -703,6 +739,8 @@ public sealed partial class ControlDeck : BackgroundService
                     var current = _config.Get().Controls.Actions.FirstOrDefault(a => a.Kind == "radio" && a.Id == action.Id);
                     if (current is null) return new DeckResult(false, "Choose a configured control in desktop settings");
                     if (!current.Enabled) return new DeckResult(false, "Control is disabled");
+                    if (!await NetworkGuard.CanConnectAsync(_config.Get(), current.Target, token))
+                        return new DeckResult(false, "Optional internet features are disabled for remote radio streams");
                     var started = await StartRadioAndPauseMediaCoreAsync(current, token);
                     return new DeckResult(started, started ? null : "Radio stream is unavailable");
                 }, ct);
@@ -710,8 +748,16 @@ public sealed partial class ControlDeck : BackgroundService
                 if (!int.TryParse(action.Device, out var port)) return new(false, "Choose a MIDI output port");
                 _native.Midi(port, action.Target, value ?? action.Value); return new(true);
             case "osc":
-                await SendOsc(action.Device ?? "", action.Target, value ?? action.Value, ct); return new(true);
-            case "workflow": return await Workflow(action, ct);
+                try
+                {
+                    await SendOsc(_config.Get(), action.Device ?? "", action.Target, value ?? action.Value, ct);
+                    return new(true);
+                }
+                catch (NetworkGuard.NotLocalException)
+                {
+                    return new(false, "Optional internet features are disabled for remote OSC targets");
+                }
+            case "workflow": return await Workflow(action, ct, op, lease, device, origin ?? "phone");
             case "playlist":
                 if (_spotify is null) return new(false, "Spotify is unavailable");
                 return await RunWithMediaFocusAsync(async token =>
@@ -750,17 +796,44 @@ public sealed partial class ControlDeck : BackgroundService
         catch { return false; }
     }
     private static DeckItem DescribeShortcut(Shortcut s) => new(s.Id, s.Label, s.Cmd switch
-    { "builtin:keys" => "keys", "builtin:text" => "text", "builtin:macro" => "macro", _ when s.Cmd.StartsWith("builtin:", StringComparison.Ordinal) => "shortcut", _ => "app" }, ShortcutRunning(s) ? "Running" : null);
-    private async Task<DeckResult> ShortcutAction(AgentConfig config, string id, string op, CancellationToken ct)
+    { "builtin:keys" => "keys", "builtin:text" => "text", "builtin:macro" => "macro", _ when s.Cmd.StartsWith("builtin:", StringComparison.Ordinal) => "shortcut", _ => "app" }, ShortcutRunning(s) ? "Running" : null, Confirm: Shortcuts.RequiresConfirmation(s));
+    private async Task<DeckResult> ShortcutAction(AgentConfig config, string id, string op, CancellationToken ct, string? lease = null, string? device = null, string? origin = null)
     {
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(config.SecurityLogPath));
         var shortcut = config.Shortcuts.FirstOrDefault(s => s.Id == id);
-        if (shortcut is null) return new(false, "Configured shortcut is missing");
+        if (shortcut is null)
+        {
+            secLog.Record(id, SecurityRejectionLog.UnknownAction, device: device, cfg: config, eventType: SecurityRejectionLog.QuickActionRejected);
+            return new(false, "Configured shortcut is missing", Reason: SecurityRejectionLog.UnknownAction);
+        }
+        if (Shortcuts.RequiresConfirmation(config, shortcut))
+        {
+            if (!string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase))
+            {
+                var evtType = Shortcuts.EventTypeFor(shortcut);
+                secLog.Record(shortcut.Id, SecurityRejectionLog.AutomatedTriggerBlocked, "127.0.0.1", device ?? (origin ?? "automated"), config, evtType);
+                return new(false, Shortcuts.AutomatedTriggerBlockedMessage, Reason: SecurityRejectionLog.AutomatedTriggerBlocked);
+            }
+            var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+            var leaseTarget = $"shortcut:{shortcut.Id}";
+            if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
+                return new(true, Lease: confirmations.Arm(leaseTarget, device));
+            if (!UserCommandGate.Shared.TryConsumeChallenge(leaseTarget, lease, device, out var failureReason, confirmations))
+            {
+                var evtType = Shortcuts.EventTypeFor(shortcut);
+                secLog.Record(shortcut.Id, failureReason, device: device, cfg: config, eventType: evtType);
+                var challenge = failureReason == SecurityRejectionLog.MissingConfirmation
+                    ? confirmations.Arm(leaseTarget, device)
+                    : null;
+                return new(false, Shortcuts.ConfirmationRequiredMessage, Lease: challenge, Reason: failureReason);
+            }
+        }
         if (op == "focus" && ShortcutRunning(shortcut))
         {
             var focused = await _native.PlatformAction("focus", shortcut.Cmd, null, 0, ct);
             return new(focused, focused ? null : "Windows could not focus the running application");
         }
-        var error = Shortcuts.Run(config, id, _log, _push, _master);
+        var error = Shortcuts.Run(config, id, _log, _push, _master, confirmed: true, origin: "phone", lease: lease, device: device);
         return new(error is null, error is null ? null : "Configured shortcut failed");
     }
 
@@ -771,12 +844,12 @@ public sealed partial class ControlDeck : BackgroundService
         var data = new List<byte>(Text(address)); data.AddRange(Text(",f"));
         var number = BitConverter.GetBytes(value); if (BitConverter.IsLittleEndian) Array.Reverse(number); data.AddRange(number); return data.ToArray();
     }
-    private static async Task SendOsc(string endpoint, string address, int value, CancellationToken ct)
+    internal static async Task SendOsc(AgentConfig? config, string endpoint, string address, int value, CancellationToken ct)
     {
-        if (!Uri.TryCreate("udp://" + endpoint, UriKind.Absolute, out var uri) || uri.Port is <= 0 or > 65535) throw new ArgumentException("Configure an OSC host and port");
-        using var client = new UdpClient();
+        if (!NetworkGuard.TryParseHostAndPort(endpoint, null, out _, out _))
+            throw new ArgumentException("Configure an OSC host and port");
         var packet = OscPacket(address, value);
-        await client.SendAsync(packet, uri.Host, uri.Port, ct);
+        await NetworkGuard.SendUdpAsync(packet, endpoint, allowInternet: NetworkGuard.IsInternetAllowed(config), ct: ct);
     }
 
     /// <summary>The desktop opt-in for listening: Linux has its own key (<see cref="ControlDeckConfig.LinuxListening"/>).</summary>
@@ -876,9 +949,11 @@ public sealed partial class ControlDeck : BackgroundService
     internal async Task<RadioLogo?> RadioLogoAsync(string id, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(id) || id.Length > 128) return null;
-        var c = _config.Get().Controls;
+        var cfg = _config.Get();
+        var c = cfg.Controls;
         var action = c.Actions.FirstOrDefault(a => a.Id == id && a.Kind == "radio");
-        return action is null ? null : await _logos.GetAsync(action, c.AllowOnlineRadioLogos, ct);
+        var allowOnline = cfg.EnableOptionalInternetFeatures && c.AllowOnlineRadioLogos;
+        return action is null ? null : await _logos.GetAsync(action, allowOnline, ct, allowNetworkIcon: cfg.EnableOptionalInternetFeatures);
     }
 
     public override void Dispose()
@@ -1083,6 +1158,8 @@ public sealed partial class ControlDeck : BackgroundService
     {
         lock (_radioGate)
         {
+            if (!NetworkGuard.CanConnectAsync(_config.Get(), action.Target).GetAwaiter().GetResult())
+                return false;
             if (!_config.Get().Controls.Actions.Any(a => a.Kind == "radio" && a.Id == action.Id && a.Enabled))
                 return false;
             StopAllRadiosCore(action.Id, clearLast: false);

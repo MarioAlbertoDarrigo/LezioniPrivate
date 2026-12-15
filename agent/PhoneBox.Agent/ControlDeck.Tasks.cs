@@ -3,8 +3,8 @@ using System.Text;
 
 namespace PhoneBox.Agent;
 
-/// <summary>Tracks only processes started by a configured Control Deck task.</summary>
-internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposable
+/// <summary>Tracks only processes started by a configured Control Deck task (<c>B8-1</c>).</summary>
+internal sealed class ControlTasks(ConfigStore config, ILogger log, IUserCommandGate? gate = null) : IDisposable
 {
     private sealed class Job
     {
@@ -17,7 +17,7 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
     private readonly Dictionary<string, Job> _jobs = [];
     public string State(string id) { lock (_gate) return _jobs.TryGetValue(id, out var job) ? job.State : "Not started"; }
     public string Output(string id) { lock (_gate) return _jobs.TryGetValue(id, out var job) ? job.Output : "No task output"; }
-    public DeckResult Start(DeckAction action, bool stop)
+    public DeckResult Start(DeckAction action, bool stop, string? op = null, string? lease = null, string? device = null, bool automated = true, string? origin = null, IUserCommandGate? gateOverride = null)
     {
         lock (_gate)
         {
@@ -26,12 +26,57 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
                 if (!_jobs.TryGetValue(action.Id, out var current) || current.Work?.IsCompleted != false) return new(false, "This task is not running");
                 current.Stop.Cancel(); return new(true);
             }
+            var cfgNow = config.Get();
+            var activeGate = gateOverride ?? gate ?? UserCommandGate.Current;
+            var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfgNow.SecurityLogPath));
+            var shortcut = cfgNow.Shortcuts.FirstOrDefault(s => s.Id == action.Target);
+            var isInteractivePhone = !automated
+                && (string.Equals(origin, "phone", StringComparison.OrdinalIgnoreCase)
+                    || (origin is null && (!string.IsNullOrWhiteSpace(op) || !string.IsNullOrWhiteSpace(lease))));
+            if (shortcut is not null && !isInteractivePhone && Shortcuts.RequiresConfirmation(cfgNow, shortcut) && ReferenceEquals(activeGate, UserCommandGate.Shared))
+            {
+                // When invoked without an explicit interactive phone context (or without arm/lease parameters),
+                // automated triggers are blocked and direct unconfirmed starts are rejected.
+                var reason = automated && string.IsNullOrWhiteSpace(op) && string.IsNullOrWhiteSpace(lease) && string.Equals(origin, "automated", StringComparison.OrdinalIgnoreCase)
+                    ? SecurityRejectionLog.AutomatedTriggerBlocked
+                    : (automated && origin is null && string.IsNullOrWhiteSpace(op) && string.IsNullOrWhiteSpace(lease)
+                        ? SecurityRejectionLog.MissingConfirmation
+                        : SecurityRejectionLog.AutomatedTriggerBlocked);
+                var msg = reason == SecurityRejectionLog.AutomatedTriggerBlocked ? Shortcuts.AutomatedTriggerBlockedMessage : Shortcuts.ConfirmationRequiredMessage;
+                var evtType = Shortcuts.EventTypeFor(shortcut);
+                secLog.Record(reason == SecurityRejectionLog.AutomatedTriggerBlocked ? shortcut.Id : action.Id, reason, "127.0.0.1", device ?? ("deck-task:" + action.Id), cfgNow, evtType);
+                return new(false, msg, Reason: reason);
+            }
+            if (shortcut is null)
+            {
+                secLog.Record(action.Id, SecurityRejectionLog.UnknownAction, device: device, cfg: cfgNow, eventType: SecurityRejectionLog.CustomCommandRejected);
+                return new(false, "Choose an executable shortcut for this task", Reason: SecurityRejectionLog.UnknownAction);
+            }
+            if (shortcut.Cmd.StartsWith("builtin:", StringComparison.Ordinal)
+                && !string.Equals(shortcut.Cmd, "builtin:terminal", StringComparison.OrdinalIgnoreCase))
+            {
+                return new(false, "Choose an executable shortcut for this task");
+            }
+            if (Shortcuts.RequiresConfirmation(cfgNow, shortcut) && ReferenceEquals(activeGate, UserCommandGate.Shared))
+            {
+                var confirmations = ActionConfirmations.Current.Value ?? ActionConfirmations.Shared;
+                var leaseTarget = $"task:{action.Id}";
+                if (string.Equals(op, "arm", StringComparison.OrdinalIgnoreCase))
+                    return new(true, Lease: confirmations.Arm(leaseTarget, device));
+                if (!UserCommandGate.Shared.TryConsumeChallenge(leaseTarget, lease, device, out var failureReason, confirmations))
+                {
+                    var evtType = Shortcuts.EventTypeFor(shortcut);
+                    secLog.Record(action.Id, failureReason, device: device, cfg: cfgNow, eventType: evtType);
+                    var challenge = failureReason == SecurityRejectionLog.MissingConfirmation
+                        ? confirmations.Arm(leaseTarget, device)
+                        : null;
+                    return new(false, Shortcuts.ConfirmationRequiredMessage, Lease: challenge, Reason: failureReason);
+                }
+            }
             if (_jobs.TryGetValue(action.Id, out var previous) && previous.Work?.IsCompleted == false) return new(false, "This task is already running");
-            var shortcut = config.Get().Shortcuts.FirstOrDefault(s => s.Id == action.Target);
-            if (shortcut is null || shortcut.Cmd.StartsWith("builtin:", StringComparison.Ordinal)) return new(false, "Choose an executable shortcut for this task");
             previous?.Stop.Dispose();
             var job = new Job(); _jobs[action.Id] = job;
-            job.Work = Run(job, shortcut, action.Kind == "server" ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(30));
+            job.Work = Run(job, action.Id, shortcut, action.Kind == "server" ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(30), activeGate, lease, device, cfgNow);
             return job.State == "Failed to start" ? new(false, "The configured task could not be started") : new(true);
         }
     }
@@ -45,16 +90,14 @@ internal sealed class ControlTasks(ConfigStore config, ILogger log) : IDisposabl
                 current.Stop.Cancel();
         }
     }
-    private async Task Run(Job job, Shortcut shortcut, TimeSpan timeout)
+    private async Task Run(Job job, string taskId, Shortcut shortcut, TimeSpan timeout, IUserCommandGate activeGate, string? lease, string? device, AgentConfig cfgNow)
     {
-        var start = new ProcessStartInfo(shortcut.Cmd, shortcut.Args ?? "")
-        {
-            WorkingDirectory = shortcut.Cwd ?? AppPaths.NeutralCwd, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-        };
+        var start = activeGate.CreateStartInfo(shortcut.Cmd, shortcut.Args ?? "",
+            useShellExecute: false, createNoWindow: true, redirectStandardOutput: true, redirectStandardError: true,
+            workingDirectory: shortcut.Cwd ?? AppPaths.NeutralCwd);
         try
         {
-            using var process = Process.Start(start) ?? throw new IOException("Could not start configured task");
+            using var process = activeGate.ExecuteApproved("deck-task", taskId, start, lease, device, shortcut, cfgNow) ?? throw new IOException("Could not start configured task");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(job.Stop.Token);
             deadline.CancelAfter(timeout);
             using var drain = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);

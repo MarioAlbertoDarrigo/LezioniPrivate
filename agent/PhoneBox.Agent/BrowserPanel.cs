@@ -61,7 +61,7 @@ public static class BrowserPanel
         if (!Lan.AllowedOverLan(path) || Lan.IsWebhook(path) || RequestGate.IsBridgePath(path)) return false;
         return !(path.StartsWithSegments("/api/console") || path.StartsWithSegments("/api/trackpad")
             || path.StartsWithSegments("/api/clipboard") || path == "/api/dictate" || path == "/api/conversation/process"
-            || path == "/api/controls/listen" || path == "/api/pair/claim" || path == "/api/app/apk"
+            || path == "/api/controls/listen" || path == "/api/pair/claim" || path == "/api/pair/exchange" || path == "/api/pair/manual" || path == "/api/pair/confirm" || path == "/api/app/apk"
             || path == "/api/wake/macs" || path.StartsWithSegments("/api/phone/battery"));
     }
 

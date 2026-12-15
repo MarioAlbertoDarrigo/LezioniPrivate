@@ -1,4 +1,4 @@
-import { $, D, DEFAULT_CFG, LOCALE, cfg, fmtDur, fmtHM, h, en, t, tick, tp, tpv } from '../main.js';
+import { $, D, DEFAULT_CFG, LOCALE, cfg, fmtDur, fmtHM, h, en, isOptionalInternetAllowed, t, tick, tp, tpv } from '../main.js';
 import { W } from '../registry.js';
 import { cached, every, fresh } from './helpers.js';
 
@@ -91,6 +91,10 @@ W.air = {
 
     function loader(lat, lon, location) {
       return every(30 * 60_000, async () => {
+        if (!isOptionalInternetAllowed('https://air-quality-api.open-meteo.com/v1/air-quality')) {
+          if (coordinates === location) clearIndex(t('w.unavailable'));
+          return false;
+        }
         try {
           const d = await cached(`air:${location}`, `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}` +
             '&current=european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto', 30 * 60_000);

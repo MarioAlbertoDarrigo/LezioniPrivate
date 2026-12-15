@@ -28,6 +28,7 @@ public sealed class TrelloMonitorTests : IDisposable
         bool open = false, bool rule = false, string? ruleMatch = null) =>
         JsonSerializer.Serialize(new
         {
+            enableOptionalInternetFeatures = true,
             trello = new { enabled, key, token },
             // the agent keeps one page on, so the widget's page is the second one
             pages = new[]
@@ -274,6 +275,7 @@ public sealed class TrelloMonitorTests : IDisposable
         // two widgets: "on" allows opening, "off" does not; a Smart Stack card is named "stack-id:card-id"
         var json = JsonSerializer.Serialize(new
         {
+            enableOptionalInternetFeatures = true,
             trello = new { enabled = true, key = Key, token = Token },
             pages = new[]
             {

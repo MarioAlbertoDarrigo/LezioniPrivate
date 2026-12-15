@@ -56,4 +56,12 @@
     <string name="bridge_last_failed">Thông báo gần nhất không tới được Mac; nó được giữ hai phút</string>
     <string name="bridge_access_idle">Đã cho phép truy cập thông báo, nhưng Android chưa khởi động trình lắng nghe. Hãy mở lại màn hình này hoặc kiểm tra cài đặt pin của PhoneBox.</string>
     <string name="no_clock_app">Không tìm thấy ứng dụng đồng hồ</string>
+    <string name="licenses_short">Giấy phép</string>
+    <string name="licenses_button">Giấy phép nguồn mở</string>
+    <string name="pair_manual_button">Mã thủ công (IP:cổng + 8 ký tự)</string>
+    <string name="pair_manual_short">Mã thủ công</string>
+    <string name="pair_manual_host_label">Máy chủ / IP và cổng:</string>
+    <string name="pair_manual_code_label">Mã thủ công dùng một lần (8 ký tự, 5 phút, tối đa 5 lần thử):</string>
+    <string name="pair_apk_ci_note">Lưu ý: chưa có bản phát hành công khai; tải APK thử nghiệm từ gói tạo tác CI (GitHub Actions).</string>
+    <string name="pair_sas_message">Hãy kiểm tra xem máy tính có hiển thị mã xác nhận 6 chữ số %1$s cho %2$s (%3$s) trước khi xác nhận.</string>
 </resources>

@@ -22,14 +22,13 @@ test('saving the white theme applies a high-contrast palette and preserves the a
   expect(palette).toEqual(['#404040', '#999', 'rgb(18, 92, 133)']);
 });
 
-test('white quota cards use contrasting arcs and labels', async ({ page }) => {
+test('white theme cards use high-contrast labels and meters', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.goto('/panel/style.css');
   await page.evaluate(() => {
     localStorage.setItem('pb-demo-config', JSON.stringify({
       night: { enabled: false }, shortcuts: [], display: { theme: 'white' },
       pages: [{ id: 'contrast', title: 'Contrast', widgets: [
-        { id: 'quotas', type: 'quotas', x: 0, y: 0, w: 8, h: 6, options: { providers: ['codex'] } },
         { id: 'stat', type: 'stat', x: 8, y: 0, w: 4, h: 2, options: { metric: 'cpu' } },
         { id: 'chart', type: 'chart', x: 8, y: 2, w: 4, h: 2, options: { metric: 'cpu' } },
         { id: 'meters', type: 'meters', x: 8, y: 4, w: 4, h: 2, options: {} }
@@ -37,26 +36,6 @@ test('white quota cards use contrasting arcs and labels', async ({ page }) => {
     }));
   });
   await page.goto('/panel/');
-  await expect(page.locator('.w-quotas')).toHaveCount(1);
-  await page.evaluate(async () => {
-    const { D, emit } = await import('/panel/main.js');
-    D.quotas = { providers: [{
-      id: 'codex', name: 'Codex', plan: 'Plus',
-      limits: [{ label: 'Weekly', percent: 24, resetsAt: Date.now() + 3600000, windowSec: 7200 }]
-    }] };
-    emit('quotas');
-  });
-
-  await expect(page.locator('.q-plan')).toHaveCSS('color', 'rgb(0, 0, 0)');
-  await expect(page.locator('.q-left')).toHaveCSS('color', 'rgb(23, 97, 58)');
-  await expect(page.locator('.q-pace.calm')).toHaveCSS('color', 'rgb(23, 97, 58)');
-  await expect(page.locator('.q-dial .bg')).toHaveCSS('stroke', 'rgb(153, 153, 153)');
-  await expect(page.locator('.q-dial .bg')).toHaveCSS('stroke-width', '6px');
-  await expect(page.locator('.q-dial .fg')).toHaveCSS('stroke-width', '9px');
-  await expect(page.locator('.q-dial .fg')).toHaveCSS('stroke', 'rgb(22, 22, 22)');
-  await expect(page.locator('.q-dial .fg')).toHaveCSS('filter', 'none');
-  await expect(page.locator('.q-dial .pace-outline')).toHaveCSS('stroke', 'rgb(0, 0, 0)');
-  await expect(page.locator('.q-dial .pace')).toHaveCSS('stroke', 'rgb(255, 255, 255)');
   await expect(page.locator('.t-label')).toHaveCSS('color', 'rgb(0, 0, 0)');
   await expect(page.locator('.w-chart .s-label')).toHaveCSS('color', 'rgb(0, 0, 0)');
   await expect(page.locator('.w-meters .track').first()).toHaveCSS('background-color', 'rgb(211, 211, 211)');

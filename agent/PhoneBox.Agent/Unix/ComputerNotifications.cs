@@ -33,6 +33,7 @@ public sealed class ComputerNotifications : IHostedService, IDisposable
     private readonly List<string> _lineBuffer = [];
     private CancellationTokenSource? _stop;
     private Task? _worker;
+    private volatile bool _disposed;
     private long _droppedCount;
     private long _seenVersion = long.MinValue;
 
@@ -46,6 +47,7 @@ public sealed class ComputerNotifications : IHostedService, IDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        if (_disposed) return Task.CompletedTask;
         _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _worker = Task.Run(WorkerAsync);
         // Start listener only if enabled with apps to allow - respects privacy guarantee
@@ -55,21 +57,27 @@ public sealed class ComputerNotifications : IHostedService, IDisposable
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        _stop?.Cancel();
-        _listener?.Stop();
+        try { _stop?.Cancel(); } catch (ObjectDisposedException) { }
+        try { _listener?.Stop(); } catch (ObjectDisposedException) { }
         // the worker may be stuck reading an icon on a stalled mount: shutdown does not wait for it past its own deadline
         if (_worker is not null)
-            try { await _worker.WaitAsync(cancellationToken); } catch (OperationCanceledException) { }
+            try { await _worker.WaitAsync(cancellationToken); } catch (OperationCanceledException) { } catch (ObjectDisposedException) { }
         // and a worker that was past its check when the stop came may have started the listener again
-        _listener?.Stop();
+        try { _listener?.Stop(); } catch (ObjectDisposedException) { }
     }
 
     private async Task WorkerAsync()
     {
         var delay = TimeSpan.FromMilliseconds(SwitchCheckMs);
+        var stop = _stop;
+        if (stop is null) return;
+        CancellationToken token;
+        try { token = stop.Token; }
+        catch (ObjectDisposedException) { return; }
+
         try
         {
-            while (!_stop?.Token.IsCancellationRequested == true)
+            while (!_disposed && !token.IsCancellationRequested)
             {
                 // any save since the last check may have turned mirroring off and on again in between: what was read
                 // before it is dropped, so a notification read while off is never sent once it is on again
@@ -93,10 +101,11 @@ public sealed class ComputerNotifications : IHostedService, IDisposable
                     Discard();
                 }
 
-                await Task.Delay(delay, _stop?.Token ?? CancellationToken.None);
+                await Task.Delay(delay, token);
             }
         }
         catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
         catch (Exception ex)
         {
             _log.LogWarning("ComputerNotifications worker error: {Type}", ex.GetType().Name);
@@ -123,7 +132,7 @@ public sealed class ComputerNotifications : IHostedService, IDisposable
 
     private void EnsureListenerRunning()
     {
-        if (_listener is null) return;
+        if (_disposed || _listener is null) return;
         if (!_listener.IsRunning) _listener.Start();
     }
 
@@ -398,9 +407,11 @@ public sealed class ComputerNotifications : IHostedService, IDisposable
 
     public void Dispose()
     {
-        _stop?.Cancel();
-        _stop?.Dispose();
-        _listener?.Dispose();
+        _disposed = true;
+        var stop = Interlocked.Exchange(ref _stop, null);
+        try { stop?.Cancel(); } catch (ObjectDisposedException) { }
+        try { stop?.Dispose(); } catch (ObjectDisposedException) { }
+        try { _listener?.Dispose(); } catch (ObjectDisposedException) { }
     }
 
     private sealed class BurstWindow

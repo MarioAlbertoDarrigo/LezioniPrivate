@@ -386,7 +386,7 @@ public sealed class ShortcutValueTests : IDisposable
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var sc = Seek("--title \"a b\" {value} --x", cmd: script, step: 0.5);
         sc.Cwd = _dir;
-        Assert.Equal(200, Status(Program.RunShortcutForPhone(new AgentConfig { Shortcuts = [sc] }, sc.Id, NullLogger.Instance, _push, _audio, value: "37.50", gate: new ValueRateGate())));
+        Assert.Equal(200, Status(Program.RunShortcutForPhone(new AgentConfig { Shortcuts = [sc] }, sc.Id, NullLogger.Instance, _push, _audio, value: "37.50", gate: new ValueRateGate(), userGate: UserCommandGate.CreateTestApprovedGate())));
         // the script writes one argument at a time: wait for its "done" file, then read the complete record
         var done = Path.Combine(_dir, "done");
         for (var i = 0; i < 200 && !File.Exists(done); i++) await Task.Delay(25);
@@ -440,9 +440,9 @@ public sealed class ShortcutValueTests : IDisposable
     }
 
     [Fact]
-    public void AnUnknownKeyWithAValueGetsTheUsualGenericError()
+    public void AnUnknownKeyWithAValueIsRefusedWithClientError()
     {
-        Assert.Equal(500, Status(Program.RunShortcutForPhone(new AgentConfig(), "nope", NullLogger.Instance, _push, _audio, value: "5")));
+        Assert.Equal(StatusCodes.Status403Forbidden, Status(Program.RunShortcutForPhone(new AgentConfig(), "nope", NullLogger.Instance, _push, _audio, value: "5")));
     }
 
     // ---------------------------------------------------------------- at most 4 a second

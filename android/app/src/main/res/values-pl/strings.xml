@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">Ostatnie powiadomienie nie dotarło na Maca; jest przechowywane przez dwie minuty</string>
     <string name="bridge_access_idle">Dostęp do powiadomień jest dozwolony, ale Android nie uruchomił jeszcze nasłuchu. Otwórz ten ekran ponownie lub sprawdź ustawienie baterii PhoneBox.</string>
     <string name="no_clock_app">Nie znaleziono aplikacji zegara</string>
+    <string name="licenses_short">Licencje</string>
+    <string name="licenses_button">Licencje open source</string>
+    <string name="pair_manual_button">Kod ręczny (IP:port + 8 znaków)</string>
+    <string name="pair_manual_short">Kod ręczny</string>
+    <string name="pair_manual_host_label">Host / IP i port:</string>
+    <string name="pair_manual_code_label">Jednorazowy kod ręczny (8 znaków, 5 min, maks. 5 prób):</string>
+    <string name="pair_apk_ci_note">Uwaga: nie ma jeszcze publicznych wydań; pobierz testowy plik APK z artefaktów CI (GitHub Actions).</string>
+    <string name="pair_sas_message">Sprawdź, czy komputer wyświetla 6-cyfrowy kod potwierdzenia %1$s dla %2$s (%3$s) przed potwierdzeniem.</string>
 </resources>

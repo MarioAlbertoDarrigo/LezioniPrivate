@@ -60,7 +60,8 @@ public sealed class DeckProfile
     public Dictionary<string, string> Defaults { get; set; } = [];
 }
 public sealed record DeckLevel(string Kind, string Id, int Volume, bool Muted);
-public sealed record DeckItem(string Id, string Name, string Kind, string? State = null, bool Available = true, string? Rev = null);
+public sealed record DeckItem(string Id, string Name, string Kind, string? State = null, bool Available = true, string? Rev = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Confirm = false);
 public sealed record DeckDevice(string Id, string Name, string Direction, bool Default, int Volume, bool Muted,
     double Peak, int Channels, bool CanControl = true, IReadOnlyList<int>? ChannelVolumes = null);
 public sealed record DeckSession(string Id, string Name, int Pid, string DeviceId, int Volume, bool Muted, double Peak,
@@ -70,11 +71,18 @@ public sealed record DeckAudio(bool Available, string? Error, IReadOnlyList<Deck
 public sealed record DeckMedia(string Id, string Name, string Title, bool Playing, long Position, long Duration,
     bool CanSeek, bool CanShuffle, bool CanRepeat, bool Shuffle, string Repeat);
 public sealed record DeckMonitor(string Id, string Name, int? Brightness, int Width, int Height, int Hz);
+public sealed record SkippedProfileItem(
+    [property: System.Text.Json.Serialization.JsonPropertyName("id")] string Id,
+    [property: System.Text.Json.Serialization.JsonPropertyName("label")] string Label);
+
 /// <summary>A control's answer. <see cref="Mics"/> and <see cref="Camera"/> are set only by "mics-camera-off" (and
 /// <see cref="Mics"/> by "mics-on"), so the phone can say in its own language what happened to each.</summary>
 public sealed record DeckResult(bool Ok, string? Error = null, string? Lease = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Mics = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Camera = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Camera = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Reason = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("skippedConfirmationItems"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SkippedProfileItem>? SkippedConfirmationItems = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("skipped"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SkippedProfileItem>? Skipped = null);
 public sealed record DeckAudioPacket(int Rate, int Channels, int Bits, string Encoding, string? Data);
 
 internal interface IDeckNative : IDisposable

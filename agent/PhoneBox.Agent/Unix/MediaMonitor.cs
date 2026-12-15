@@ -18,13 +18,7 @@ public sealed class MediaMonitor : BackgroundService
     private static readonly TimeSpan ArtDeadline = TimeSpan.FromSeconds(5);
     private static readonly HttpClient Http = CreatePublicHttpClient();
     // A user can trust one origin. A redirect from it must not inherit that trust.
-    private static readonly HttpClient TrustedArtHttp = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseProxy = false,
-        ConnectTimeout = TimeSpan.FromSeconds(4),
-    });
+    private static readonly HttpClient TrustedArtHttp = NetworkGuard.CreateHttpClient(() => true, connectTimeout: TimeSpan.FromSeconds(4));
     private readonly SemaphoreSlim _pollGate = new(1, 1);
     /// <summary>What the phone sees and, on Linux, the player it came from, published together: a control reads both
     /// from one value, so it can't pair one player's snapshot with another player that a poll just switched to.</summary>
@@ -818,16 +812,10 @@ public sealed class MediaMonitor : BackgroundService
 
     private static HttpClient CreatePublicHttpClient()
     {
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 3,
-            UseCookies = false,
-            UseProxy = false,
-            ConnectTimeout = TimeSpan.FromSeconds(4),
-            ConnectCallback = async (ctx, token) =>
+        var handler = NetworkGuard.CreateCustomSocketsHttpHandler(
+            connectCallback: async (ctx, token) =>
             {
-                var addresses = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, token);
+                var addresses = await NetworkGuard.CurrentResolver(ctx.DnsEndPoint.Host, token);
                 var publicIps = addresses.Where(WidgetFeedProxy.IsPublicAddress)
                     .OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)
                     .ToArray();
@@ -836,19 +824,19 @@ public sealed class MediaMonitor : BackgroundService
                 Exception? last = null;
                 foreach (var ip in publicIps)
                 {
-                    var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    var socket = NetworkGuard.CreateRawSocket(ip.AddressFamily);
                     try
                     {
                         await socket.ConnectAsync(new IPEndPoint(ip, ctx.DnsEndPoint.Port), token);
-                        return new NetworkStream(socket, ownsSocket: true);
+                        return NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { socket.Dispose(); throw; }
                     catch (Exception ex) { socket.Dispose(); last = ex; }
                 }
                 throw last ?? new HttpRequestException("Could not connect to cover art host");
             },
-        };
-        return new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(5) };
+            connectTimeout: TimeSpan.FromSeconds(4));
+        return NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(5), disposeHandler: true);
     }
 
     internal static string? SniffImageMime(ReadOnlySpan<byte> bytes)
@@ -987,6 +975,7 @@ public sealed class MediaMonitor : BackgroundService
                 return DecodeDataArt(url);
             if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
             {
+                if (!trusted && _config is not null && !_config.Get().EnableOptionalInternetFeatures) return null;
                 var bytes = await DownloadArt(trusted ? TrustedArtHttp : Http, url, ArtDeadline);
                 return bytes is not null && SniffImageMime(bytes) is { } mime ? new AlbumArt(bytes, mime) : null;
             }

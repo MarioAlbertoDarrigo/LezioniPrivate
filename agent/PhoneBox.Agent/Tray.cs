@@ -150,12 +150,12 @@ public sealed class Tray : IHostedService
 
     private static void OpenUrl(string url)
     {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        try { UserCommandGate.Current.ExecuteApproved("tray", url, UserCommandGate.Current.CreateStartInfo(url, useShellExecute: true)); } catch { }
     }
 
     private static void Open(string app, string path)
     {
-        try { Process.Start(new ProcessStartInfo(app, $"\"{path}\"") { UseShellExecute = true }); } catch { }
+        try { UserCommandGate.Current.ExecuteApproved("tray", app, UserCommandGate.Current.CreateStartInfo(app, $"\"{path}\"", useShellExecute: true)); } catch { }
     }
 
     /// <summary>Adds/removes a Startup-folder shortcut (only when the user clicks the menu item).</summary>
@@ -164,13 +164,15 @@ public sealed class Tray : IHostedService
         try
         {
             if (File.Exists(AppPaths.StartupShortcut)) { File.Delete(AppPaths.StartupShortcut); return; }
-            var shellType = Type.GetTypeFromProgID("WScript.Shell")!;
-            dynamic shell = Activator.CreateInstance(shellType)!;
-            dynamic lnk = shell.CreateShortcut(AppPaths.StartupShortcut);
-            lnk.TargetPath = Environment.ProcessPath;
-            lnk.WorkingDirectory = Path.GetDirectoryName(Environment.ProcessPath);
-            lnk.Description = "PhoneBox agent";
-            lnk.Save();
+            var psi = ToolProcess.CreateLocalStartInfo("powershell.exe");
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-NonInteractive");
+            psi.ArgumentList.Add("-Command");
+            var targetPath = (Environment.ProcessPath ?? "").Replace("'", "''");
+            var workDir = (Path.GetDirectoryName(Environment.ProcessPath) ?? "").Replace("'", "''");
+            var lnkPath = AppPaths.StartupShortcut.Replace("'", "''");
+            psi.ArgumentList.Add($"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnkPath}');$s.TargetPath='{targetPath}';$s.WorkingDirectory='{workDir}';$s.Description='PhoneBox agent';$s.Save()");
+            ToolProcess.RunAsync(psi, TimeSpan.FromSeconds(10), CancellationToken.None).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {

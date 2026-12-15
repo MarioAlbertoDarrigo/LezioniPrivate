@@ -115,6 +115,7 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
             var access = usb.Authorize(ctx.Request.Method, ctx.Request.Path, origin, ctx.Request.Headers.Authorization);
             if (access != UsbLink.Access.Allowed)
             {
+                RecordUnauthorized(ctx, config.Get());
                 ctx.Response.StatusCode = access == UsbLink.Access.Unauthorized ? StatusCodes.Status401Unauthorized : StatusCodes.Status403Forbidden;
                 return;
             }
@@ -134,6 +135,7 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
                     BrowserPanel.SecureHeaders(ctx.Response);
                     if (verdict == BrowserPanel.Verdict.Denied)
                     {
+                        RecordUnauthorized(ctx, config.Get());
                         ctx.Response.StatusCode = status;
                         return;
                     }
@@ -149,6 +151,7 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
                 ctx.Request.Headers.Authorization, ctx.Request.Query["token"]);
             if (access == Lan.LanAccess.Denied)
             {
+                RecordUnauthorized(ctx, config.Get());
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
@@ -205,7 +208,22 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
                 return;
             }
             else if (ctx.Connection.LocalPort == usb.Port)
+            {
+                var knownForKey = usb.DevicesOf(ctx.Request.Headers.Authorization);
+                if (knownForKey.Count > 0 && !knownForKey.Contains(deviceId!, StringComparer.Ordinal))
+                {
+                    RecordUnauthorized(ctx, config.Get());
+                    ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
                 usb.RememberDevice(ctx.Request.Headers.Authorization, deviceId!);
+                SecurityRejectionLog.BindAuthenticatedSession(ctx.Request.Headers.Authorization.ToString(), deviceId!);
+                ctx.Items["PhoneBox.AuthenticatedDevice"] = deviceId!;
+            }
+            else
+            {
+                SecurityRejectionLog.BindAuthenticatedSession(ctx.Request.Headers.Authorization.ToString(), deviceId!);
+            }
         }
         // any request from the app shows the phone is there, not only a state poll: an app on the live stream polls
         // nothing, and a stream that is not yet (or no longer) open must not hide the phone from a permission prompt (#497)
@@ -226,5 +244,12 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
         // only the panel may be framed, and only by the settings page itself (the live preview)
         ctx.Response.Headers["X-Frame-Options"] = ctx.Request.Path.StartsWithSegments("/panel") ? "SAMEORIGIN" : "DENY";
         await next();
+    }
+
+    private static void RecordUnauthorized(HttpContext ctx, AgentConfig cfg)
+    {
+        var (ip, device) = SecurityRejectionLog.CallerOf(ctx);
+        var secLog = SecurityRejectionLog.Current.Value ?? new SecurityRejectionLog(AppPaths.ResolveSecurityLogPath(cfg.SecurityLogPath));
+        secLog.Record(ctx.Request.Path.Value ?? "/", SecurityRejectionLog.MissingOrInvalidToken, ip, device, cfg, SecurityRejectionLog.UnauthorizedRequest);
     }
 }

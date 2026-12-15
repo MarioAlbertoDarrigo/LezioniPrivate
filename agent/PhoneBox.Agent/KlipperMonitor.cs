@@ -226,7 +226,7 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
     internal TimeSpan MetadataRetry { get; init; } = TimeSpan.FromSeconds(30);
     internal TimeSpan MetadataRetryMax { get; init; } = TimeSpan.FromMinutes(5);
 
-    private static readonly HttpClient Http = NewClient(Dns.GetHostAddressesAsync);
+    private static readonly HttpClient Http = NewClient(NetworkGuard.DefaultDnsResolveAsync);
 
     /// <summary>The client the monitor asks printers with; a test passes one with its own resolver.</summary>
     internal HttpClient Client { get; init; } = Http;
@@ -237,32 +237,42 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
     /// </summary>
     internal static async Task<List<IPAddress>> LocalAddressesAsync(string host, Func<string, CancellationToken, Task<IPAddress[]>> resolve, CancellationToken ct)
     {
-        var addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await resolve(host, ct);
-        var local = addresses.Where(KlipperConfig.IsLocal).ToList();
-        return local.Count > 0 ? local : throw new NotLocalException();
+        try
+        {
+            if (NetworkGuard.TryParseCanonicalIp(host, out var literal, out var isAmbiguous) && !isAmbiguous)
+            {
+                if (!KlipperConfig.IsLocal(literal!)) throw new NotLocalException();
+                return [literal!.IsIPv4MappedToIPv6 ? literal.MapToIPv4() : literal];
+            }
+            if (isAmbiguous) throw new NotLocalException();
+            if (resolve == NetworkGuard.DefaultDnsResolveAsync && !NetworkGuard.IsPrivateOrLanHost(host))
+                throw new NotLocalException();
+            var addresses = await (resolve == NetworkGuard.DefaultDnsResolveAsync ? NetworkGuard.CurrentResolver(host, ct) : resolve(host, ct));
+            if (addresses.Length == 0 || addresses.Any(a => !KlipperConfig.IsLocal(a)))
+                throw new NotLocalException();
+            return addresses.Select(a => a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a).ToList();
+        }
+        catch (NetworkGuard.NotLocalException)
+        {
+            throw new NotLocalException();
+        }
     }
 
     internal static HttpClient NewClient(Func<string, CancellationToken, Task<IPAddress[]>> resolve)
     {
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            UseProxy = false,
-            ConnectTimeout = TimeSpan.FromSeconds(4),
-            // the printer is on the local network: a name that resolves to no local address is refused before anything is
-            // sent. Its local addresses are tried in turn (an unreachable IPv6 one before the IPv4 one that answers), all
-            // within ConnectTimeout
-            ConnectCallback = async (ctx, token) =>
+        var handler = NetworkGuard.CreateCustomSocketsHttpHandler(
+            connectCallback: async (ctx, token) =>
             {
                 var local = await LocalAddressesAsync(ctx.DnsEndPoint.Host, resolve, token);
                 for (var i = 0; ; i++)
                 {
-                    var socket = new Socket(local[i].AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    var ep = new IPEndPoint(local[i], ctx.DnsEndPoint.Port);
+                    var socket = NetworkGuard.CreateRawSocket(local[i].AddressFamily);
                     try
                     {
-                        await socket.ConnectAsync(new IPEndPoint(local[i], ctx.DnsEndPoint.Port), token);
-                        return new NetworkStream(socket, ownsSocket: true);
+                        NetworkGuard.RecordSocketConnect(ep);
+                        await socket.ConnectAsync(ep, token);
+                        return NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
                     }
                     catch (SocketException) when (i < local.Count - 1)
                     {
@@ -275,13 +285,14 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
                     }
                 }
             },
-        };
-        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = MaxBodyBytes };
+            connectTimeout: TimeSpan.FromSeconds(4),
+            decompression: DecompressionMethods.None);
+        var http = NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(6), maxResponseBufferBytes: MaxBodyBytes);
         http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
         return http;
     }
 
-    internal sealed class NotLocalException() : IOException("not a local address");
+    internal sealed class NotLocalException() : NetworkGuard.NotLocalException("not a local address");
 
     /// <summary>The widget's answer: every printer in the settings, in their order.</summary>
     public IReadOnlyList<KlipperPrinterStatus> Snapshot() => Snapshot(config.Get().Klipper);

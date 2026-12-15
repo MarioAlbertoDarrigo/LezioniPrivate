@@ -15,17 +15,17 @@ class PairingClipboardTest {
     private val fingerprint = "ab12cd34" + "ef".repeat(28)
     private val code = "A1b2C3d4E5f6G7h8"
 
-    /** What the computer copies (PairingCodes.Link in the agent): the QR code's link. */
+    /** What the computer copies (PairingCodes.Link in the agent): the QR code's local link. */
     private fun link(
-        host: String = "ersinkoc.github.io/phonebox/pair/",
-        scheme: String = "https",
+        host: String = "pair",
+        scheme: String = "phonebox",
         version: String = "1",
         fp: String = fingerprint,
         port: String = "8766",
         hosts: String = "192.168.0.222,100.101.102.103",
         c: String? = code,
         pc: String = "Desk%20PC",
-    ) = "$scheme://$host#v=$version&pc=$pc&fp=$fp&port=$port&h=$hosts" + (if (c == null) "" else "&c=$c")
+    ) = "$scheme://$host?v=$version&pc=$pc&fp=$fp&port=$port&h=$hosts" + (if (c == null) "" else "&c=$c")
 
     private fun asLink(text: CharSequence?): AgentLink.PairLink {
         val result = PairingClipboard.accept(text)
@@ -99,11 +99,12 @@ class PairingClipboardTest {
             link(port = "0"), link(port = "70000"), link(port = "x"),
             link(hosts = ""), link(hosts = "8.8.8.8"), link(hosts = "evil.example.com"), // only private and Tailscale addresses
             link(version = "2"),
-            link(scheme = "http"), // not the QR code's https link
+            link(scheme = "http"), // not the phonebox:// link
+            link(scheme = "https", host = "ersinkoc.github.io/phonebox/pair/"), // external web host is refused
             link(host = "evil.example.com/phonebox/pair/"), // a look-alike page
-            link(host = "ersinkoc.github.io/other/"),
-            link(scheme = "https").substringBefore('#'), // without its data
-            link().replace('#', '?'), // the data is in the fragment only
+            link(host = "other"),
+            link().substringBefore('?'), // without its data
+            "phonebox://pair?v=1&pc=Desk&fp=$fingerprint&port=8766&h=192.168.0.222#c=$code", // mixed query and fragment
         )
         for (text in refused) assertSame(text, PairingClipboard.Result.NotALink, PairingClipboard.accept(text))
     }

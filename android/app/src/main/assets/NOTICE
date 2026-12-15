@@ -1,0 +1,41 @@
+PhoneBox
+========
+
+Copyright (c) Ersin KOÇ (https://github.com/ersinkoc/phonebox)
+Copyright (c) 2026 Ersin KOÇ
+Copyright (c) 2026 Mario Alberto D'Arrigo
+
+Questo progetto è un fork e lavoro derivato di PhoneBox (https://github.com/ersinkoc/phonebox,
+importato da `upstream/main` al commit `46f72ad2d6a7ddf9514c988037e67589b6cc795b`, ovvero il tag
+`v0.11.2` [`1296f89eeb2fc1136b3eaf543f09d3a765387662`] più 2 commit successivi), originariamente
+sviluppato da Ersin KOÇ e rilasciato sotto licenza MIT.
+
+Il testo integrale della licenza MIT originale ("Copyright (c) 2026 Ersin KOÇ") è conservato
+senza modifiche nel file `LICENSE` nella radice di questo repository.
+
+--------------------------------------------------------------------------------
+Inclusione nelle build distribuite e schermate Licenze
+--------------------------------------------------------------------------------
+
+In conformità ai termini della licenza MIT ("The above copyright notice and this permission
+notice shall be included in all copies or substantial portions of the Software"):
+
+1. Build e Installer dell'Agent Desktop (macOS `.app`/`.dmg`, archivi `.tar.gz`/`.zip`, installer Windows `.exe`):
+   - I file `LICENSE` e `NOTICE` sono inclusi accanto a `THIRD-PARTY-NOTICES.txt` nella directory di
+     output e pubblicazione dell'agent (`agent/PhoneBox.Agent/PhoneBox.Agent.csproj`), nella cartella
+     `PhoneBox.app/Contents/Resources/` su macOS (`tools/make-macos-dmg.sh`) e negli archivi/installer
+     multipiattaforma (`scripts/build.sh`, `scripts/build.ps1`, `scripts/install.sh`, `scripts/install.ps1`,
+     `tools/make-windows-installer.ps1`, `packaging/windows/PhoneBox.iss`).
+   - I testi completi di `LICENSE`, `NOTICE` e `THIRD-PARTY-NOTICES.txt` sono inoltre incorporati come
+     risorse embedded nell'eseguibile e consultabili tramite `GET /api/licenses` e il pulsante
+     "Licenze open source" nella pagina Impostazioni desktop (`http://127.0.0.1:8765`).
+
+2. Applicazione Android (APK per Android 5.0+ API 21 ed Emulatore Android):
+   - I file `LICENSE` e `NOTICE` sono sincronizzati automaticamente in `android/app/src/main/assets/`
+     durante il build Gradle (`syncRootLicenses` in `android/app/build.gradle.kts`) e sono consultabili
+     nella schermata nativa **"Licenze open source"** (`MainActivity.kt`) e nel pannello web (`index.html` / `main.js`),
+     mostrando:
+     * L'avviso di copyright originale (`Copyright (c) Ersin KOÇ` / `Copyright (c) 2026 Ersin KOÇ`).
+     * L'avviso di copyright per i contributi e le personalizzazioni del fork
+       (`Copyright (c) 2026 Mario Alberto D'Arrigo`).
+     * Il testo integrale della licenza MIT e le licenze dei componenti open source utilizzati.

@@ -23,6 +23,7 @@ public sealed class StockIntegrationTests : IDisposable
     public async Task ChartRequestsOutsideTheWatchlistDoNotReachTheFeed()
     {
         var store = new ConfigStore(Path.Combine(_root, "config.json"));
+        Assert.Null(store.Save("""{"enableOptionalInternetFeatures":true}"""));
         var stocks = new StockService(store, NullLogger<StockService>.Instance);
         var rejected = await stocks.MinutesAsync("sh000001");
         Assert.Null(rejected.Points);
@@ -33,7 +34,7 @@ public sealed class StockIntegrationTests : IDisposable
     public void PartialRefreshRetainsPreviousQuoteAndRejectsInvalidPrices()
     {
         var store = new ConfigStore(Path.Combine(_root, "config.json"));
-        Assert.Null(store.Save("""{"stocks":["sh000001","hk00700"]}"""));
+        Assert.Null(store.Save("""{"enableOptionalInternetFeatures":true,"stocks":["sh000001","hk00700"]}"""));
         using var feed = new QuoteFeed();
         using var http = new HttpClient(feed);
         var stocks = new StockService(store, NullLogger<StockService>.Instance, http);
@@ -43,7 +44,7 @@ public sealed class StockIntegrationTests : IDisposable
         Assert.Equal(2, first.Quotes.Count);
         Assert.Null(first.Error);
 
-        Assert.Null(store.Save("""{"stocks":["sh000001","hk00700","usaapl"]}"""));
+        Assert.Null(store.Save("""{"enableOptionalInternetFeatures":true,"stocks":["sh000001","hk00700","usaapl"]}"""));
         feed.Body = Quote("sh000001", "3377.25") + Quote("usAAPL", "0");
         var partial = stocks.Snapshot();
         Assert.Equal("incomplete quotes", partial.Error);
@@ -57,7 +58,7 @@ public sealed class StockIntegrationTests : IDisposable
     public void QuotesCarryEnglishNamesForUsAndHongKongSymbols()
     {
         var store = new ConfigStore(Path.Combine(_root, "config.json"));
-        Assert.Null(store.Save("""{"stocks":["usaapl","hk00700","sh000001"]}"""));
+        Assert.Null(store.Save("""{"enableOptionalInternetFeatures":true,"stocks":["usaapl","hk00700","sh000001"]}"""));
         using var feed = new QuoteFeed
         {
             Body = Quote("usAAPL", "355.58", "苹果", "Apple Inc.")
@@ -101,7 +102,7 @@ public sealed class StockIntegrationTests : IDisposable
     public async Task MinuteDataDropsInvalidPricesAndRejectsAnEmptySeries()
     {
         var store = new ConfigStore(Path.Combine(_root, "config.json"));
-        Assert.Null(store.Save("""{"stocks":["sh000001","hk00700"]}"""));
+        Assert.Null(store.Save("""{"enableOptionalInternetFeatures":true,"stocks":["sh000001","hk00700"]}"""));
         using var feed = new QuoteFeed
         {
             Body = """
@@ -126,7 +127,7 @@ public sealed class StockIntegrationTests : IDisposable
     public async Task UsChartUsesTheFullSessionFeedWithTheProviderTickerCasing()
     {
         var store = new ConfigStore(Path.Combine(_root, "config.json"));
-        Assert.Null(store.Save("""{"stocks":["usnvda"]}"""));
+        Assert.Null(store.Save("""{"enableOptionalInternetFeatures":true,"stocks":["usnvda"]}"""));
         using var feed = new QuoteFeed
         {
             Reply = uri => uri.PathAndQuery.EndsWith("/UsMinute/query?code=usNVDA", StringComparison.Ordinal)

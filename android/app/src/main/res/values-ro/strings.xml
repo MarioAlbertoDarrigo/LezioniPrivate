@@ -54,4 +54,12 @@
     <string name="bridge_pair_again">Mac-ul nu mai recunoaște acest telefon: conectează-l o dată prin USB sau asociază-l din nou.</string>
     <string name="bridge_send_unknown">Niciun răspuns de la Mac: textul poate să fi ajuns. Verifică pe Mac înainte de a-l trimite din nou.</string>
     <string name="no_clock_app">Nu s-a găsit nicio aplicație de ceas</string>
+    <string name="licenses_short">Licențe</string>
+    <string name="licenses_button">Licențe open-source</string>
+    <string name="pair_manual_button">Cod manual (IP:port + 8 caractere)</string>
+    <string name="pair_manual_short">Cod manual</string>
+    <string name="pair_manual_host_label">Gazdă / IP și port:</string>
+    <string name="pair_manual_code_label">Cod manual de unică folosință (8 caractere, 5 min, max. 5 încercări):</string>
+    <string name="pair_apk_ci_note">Notă: nu există încă versiuni publice; descărcați APK-ul de test din artefactele CI (GitHub Actions).</string>
+    <string name="pair_sas_message">Verificați că pe computer este afișat codul de confirmare din 6 cifre %1$s pentru %2$s (%3$s) înainte de a confirma.</string>
 </resources>

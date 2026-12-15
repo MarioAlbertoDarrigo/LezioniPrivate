@@ -61,4 +61,12 @@
     <string name="bridge_pair_again">The Mac no longer knows this phone: connect it by USB once, or pair again.</string>
     <string name="bridge_send_unknown">No answer from the Mac: the text may have arrived. Check on the Mac before sending it again.</string>
     <string name="no_clock_app">No clock app found</string>
+    <string name="licenses_short">Licenses</string>
+    <string name="licenses_button">Open-source licenses</string>
+    <string name="pair_manual_button">Manual code (IP:port + 8 chars)</string>
+    <string name="pair_manual_short">Manual code</string>
+    <string name="pair_manual_host_label">Agent host / IP and port:</string>
+    <string name="pair_manual_code_label">One-time manual code (8 chars, 5 min TTL, max 5 tries):</string>
+    <string name="pair_apk_ci_note">Note: no public releases are published yet; download the test APK from the GitHub Actions CI artifacts.</string>
+    <string name="pair_sas_message">Check that the computer shows the 6-digit confirmation code %1$s for %2$s (%3$s) before confirming.</string>
 </resources>

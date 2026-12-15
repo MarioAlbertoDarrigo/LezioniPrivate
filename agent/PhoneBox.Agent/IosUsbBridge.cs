@@ -122,7 +122,7 @@ public sealed class IosUsbBridge : BackgroundService
         if (!_config.Get().Lan.Enabled) return;
         Volatile.Write(ref _preferredDevice, connected.DeviceId);
 
-        using var agent = new TcpClient();
+        using var agent = NetworkGuard.CreateTcpClient();
         using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct);
         connect.CancelAfter(AgentConnectTimeout);
         await agent.ConnectAsync(IPAddress.Loopback, targetPort, connect.Token);
@@ -145,7 +145,7 @@ public sealed class IosUsbBridge : BackgroundService
         using (var discovery = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             discovery.CancelAfter(HandshakeTimeout);
-            using var mux = new NetworkStream(await connect(discovery.Token), ownsSocket: true);
+            using var mux = NetworkGuard.WrapNetworkStream(await connect(discovery.Token), ownsSocket: true);
             await SendPlistAsync(mux, ListDevicesXml, tag: 1, discovery.Token);
             if (await ReadMessageAsync(mux, discovery.Token) is not { Type: 8 } list) return null;
             candidates = UsbDevices(Encoding.UTF8.GetString(list.Payload));
@@ -160,7 +160,7 @@ public sealed class IosUsbBridge : BackgroundService
             NetworkStream? phone = null;
             try
             {
-                phone = new NetworkStream(await connect(handshake.Token), ownsSocket: true);
+                phone = NetworkGuard.WrapNetworkStream(await connect(handshake.Token), ownsSocket: true);
                 await SendPlistAsync(phone, ConnectPlist(deviceId), tag: 2, handshake.Token);
                 if (!ConnectSucceeded(await ReadMessageAsync(phone, handshake.Token))) continue;
                 var challenge = await ReadLineAsync(phone, 256, handshake.Token);
@@ -198,7 +198,7 @@ public sealed class IosUsbBridge : BackgroundService
         Exception? last = null;
         foreach (var path in UsbmuxdSockets)
         {
-            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            var socket = NetworkGuard.CreateUnixDomainSocket();
             try
             {
                 await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
@@ -220,7 +220,7 @@ public sealed class IosUsbBridge : BackgroundService
 
     private static async Task<Socket> ConnectTcpAsync(IPEndPoint endPoint, CancellationToken ct)
     {
-        var socket = new Socket(endPoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        var socket = NetworkGuard.CreateRawSocket(endPoint.AddressFamily, noDelay: false);
         try
         {
             await socket.ConnectAsync(endPoint, ct);

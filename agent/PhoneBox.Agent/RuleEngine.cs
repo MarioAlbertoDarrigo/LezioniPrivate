@@ -10,8 +10,8 @@ namespace PhoneBox.Agent;
 /// marked "while active" undo their effect when the condition ends: the phone goes back to the page it was on and a pushed
 /// value is removed again.
 /// </summary>
-public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonitor sessions, MediaMonitor media, SystemMonitor system,
-    PrivacyMonitor privacy, CalendarMonitor calendar, ObsMonitor obs, QuotaMonitor quotas, GitHubMonitor github, BatteryMonitor batteries,
+public sealed class RuleEngine(ConfigStore config, PushStore push, MediaMonitor media, SystemMonitor system,
+    PrivacyMonitor privacy, CalendarMonitor calendar, ObsMonitor obs, GitHubMonitor github, BatteryMonitor batteries,
     PingMonitor ping, AudioControl audio, ILogger<RuleEngine> log, WebsiteMonitor? websites = null, TrelloMonitor? trello = null, MailMonitor? mail = null) : BackgroundService
 {
     /// <summary>CPU spikes are normal; the CPU rule waits this long unless the rule sets its own "for" time.</summary>
@@ -235,7 +235,7 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
                 if (r.WhileActive && cfgNow.Shortcuts.FirstOrDefault(s => s.Id == r.Shortcut) is { } target
                     && (target.Toggle || target.Cmd == "builtin:mute") && Shortcuts.State(target, push, audio) == true)
                     break;
-                if (Shortcuts.Run(cfgNow, r.Shortcut, log, push, audio) is { } error) log.LogWarning("rule {Id}: {Error}", r.Id, error);
+                if (Shortcuts.RunAutomated(cfgNow, r.Shortcut, log, "rule:" + r.Id, push, audio) is { } error) log.LogWarning("rule {Id}: {Error}", r.Id, error);
                 break;
             case "night":
                 // no event: the phone shows the night screen while the rule is in its active list and goes back when
@@ -258,7 +258,7 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             // only the last one to end switches it off
             if (_states.Values.Any(o => !ReferenceEquals(o.Rule, r) && o.Active && o.Rule.WhileActive
                     && o.Rule.Then == "shortcut" && o.Rule.Shortcut == r.Shortcut)) return;
-            if (Shortcuts.Run(cfgNow, sc.Id, log, push, audio) is { } error) // a toggle switches back off
+            if (Shortcuts.RunAutomated(cfgNow, sc.Id, log, "rule:" + r.Id, push, audio) is { } error) // a toggle switches back off
                 log.LogWarning("rule {Id}: could not switch {Shortcut} back off: {Error}", r.Id, sc.Id, error);
         }
     }
@@ -299,14 +299,6 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
         var names = match.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         switch (r.When)
         {
-            case "session-waiting":
-            case "session-busy":
-            {
-                var status = r.When == "session-waiting" ? "waiting" : "busy";
-                var s = sessions.Snapshot().FirstOrDefault(s => s.Status == status && (names.Length == 0
-                    || names.Any(n => s.Project.Contains(n, StringComparison.OrdinalIgnoreCase) || s.Tool.Equals(n, StringComparison.OrdinalIgnoreCase))));
-                return s is null ? (false, "") : (true, status == "waiting" ? $"{s.Project}: {s.WaitingFor ?? "needs you"}" : $"{s.Project} is working");
-            }
             case "media-playing":
             {
                 var m = media.Snapshot();
@@ -369,17 +361,6 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             }
             case "time":
                 return InWindow(match, DateTime.Now.TimeOfDay) ? (true, match) : (false, "");
-            case "quota-above":
-            {
-                var limit = r.Value ?? 80;
-                foreach (var q in quotas.Snapshot())
-                {
-                    if (names.Length > 0 && !names.Any(n => q.Id.Contains(n, StringComparison.OrdinalIgnoreCase) || q.Name.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
-                    var hit = q.Limits.Where(l => l.Percent >= limit).OrderByDescending(l => l.Percent).FirstOrDefault();
-                    if (hit is not null) return (true, $"{q.Name} {hit.Label} {hit.Percent:0}%");
-                }
-                return (false, "");
-            }
             case "review-requested":
             {
                 var matching = (github.Snapshot()?.ReviewRequests ?? [])

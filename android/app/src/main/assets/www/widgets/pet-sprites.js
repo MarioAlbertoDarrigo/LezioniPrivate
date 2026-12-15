@@ -25,7 +25,7 @@ const BY_MOOD = {
   idle: ['idle'], happy: ['happy'], love: ['love', 'happy'], surprised: ['surprised', 'alert'], sad: ['sad'],
   angry: ['angry', 'sad'], sleepy: ['sleeping'], focused: ['thinking', 'working'], hot: ['hot', 'surprised'], headphones: ['listening'],
 };
-const TOOL = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', gemini: 'Gemini', opencode: 'OpenCode' };
+const TOOL = { cursor: 'Cursor' };
 // the caption for each activity and reason, in English: tp() translates them (locale-zz-pet.js)
 const CAPTION = {
   thinking: 'Thinking…', reading: 'Reading…', searching: 'Searching…', working: 'Working…', testing: 'Testing…',
@@ -151,7 +151,7 @@ export function spritePet(box, { o, page, opts, rawSignals }) {
     anim = anim || first(BY_MOOD[r.mood]) || first(['idle']) || Object.keys(pet.anims)[0];
     let text = reason === 'quota-high' ? quotaText() : tp((act && CAPTION[act]) || CAPTION[reason] || '');
     // which AI it is, when it is not Claude Code
-    if (act && r.act.tool && r.act.tool !== 'claude') text = `${TOOL[r.act.tool] || r.act.tool}: ${text}`;
+    if (act && r.act.tool) text = `${TOOL[r.act.tool] || r.act.tool}: ${text}`;
     return [anim, caption ? text : ''];
   };
 

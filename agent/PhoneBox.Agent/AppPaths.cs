@@ -28,6 +28,16 @@ public static class AppPaths
 
     public static readonly string ConfigPath = Path.Combine(ConfigDir, "config.json");
     public static readonly string LogPath = Path.Combine(LocalDir, "agent.log");
+    public static readonly string LogsDir = Path.Combine(LocalDir, "logs");
+    public static readonly string SecurityRejectionsPath = Path.Combine(LogsDir, "security-rejections.jsonl");
+
+    public static string ResolveSecurityLogPath(string? configuredPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath)) return configuredPath.Trim();
+        if (Environment.GetEnvironmentVariable("PHONEBOX_SECURITY_LOG_PATH") is { Length: > 0 } envPath && !string.IsNullOrWhiteSpace(envPath))
+            return envPath.Trim();
+        return SecurityRejectionsPath;
+    }
 
     /// <summary>Where install scripts put the agent; self-update only works for this copy.</summary>
     public static readonly string InstallDir = Path.Combine(LocalDir, "app");
@@ -87,6 +97,25 @@ public static class AppPaths
     }
 
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode OwnerDirOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    /// <summary>Creates a directory (and tightens its mode to 0700 on macOS/Linux).</summary>
+    public static void EnsurePrivateDirectory(string directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory)) return;
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(directory);
+            return;
+        }
+        Directory.CreateDirectory(directory, OwnerDirOnly);
+        try
+        {
+            if (File.GetUnixFileMode(directory) != OwnerDirOnly)
+                File.SetUnixFileMode(directory, OwnerDirOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 
     /// <summary>
     /// Tightens the settings file in use and its backup to owner only on macOS/Linux: older versions wrote them with the
@@ -139,6 +168,30 @@ public static class AppPaths
     }
 
     public static Stream? Resource(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+
+    public static string ReadResourceOrFile(string name)
+    {
+        if (Resource(name) is { } stream)
+        {
+            using (stream)
+            using (var reader = new StreamReader(stream, System.Text.Encoding.UTF8))
+                return reader.ReadToEnd();
+        }
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, name),
+            Path.Combine(AppContext.BaseDirectory, "..", "Resources", name),
+        };
+        foreach (var path in candidates)
+        {
+            try { if (File.Exists(path)) return File.ReadAllText(path); } catch { }
+        }
+        return "";
+    }
+
+    public static string ReadLicenseText() => ReadResourceOrFile("LICENSE");
+    public static string ReadNoticeText() => ReadResourceOrFile("NOTICE");
+    public static string ReadThirdPartyNoticesText() => ReadResourceOrFile("THIRD-PARTY-NOTICES.txt");
 
     /// <summary>Neutral working directory for child processes, so they never lock the install folder.</summary>
     public static string NeutralCwd => Path.GetTempPath();

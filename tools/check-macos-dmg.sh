@@ -27,6 +27,8 @@ hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" >/dev/null
 cp -R "$mount/PhoneBox.app" "$work/PhoneBox.app"
 app="$work/PhoneBox.app"
 [ -f "$app/Contents/Resources/PhoneBox.icns" ] || { echo "::error::the app has no icon (Contents/Resources/PhoneBox.icns)"; exit 1; }
+[ -f "$app/Contents/Resources/LICENSE" ] || { echo "::error::LICENSE is missing from Contents/Resources"; exit 1; }
+[ -f "$app/Contents/Resources/NOTICE" ] || { echo "::error::NOTICE is missing from Contents/Resources"; exit 1; }
 [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")" = PhoneBox ] || { echo "::error::Info.plist does not name the icon"; exit 1; }
 codesign --verify --deep --strict --verbose=2 "$app"
 

@@ -1,16 +1,14 @@
-using System.Net.NetworkInformation;
-
 namespace PhoneBox.Agent;
 
 public sealed record PingSnapshot(string Host, double? Ms, double? AvgMs, double LossPct);
 
 /// <summary>
-/// Measures internet latency to <see cref="PingConfig.Host"/> (1.1.1.1 by default) every 5 s; reports the 5-minute
+/// Measures internet latency to <see cref="PingConfig.Host"/> (empty by default) every 5 s; reports the 5-minute
 /// average and packet loss. An empty host turns it off (no packets, no snapshot).
 /// </summary>
 public sealed class PingMonitor(ConfigStore? config = null) : BackgroundService
 {
-    internal const string DefaultHost = "1.1.1.1";
+    internal const string DefaultHost = "";
     private readonly Queue<double?> _samples = new();
     private volatile PingSnapshot? _snap;
     private string? _host;
@@ -25,7 +23,6 @@ public sealed class PingMonitor(ConfigStore? config = null) : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        using var ping = new Ping();
         while (!ct.IsCancellationRequested)
         {
             var host = CurrentHost();
@@ -36,20 +33,18 @@ public sealed class PingMonitor(ConfigStore? config = null) : BackgroundService
                 _samples.Clear();
                 _snap = null;
             }
-            if (!string.IsNullOrEmpty(host)) Sample(await PingOnce(ping, host), host);
+            if (!string.IsNullOrEmpty(host) && NetworkGuard.IsAllowed(config?.Get(), host))
+                Sample(await PingOnce(host, config?.Get(), ct), host);
             await Task.Delay(5000, ct);
         }
     }
 
-    private static async Task<double?> PingOnce(Ping ping, string host)
-    {
-        try
-        {
-            var r = await ping.SendPingAsync(host, 2000);
-            return r.Status == IPStatus.Success ? r.RoundtripTime : null;
-        }
-        catch { return null; }
-    }
+    internal static Task<double?> PingOnce(
+        string host,
+        AgentConfig? cfg = null,
+        CancellationToken ct = default,
+        Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? resolve = null) =>
+        NetworkGuard.SendPingAsync(host, NetworkGuard.IsInternetAllowed(cfg), 2000, resolve, ct);
 
     internal void Sample(double? ms, string host)
     {

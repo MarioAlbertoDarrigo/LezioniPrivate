@@ -241,10 +241,10 @@ internal static class MacMenuBar
     /// <summary>Opens a URL, file or folder with the system's default application.</summary>
     internal static void OpenUrl(string target)
     {
-        var start = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+        var start = UserCommandGate.Current.CreateStartInfo("/usr/bin/open", useShellExecute: false);
         start.ArgumentList.Add(target);
         // open hands the target to Launch Services and returns at once; only the handle is kept, and released here
-        using var _ = Process.Start(start);
+        using var _ = UserCommandGate.Current.ExecuteApproved("mac-menu-bar", target, start);
     }
 
     /// <summary>The status line: a phone over Wi-Fi counts as connected too, as in the settings (#1161).</summary>

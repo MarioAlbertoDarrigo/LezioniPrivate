@@ -1347,7 +1347,8 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "s.cline.shareSessionTitles": "نمایش عنوان جلسه‌های Cline روی گوشی (Cline برای هر جلسه عنوانی می‌نویسد)",
       "s.camera.extensions": "افزونه‌های مرورگر مجاز به فرستادن زبانه (در هر خط یک شناسه)",
       "s.camera.extensionsHint": "خالی است مگر اینکه یکی اضافه کنید. افزونه‌ای که با شناسه‌اش (همان‌طور که chrome://extensions نشان می‌دهد) فهرست شود می‌تواند فقط روی همین رایانه به دوربین‌های زبانه مرورگر تصویر بفرستد و نام آن‌ها را بخواند و کار دیگری نمی‌تواند بکند: نه تنظیمات، نه دوربین‌های دیگر و نه گوشی. فقط افزونه‌ای را فهرست کنید که خودتان نصب کرده‌اید و به آن اعتماد دارید؛ برای بستن راه آن، خطش را پاک کنید.",
-      "s.approvals.confirmHighRiskSecondTap": "تأیید «اجازه» پرخطر با ضربه دوم"
+      "s.approvals.confirmHighRiskSecondTap": "تأیید «اجازه» پرخطر با ضربه دوم",
+      "s.k.confirmTerminalNote": "هر فرمان پایانه یا فایل اجرایی بیرونی همیشه تأیید می‌خواهد (برای آماده‌سازی ضربه بزنید، سپس ظرف ۳۰ ثانیه تأیید کنید)."
     },
     "catalog": {
       "1": "۱",
@@ -2070,9 +2071,6 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "a device battery is below": "باتری یک دستگاه زیر این حد باشد",
       "a pushed value": "یک مقدار ارسالی",
       "always (use the days and hours below)": "همیشه (با روزها و ساعت‌های زیر)",
-      "an AI quota is above": "سهمیه هوش مصنوعی بالاتر از این حد باشد",
-      "an AI session is working": "یک نشست هوش مصنوعی در حال کار باشد",
-      "an AI session needs me": "یک نشست هوش مصنوعی به من نیاز داشته باشد",
       "an app is in front": "برنامه‌ای در پیش‌زمینه باشد",
       "an app is running": "برنامه‌ای در حال اجرا باشد",
       "any (or: claude|codex)": "هرکدام (یا: claude|codex)",
@@ -2112,7 +2110,6 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "⌨️ Terminal": "⌨️ ترمینال",
       "⚙️ Settings": "⚙️ تنظیمات",
       "✂️ Snip": "✂️ برش صفحه",
-      "✳️ Claude needs me → AI page": "✳️ نیاز Claude به من → صفحه هوش مصنوعی",
       "❌ CI failed → notification": "❌ شکست CI → اعلان",
       "➕ Empty rule": "➕ قاعده خالی",
       "🌅 Workday mornings → daily page": "🌅 صبح روزهای کاری → صفحه روزانه",
@@ -2121,7 +2118,6 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "🌙 Screen Off": "🌙 خاموش کردن صفحه",
       "🌡️ Too warm (webhook value)": "🌡️ دمای بیش‌ازحد (مقدار وب‌هوک)",
       "🎧 Spotify": "🎧 Spotify",
-      "🎯 Quota above 80 % → warning": "🎯 سهمیه بالای ۸۰٪ → هشدار",
       "🎵 Music plays → music page": "🎵 پخش موسیقی → صفحه موسیقی",
       "👀 Review requested → work page": "👀 درخواست بازبینی → صفحه کار",
       "💬 Discord": "💬 Discord",
@@ -2543,7 +2539,6 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "{n} idle": "{n} بیکار",
       "{n} finished": "{n} پایان‌یافته",
       "{n} unknown": "{n} نامشخص",
-      "WorkBuddy check": "بررسی WorkBuddy",
       "Hook": "هوک",
       "Agent setting": "تنظیم ایجنت",
       "Last heartbeat": "آخرین تپش",

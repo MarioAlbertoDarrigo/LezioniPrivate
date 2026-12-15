@@ -20,7 +20,7 @@ public sealed class SpotifyControlTests
         {
             Directory.CreateDirectory(DirectoryPath);
             var path = Path.Combine(DirectoryPath,"config.json");
-            var json = JsonSerializer.SerializeToNode(new { controls = new { spotifyClientId = "test-client", spotifyToken = manual ? "manual-token" : null } })!;
+            var json = JsonSerializer.SerializeToNode(new { enableOptionalInternetFeatures = true, controls = new { spotifyClientId = "test-client", spotifyToken = manual ? "manual-token" : null } })!;
             if (library) json["pages"] = LibraryPage();
             // a Spotify queue widget, its Player buttons on or off
             if (buttons is { } on)
@@ -328,18 +328,18 @@ public sealed class SpotifyControlTests
         Assert.True((await spotify.Snapshot(default))["connected"]!.GetValue<bool>());
 
         // Changing clientId invalidates cached snapshot immediately
-        File.WriteAllText(fixture.Config.Path, JsonSerializer.Serialize(new { controls = new { spotifyClientId = "other-client" } }));
+        File.WriteAllText(fixture.Config.Path, JsonSerializer.Serialize(new { enableOptionalInternetFeatures = true, controls = new { spotifyClientId = "other-client" } }));
         File.SetLastWriteTimeUtc(fixture.Config.Path, DateTime.UtcNow.AddMinutes(1));
         Assert.False((await spotify.Snapshot(default))["connected"]!.GetValue<bool>());
 
         // Rate limit lockout is cleared on PKCE Complete, and empty refresh_token="" preserves keep-refresh across refreshes
-        File.WriteAllText(fixture.Config.Path, JsonSerializer.Serialize(new { controls = new { spotifyClientId = "pkce-client", spotifyToken = "temp-tok" } }));
+        File.WriteAllText(fixture.Config.Path, JsonSerializer.Serialize(new { enableOptionalInternetFeatures = true, controls = new { spotifyClientId = "pkce-client", spotifyToken = "temp-tok" } }));
         File.SetLastWriteTimeUtc(fixture.Config.Path, DateTime.UtcNow.AddMinutes(2));
         rateLimit = true;
         Assert.False((await spotify.Snapshot(default))["connected"]!.GetValue<bool>());
         rateLimit = false;
         await spotify.Disconnect(default);
-        File.WriteAllText(fixture.Config.Path, JsonSerializer.Serialize(new { controls = new { spotifyClientId = "pkce-client" } }));
+        File.WriteAllText(fixture.Config.Path, JsonSerializer.Serialize(new { enableOptionalInternetFeatures = true, controls = new { spotifyClientId = "pkce-client" } }));
         File.SetLastWriteTimeUtc(fixture.Config.Path, DateTime.UtcNow.AddMinutes(3));
         var state = QueryHelpers.ParseQuery(new Uri(spotify.Begin()).Query)["state"].ToString();
         Assert.True(await spotify.Complete(state, "code", default));

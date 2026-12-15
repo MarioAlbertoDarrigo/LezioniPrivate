@@ -931,15 +931,15 @@ class AgentLink(private val context: Context) {
             }
 
             /**
-             * Reads https://ersinkoc.github.io/phonebox/pair/#v=1&... (the QR code; the data is in the fragment so it
-             * never reaches a web server) or phonebox://pair?v=1&... (the "Open in PhoneBox" button on that page).
+             * Reads phonebox://pair?v=1&... or phonebox://pair#v=1&... (100% local URI scheme, no external host).
              * Anything malformed returns null.
              */
             fun parse(uri: Uri?): PairLink? {
                 if (uri == null) return null
                 val raw = when {
-                    uri.scheme == "https" && uri.host == "ersinkoc.github.io" && uri.path?.startsWith("/phonebox/pair") == true -> uri.encodedFragment
-                    uri.scheme == "phonebox" && uri.host == "pair" -> uri.encodedQuery
+                    uri.scheme == "phonebox" && uri.host == "pair" && (uri.path.isNullOrEmpty() || uri.path == "/") ->
+                        if (!uri.encodedQuery.isNullOrEmpty() && !uri.encodedFragment.isNullOrEmpty()) null
+                        else uri.encodedQuery ?: uri.encodedFragment
                     else -> null
                 } ?: return null
                 val q = raw.split('&').mapNotNull { part ->
@@ -955,6 +955,247 @@ class AgentLink(private val context: Context) {
                 val pc = q["pc"].orEmpty().filter { it >= ' ' }.take(64).ifBlank { "your computer" }
                 return PairLink(pc, fp, port, hosts, code)
             }
+
+            private val MANUAL_CODE = Regex("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$")
+            private val HEX_64 = Regex("^[0-9a-f]{64}$")
+            const val PBKDF2_ITERATIONS = 100_000
+
+            fun normalizeManualCode(raw: String?): String? =
+                raw?.filter { !it.isWhitespace() && it != '-' }?.uppercase()?.takeIf { MANUAL_CODE.matches(it) }
+
+            fun parseHostPort(raw: String?, defaultPort: Int = 8766): Pair<String, Int>? {
+                val trimmed = raw?.trim()?.removePrefix("https://")?.removePrefix("http://")?.trimEnd('/') ?: return null
+                if (trimmed.isEmpty()) return null
+                val colon = trimmed.lastIndexOf(':')
+                val host = if (colon > 0) trimmed.substring(0, colon).trim() else trimmed
+                val port = if (colon > 0) trimmed.substring(colon + 1).trim().toIntOrNull() ?: return null else defaultPort
+                if (port !in 1..65535 || !isHostName(host)) return null
+                return host to port
+            }
+
+            fun pbkdf2Sha256(password: String, salt: String, iterations: Int = PBKDF2_ITERATIONS): ByteArray {
+                val spec = javax.crypto.spec.PBEKeySpec(password.toCharArray(), salt.toByteArray(Charsets.UTF_8), iterations, 256)
+                return javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            }
+
+            fun hmacSha256Hex(key: ByteArray, message: String): String {
+                val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+                mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+                return mac.doFinal(message.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+            }
+
+            fun deriveStep1Key(normalizedCode: String, certSha256Lower: String, clientNonce: String): ByteArray =
+                pbkdf2Sha256(normalizedCode, "PhoneBox-ManualPair-Step1-v1|${certSha256Lower.lowercase()}|$clientNonce")
+
+            fun computeClientProof(normalizedCode: String, certSha256Lower: String, clientNonce: String): String {
+                val cert = certSha256Lower.lowercase()
+                val key = deriveStep1Key(normalizedCode, cert, clientNonce)
+                return hmacSha256Hex(key, "client|$cert|$clientNonce")
+            }
+
+            fun deriveStep2Key(normalizedCode: String, certSha256Lower: String, clientNonce: String, serverNonce: String): ByteArray =
+                pbkdf2Sha256(normalizedCode, "PhoneBox-ManualPair-KDF-v1|${certSha256Lower.lowercase()}|$clientNonce|$serverNonce")
+
+            fun computeServerProof(step2Key: ByteArray, certSha256Lower: String, clientNonce: String, serverNonce: String): String =
+                hmacSha256Hex(step2Key, "server|${certSha256Lower.lowercase()}|$clientNonce|$serverNonce")
+
+            fun computeConfirmProof(step2Key: ByteArray, certSha256Lower: String, clientNonce: String, serverNonce: String): String =
+                hmacSha256Hex(step2Key, "confirm|${certSha256Lower.lowercase()}|$clientNonce|$serverNonce")
+
+            fun computeSasCode(step2Key: ByteArray, certSha256Lower: String, clientNonce: String, serverNonce: String): String {
+                val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+                mac.init(javax.crypto.spec.SecretKeySpec(step2Key, "HmacSHA256"))
+                val b = mac.doFinal("sas|${certSha256Lower.lowercase()}|$clientNonce|$serverNonce".toByteArray(Charsets.UTF_8))
+                val num = ((b[0].toInt() and 0x7F) shl 24) or ((b[1].toInt() and 0xFF) shl 16) or ((b[2].toInt() and 0xFF) shl 8) or (b[3].toInt() and 0xFF)
+                return "%06d".format(num % 1_000_000)
+            }
+
+            /**
+             * Verifies the server's `PBKDF2-HMAC-SHA256` proof against [peerCertSha256] (the actual X.509 certificate
+             * observed on the TLS socket). Returns null if the certificate or proof does not match (MITM or wrong code).
+             */
+            fun verifyServerExchange(
+                manualCodeRaw: String?,
+                peerCertSha256: String?,
+                clientNonce: String?,
+                serverNonce: String?,
+                serverProof: String?,
+                reportedFingerprint: String?,
+            ): VerifiedExchange? {
+                val code = normalizeManualCode(manualCodeRaw) ?: return null
+                val cert = peerCertSha256?.lowercase()?.takeIf { HEX_64.matches(it) } ?: return null
+                val rep = reportedFingerprint?.lowercase()?.takeIf { HEX_64.matches(it) } ?: return null
+                if (cert != rep) return null
+                val cNonce = clientNonce?.trim()?.takeIf { it.length in 16..128 } ?: return null
+                val sNonce = serverNonce?.trim()?.takeIf { it.length in 16..128 } ?: return null
+                val sProof = serverProof?.trim()?.lowercase()?.takeIf { HEX_64.matches(it) } ?: return null
+                val step2Key = deriveStep2Key(code, cert, cNonce, sNonce)
+                val expectedProof = computeServerProof(step2Key, cert, cNonce, sNonce)
+                if (!MessageDigest.isEqual(expectedProof.toByteArray(Charsets.US_ASCII), sProof.toByteArray(Charsets.US_ASCII)))
+                    return null
+                val sas = computeSasCode(step2Key, cert, cNonce, sNonce)
+                val confirm = computeConfirmProof(step2Key, cert, cNonce, sNonce)
+                return VerifiedExchange(cert, sas, confirm)
+            }
+        }
+    }
+
+    data class VerifiedExchange(val peerCertSha256: String, val sasCode: String, val confirmProof: String)
+
+    data class PendingManualPair(
+        val host: String,
+        val port: Int,
+        val pcName: String,
+        val peerCertSha256: String,
+        val sasCode: String,
+        val confirmProof: String,
+    )
+
+    sealed class ManualStageResult {
+        data class ReadyToConfirm(val pending: PendingManualPair) : ManualStageResult()
+        data class Failed(val failure: PairFailure) : ManualStageResult()
+    }
+
+    fun defaultManualHostPort(): String {
+        activePc()?.let { pc ->
+            val h = prefs.getString(foundKey(pc.id), null) ?: manualHosts(pc.id).firstOrNull() ?: pc.hosts.firstOrNull()
+            if (!h.isNullOrBlank()) return "$h:${pc.port}"
+        }
+        return "10.0.2.2:51820"
+    }
+
+    /**
+     * Probes the server's X.509 leaf certificate SHA-256 fingerprint by aborting the probe handshake inside
+     * [pinnedFactory] before any application data is sent, so no unpinned TLS connection is ever established.
+     */
+    private fun probePeerCertSha256(host: String, port: Int): String? {
+        var observed: String? = null
+        val probeFactory = pinnedFactory("") { fp -> observed = fp }
+        try {
+            java.net.Socket().use { raw ->
+                raw.connect(java.net.InetSocketAddress(host, port), 3000)
+                (probeFactory.createSocket(raw, host, port, true) as javax.net.ssl.SSLSocket).use { s ->
+                    s.soTimeout = 3000
+                    s.startHandshake()
+                }
+            }
+        } catch (_: Exception) {
+            // Expected: pinnedFactory("") throws CertificateException right after reading the leaf certificate
+        }
+        return observed?.lowercase()?.takeIf { it.length == 64 }
+    }
+
+    /**
+     * Step 1 of `S1` manual pairing: probes the server's leaf certificate SHA-256, pins to that certificate, sends
+     * `clientNonce` + `clientProof` (never sending the raw manual code over the network), and verifies the server's
+     * `PBKDF2-HMAC-SHA256` proof over the real TLS certificate before returning the 6-digit SAS code for user confirmation.
+     */
+    fun beginManualPairing(hostPortRaw: String, manualCodeRaw: String): ManualStageResult {
+        val (host, port) = PairLink.parseHostPort(hostPortRaw)
+            ?: return ManualStageResult.Failed(PairFailure.Unreachable(hostPortRaw.trim().ifEmpty { "PC" }, listOf(hostPortRaw.trim())))
+        val code = PairLink.normalizeManualCode(manualCodeRaw)
+            ?: return ManualStageResult.Failed(PairFailure.CodeRejected(host))
+        val peerCertSha256 = probePeerCertSha256(host, port)
+            ?: return ManualStageResult.Failed(PairFailure.Unreachable(host, listOf("$host:$port")))
+        val clientNonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        val clientProof = PairLink.computeClientProof(code, peerCertSha256, clientNonce)
+        val pinned = pinnedFactory(peerCertSha256)
+        var conn: HttpsURLConnection? = null
+        try {
+            val c = URL("https://$host:$port/api/pair/exchange").openConnection() as HttpsURLConnection
+            conn = c
+            c.instanceFollowRedirects = false
+            c.sslSocketFactory = pinned
+            c.hostnameVerifier = PINNED_HOSTNAME_VERIFIER
+            c.connectTimeout = 3000
+            c.readTimeout = 8000
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("X-PhoneBox-Model", deviceModel)
+            c.outputStream.use {
+                it.write(JSONObject().put("clientNonce", clientNonce).put("clientProof", clientProof).toString().toByteArray())
+            }
+            when (c.responseCode) {
+                200 -> {}
+                400, 401, 403 -> return ManualStageResult.Failed(PairFailure.CodeRejected(host))
+                else -> return ManualStageResult.Failed(PairFailure.BadAnswer(host, c.responseCode))
+            }
+            val j = JSONObject(c.inputStream.bufferedReader().readText())
+            val actualCert = (c.serverCertificates.firstOrNull() as? X509Certificate)?.encoded
+                ?.let { MessageDigest.getInstance("SHA-256").digest(it).joinToString("") { b -> "%02x".format(b) } }
+                ?: return ManualStageResult.Failed(PairFailure.WrongCertificate(host))
+            val verified = PairLink.verifyServerExchange(
+                manualCodeRaw = code,
+                peerCertSha256 = actualCert,
+                clientNonce = clientNonce,
+                serverNonce = j.optString("serverNonce"),
+                serverProof = j.optString("serverProof"),
+                reportedFingerprint = j.optString("fingerprint"),
+            ) ?: return ManualStageResult.Failed(PairFailure.WrongCertificate(host))
+            val pcName = j.optString("pc").ifBlank { host }
+            return ManualStageResult.ReadyToConfirm(
+                PendingManualPair(host, port, pcName, verified.peerCertSha256, verified.sasCode, verified.confirmProof)
+            )
+        } catch (_: javax.net.ssl.SSLException) {
+            return ManualStageResult.Failed(PairFailure.WrongCertificate(host))
+        } catch (_: Exception) {
+            return ManualStageResult.Failed(PairFailure.Unreachable(host, listOf("$host:$port")))
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
+     * Step 2 of `S1` manual pairing: after the user confirms the 6-digit SAS code, sends `confirmProof` over TLS pinned
+     * to [pending.peerCertSha256] (`POST /api/pair/confirm`), receives the session token, and saves the paired computer.
+     */
+    fun confirmManualPairing(pending: PendingManualPair): PairFailure? {
+        val pinned = pinnedFactory(pending.peerCertSha256)
+        var conn: HttpsURLConnection? = null
+        try {
+            val c = URL("https://${pending.host}:${pending.port}/api/pair/confirm").openConnection() as HttpsURLConnection
+            conn = c
+            c.instanceFollowRedirects = false
+            c.sslSocketFactory = pinned
+            c.hostnameVerifier = PINNED_HOSTNAME_VERIFIER
+            c.connectTimeout = 3000
+            c.readTimeout = 8000
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("X-PhoneBox-Model", deviceModel)
+            c.outputStream.use {
+                it.write(JSONObject().put("confirmProof", pending.confirmProof).toString().toByteArray())
+            }
+            when (c.responseCode) {
+                200 -> {}
+                400, 401, 403 -> return PairFailure.CodeRejected(pending.pcName)
+                else -> return PairFailure.BadAnswer(pending.pcName, c.responseCode)
+            }
+            val j = JSONObject(c.inputStream.bufferedReader().readText())
+            val fp = j.optString("fingerprint").lowercase()
+            if (!fp.equals(pending.peerCertSha256, ignoreCase = true))
+                return PairFailure.WrongCertificate(pending.pcName)
+            val pcName = j.optString("pc").ifBlank { pending.pcName }
+            val reportedHosts = j.optJSONArray("hosts")?.let { a -> (0 until a.length()).map { a.getString(it) } }
+                ?.filter { PairLink.isLocalAddress(it) }.orEmpty()
+            val hosts = (listOf(pending.host) + reportedHosts).distinct()
+            val reportedMacs = WakePacket.macsFrom(j.optJSONArray("macs"))
+            synchronized(pcsLock) {
+                val pc = Pc(fp, pcName, hosts, j.optInt("port", pending.port), j.getString("token"),
+                    reportedMacs ?: pcs.firstOrNull { it.id == fp }?.macs ?: emptyList())
+                savePcs(pcs.filter { it.id != pc.id } + pc, pc.id)
+                factory = null
+                preferredHost = 0
+            }
+            return null
+        } catch (_: javax.net.ssl.SSLException) {
+            return PairFailure.WrongCertificate(pending.pcName)
+        } catch (_: Exception) {
+            return PairFailure.Unreachable(pending.pcName, listOf("${pending.host}:${pending.port}"))
+        } finally {
+            conn?.disconnect()
         }
     }
 
@@ -1014,12 +1255,16 @@ class AgentLink(private val context: Context) {
         return problem
     }
 
-    private fun pinnedFactory(pin: String): SSLSocketFactory {
+    private fun pinnedFactory(pin: String): SSLSocketFactory = pinnedFactory(pin, null)
+
+    private fun pinnedFactory(pin: String, onObserved: ((String) -> Unit)?): SSLSocketFactory {
         val tm = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException()
             override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                if (chain.isEmpty()) throw CertificateException("empty certificate chain")
                 val fp = MessageDigest.getInstance("SHA-256").digest(chain[0].encoded).joinToString("") { "%02x".format(it) }
-                if (!fp.equals(pin, ignoreCase = true)) throw CertificateException("certificate does not match the paired PC")
+                onObserved?.invoke(fp)
+                if (pin.isEmpty() || !fp.equals(pin, ignoreCase = true)) throw CertificateException("certificate does not match the paired PC")
             }
             override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
         }

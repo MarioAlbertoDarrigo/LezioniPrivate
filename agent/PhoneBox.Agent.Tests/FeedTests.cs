@@ -348,7 +348,7 @@ public sealed class FeedMonitorTests : IDisposable
     private ConfigStore Config(string widgetType = "feeds", bool pageEnabled = true, string feeds = """[{"name":"Blog","url":"https://feeds.example/rss"}]""", bool open = true)
     {
         var path = Path.Combine(_dir, "config.json");
-        File.WriteAllText(path, $$"""{"feeds":{{feeds}},"pages":[{"id":"p","title":"P","enabled":{{(pageEnabled ? "true" : "false")}},"widgets":[{"id":"w","type":"{{widgetType}}","x":0,"y":0,"w":6,"h":4,"options":{"open":{{(open ? "true" : "false")}} } }]},{"id":"q","title":"Q","widgets":[{"id":"c","type":"clock","x":0,"y":0,"w":6,"h":4}]}]}""");
+        File.WriteAllText(path, $$"""{"enableOptionalInternetFeatures":true,"feeds":{{feeds}},"pages":[{"id":"p","title":"P","enabled":{{(pageEnabled ? "true" : "false")}},"widgets":[{"id":"w","type":"{{widgetType}}","x":0,"y":0,"w":6,"h":4,"options":{"open":{{(open ? "true" : "false")}} } }]},{"id":"q","title":"Q","widgets":[{"id":"c","type":"clock","x":0,"y":0,"w":6,"h":4}]}]}""");
         return new ConfigStore(path);
     }
 

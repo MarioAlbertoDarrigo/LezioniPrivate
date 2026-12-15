@@ -99,129 +99,23 @@ public sealed class MonitorAuditTests : IDisposable
         Assert.Equal("on", ChargeGuard.Decide(charge, null, switchedAt + 30_000, power, switchedAt));
     }
 
-    // ------------------------------------------------------------------ 3. CodexBar texts under a comma-decimal culture
     [Fact]
-    public void CodexBarTextsDoNotDependOnTheWindowsLocale()
-    {
-        var before = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
-            var p = CodexBar.Parse("""
-                [{"provider":"codex","usage":{"primary":{"usedPercent":12,"windowMinutes":90},"updatedAt":"2026-11-11T10:00:00Z"},"credits":{"remaining":12.5}}]
-                """).Single();
-            Assert.Equal("Credits: 12.5", p.Extra);
-            Assert.Equal("1.5-hour", p.Limits.Single().Label);
-        }
-        finally { CultureInfo.CurrentCulture = before; }
-    }
-
-    // ------------------------------------------------------------------ 4. a Claude session file whose PID now belongs to another process
-    [Fact]
-    public void ClaudeSessionFileOfAReusedPidIsNotShownAsALiveSession()
-    {
-        if (!OperatingSystem.IsWindows()) return;   // procStart is a FILETIME string on Windows ("pidDomain":"win32:...")
-        var sessions = Directory.CreateDirectory(Path.Combine(_dir, ".claude", "sessions")).FullName;
-        var pid = Environment.ProcessId;            // a live process that is not the Claude Code session that wrote the file
-        // Claude Code records the start time of its own process: this session's process started a week before the one that has the PID now
-        var started = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime().AddDays(-7);
-        File.WriteAllText(Path.Combine(sessions, pid + ".json"), JsonSerializer.Serialize(new
-        {
-            pid, sessionId = "s1", cwd = @"D:\work\demo", startedAt = new DateTimeOffset(started).ToUnixTimeMilliseconds() + 2000,
-            procStart = started.ToFileTimeUtc().ToString(CultureInfo.InvariantCulture), pidDomain = "win32:white", status = "waiting", waitingFor = "permission",
-        }));
-        Assert.Empty(SessionMonitor.ReadClaude(_dir));
-    }
-
-    // ------------------------------------------------------------------ 6. a quota window that has reset since the last reading
-    [Fact]
-    public void QuotaLimitWhoseWindowHasResetIsNotReportedAsUsedUp()
-    {
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        // Codex: the last rollout record said 100 % of the 5-hour window, resetting two hours ago; nothing was written since
-        // (nobody runs Codex while the panel says the limit is reached)
-        var codex = new QuotaProvider("codex", "Codex", "Plus",
-            [new QuotaLimit("5-hour", 100, now - 2 * 3600_000, 18000, "critical"), new QuotaLimit("Weekly", 40, now + 3 * 86400_000L, 604800, "normal")],
-            "Limit reached", now - 7 * 3600_000, null);
-        var monitor = new QuotaMonitor(NullLogger<QuotaMonitor>.Instance);
-        typeof(QuotaMonitor).GetField("_codex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(monitor, codex);
-
-        var shown = monitor.Snapshot().Single(p => p.Id == "codex");
-        var session = shown.Limits.Single(l => l.Label == "5-hour");
-        Assert.Equal(0, session.Percent);                         // the window started over at its reset time
-        Assert.DoesNotContain("Limit reached", shown.Extra ?? "");
-        Assert.Equal(40, shown.Limits.Single(l => l.Label == "Weekly").Percent);
-    }
-
-    [Fact]
-    public void CodexRolloutsUnderOneMegabyteDoNotDropFirstLineTurnContextOrRateLimits()
-    {
-        var readUsage = typeof(QuotaMonitor).GetMethod("ReadCodexUsage", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var lastLineWith = typeof(QuotaMonitor).GetMethod("LastLineWith", BindingFlags.Static | BindingFlags.NonPublic)!;
-
-        var usageFile = Path.Combine(_dir, "rollout-line0.jsonl");
-        File.WriteAllText(usageFile, string.Join('\n',
-            """{"type":"turn_context","payload":{"model":"gpt-5","effort":"high"}}""",
-            """{"timestamp":"2026-11-17T10:00:00Z","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":1200}}}}""") + "\n", Encoding.UTF8);
-
-        var usage = (CodexUsage?)readUsage.Invoke(null, [usageFile]);
-        Assert.NotNull(usage);
-        Assert.Equal("gpt-5", usage!.Model);
-        Assert.Equal("high", usage.Effort);
-
-        var rateFile = Path.Combine(_dir, "rollout-rate0.jsonl");
-        File.WriteAllText(rateFile, """{"payload":{"rate_limits":{"primary":{"used_percent":42,"window_minutes":300}}}}""" + "\n", Encoding.UTF8);
-        Assert.NotNull(lastLineWith.Invoke(null, [rateFile, "\"rate_limits\""]));
-    }
-
-    [Fact]
-    public void ProcessDetailToleratesDuplicateSessionPidsAndLocksAgentProcess()
+    public void ProcessDetailLocksAgentProcess()
     {
         var selfProc = System.Diagnostics.Process.GetCurrentProcess();
         var pid = selfProc.Id;
-        var sessionMon = new SessionMonitor(NullLogger<SessionMonitor>.Instance)
-        {
-            Sessions =
-            [
-            new AgentSession("claude:s1", "claude", "older", "demo", "idle", null, 1000, 500, Pid: pid),
-            new AgentSession("claude:s2", "claude", "newest", "demo", "busy", null, 5000, 500, Pid: pid),
-            ],
-        };
-        var procMon = new ProcessMonitor(NullLogger<ProcessMonitor>.Instance, sessionMon);
+        var procMon = new ProcessMonitor(NullLogger<ProcessMonitor>.Instance);
         var detail = procMon.Detail(selfProc.ProcessName);
         var inst = Assert.Single(detail.Instances, i => i.Pid == pid);
-        Assert.Equal("newest", inst.Session);
+        Assert.Null(inst.Session);
         Assert.True(inst.Locked);
-        // the group lock depends on every same-name process (another test host may be running), so only check that it
-        // follows the instances it was computed from
         if (detail.Instances.All(i => i.Locked)) Assert.True(detail.Locked);
-    }
-
-    [Fact]
-    public void CodexProjectComesFromALongOrBomPrefixedFirstRecordAndWaitsForAnIncompleteOne()
-    {
-        var readCwd = typeof(SessionMonitor).GetMethod("ReadCodexMetadata", BindingFlags.Static | BindingFlags.NonPublic)!;
-        string Cwd(byte[] content)
-        {
-            var file = Path.Combine(_dir, $"rollout-{Guid.NewGuid():N}.jsonl");
-            File.WriteAllBytes(file, content);
-            return ((ValueTuple<string, bool>)readCwd.Invoke(null, [file])!).Item1;
-        }
-        static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
-        const string Meta = """{"type":"session_meta","payload":{"cwd":"/work/demo","instructions":"__PAD__"}}""";
-
-        // base instructions and tool definitions can make the first record longer than 64 KiB
-        var longMeta = Meta.Replace("__PAD__", new string('x', 70 * 1024));
-        Assert.Equal("/work/demo", Cwd(Utf8(longMeta + "\n{\"type\":\"event_msg\"}\n")));
-        Assert.Equal("/work/demo", Cwd([0xEF, 0xBB, 0xBF, .. Utf8(Meta.Replace("__PAD__", "") + "\n")]));
-        // still being written: nothing yet, so the next poll reads it again
-        Assert.Equal("", Cwd(Utf8(longMeta)));
     }
 
     [Fact]
     public void ColdProcessIconDoesNotCacheNullAndShortenArgsHandlesTabSeparators()
     {
-        var procMon = new ProcessMonitor(NullLogger<ProcessMonitor>.Instance, new SessionMonitor(NullLogger<SessionMonitor>.Instance));
+        var procMon = new ProcessMonitor(NullLogger<ProcessMonitor>.Instance);
         const string missing = "missing-proc-f390";
         Assert.Null(procMon.Icon(missing));
         var iconsField = typeof(ProcessMonitor).GetField("_icons", BindingFlags.Instance | BindingFlags.NonPublic)!;

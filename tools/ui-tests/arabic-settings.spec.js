@@ -59,8 +59,8 @@ test('Arabic rule presets and Webhooks examples preserve their technical values'
   await openSettings(page, 'rules');
   await expect(page.locator('#rules h3').first()).toHaveText('إضافة قاعدة');
   await expect(page.getByRole('button', { name: /بطارية الفأرة/ })).toBeVisible();
-  await page.getByRole('button', { name: /تجاوز حد الاستخدام/ }).click();
-  await expect(page.locator('#ruleList .rule').last().locator('input[type="number"]').filter({ visible: true }).first()).toHaveValue('80');
+  await page.getByRole('button', { name: /ارتفاع استخدام المعالج/ }).click();
+  await expect(page.locator('#ruleList .rule').last().locator('input[type="number"]').filter({ visible: true }).first()).toHaveValue('90');
   await page.evaluate(() => { location.hash = 'webhooks'; });
   await expect(page.locator('#whExamples code').first()).toHaveCSS('direction', 'ltr');
   await expect(page.locator('#whExamples code').first()).toContainText('/api/push/temperature -d 21.5');

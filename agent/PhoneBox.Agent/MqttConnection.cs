@@ -141,8 +141,13 @@ public sealed class MqttConnection(ConfigStore config, ILogger<MqttConnection> l
         string? previous = null; // the settings of the previous attempt
         while (!ct.IsCancellationRequested)
         {
-            var cfg = config.Get().Mqtt;
+            var allCfg = config.Get();
+            var cfg = allCfg.Mqtt;
             if (!cfg.Configured) { _status = new(Off, null, null); wait = first; lastKind = null; previous = null; await Pause(TimeSpan.FromSeconds(2), null, ct); continue; }
+            if (MqttConfig.CleanHost(cfg.Host) is { } cleanHost && !await NetworkGuard.CanConnectAsync(allCfg, cleanHost, ct))
+            {
+                _status = new(Off, null, null); wait = first; lastKind = null; previous = null; await Pause(TimeSpan.FromSeconds(2), null, ct); continue;
+            }
             var signature = Signature(cfg);
             // new settings start over, however they were noticed (a change in the last half second of a pause is not): the
             // wait is the short one again and their first failure is logged even if the old settings failed the same way
@@ -332,13 +337,17 @@ public sealed class MqttConnection(ConfigStore config, ILogger<MqttConnection> l
     private static string ClientIdOf(MqttConfig cfg) => cfg.ClientId ?? "phonebox-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Environment.MachineName)))[..8].ToLowerInvariant();
 
     /// <summary>Settings › Test connection: connects once with these settings, then disconnects. Its client id differs from the real connection's, so the broker does not drop that one.</summary>
-    public static async Task<MqttTestResult> TestAsync(MqttConfig cfg, CancellationToken ct)
+    public static async Task<MqttTestResult> TestAsync(
+        MqttConfig cfg,
+        CancellationToken ct,
+        AgentConfig? agentConfig = null,
+        Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? resolve = null)
     {
         if (cfg.Host is null) return new(false, "config");
         await TestGate.WaitAsync(ct);
         try
         {
-            using var client = await OpenAsync(cfg, "-test", ct);
+            using var client = await OpenAsync(cfg, "-test", ct, agentConfig: agentConfig, resolve: resolve);
             if (client.IsConnected)
             {
                 using var closing = new CancellationTokenSource(TimeSpan.FromSeconds(2));
@@ -352,10 +361,34 @@ public sealed class MqttConnection(ConfigStore config, ILogger<MqttConnection> l
     }
 
     /// <summary>A connected client. Throws <see cref="MqttFailure"/> (a kind only) when the connection cannot be made.</summary>
-    internal static async Task<IMqttClient> OpenAsync(MqttConfig cfg, string idSuffix, CancellationToken ct, Action<IMqttClient>? attach = null, MqttTrust? trust = null)
+    internal static async Task<IMqttClient> OpenAsync(
+        MqttConfig cfg,
+        string idSuffix,
+        CancellationToken ct,
+        Action<IMqttClient>? attach = null,
+        MqttTrust? trust = null,
+        AgentConfig? agentConfig = null,
+        Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? resolve = null)
     {
         // the saved text may be anything (a pasted mqtt:// address): only a plain host name or IP address is connected to
-        if (MqttConfig.CleanHost(cfg.Host) is null) throw new MqttFailure("config");
+        if (MqttConfig.CleanHost(cfg.Host) is not { } host) throw new MqttFailure("config");
+        System.Net.IPAddress verifiedIp;
+        try
+        {
+            var allowInternet = agentConfig is null ? NetworkGuard.IsInternetAllowed(null) : NetworkGuard.IsInternetAllowed(agentConfig);
+            if (agentConfig is null && NetworkGuard.CurrentResolver == NetworkGuard.DefaultDnsResolveAsync && resolve is null)
+                allowInternet = true;
+            var addresses = await NetworkGuard.ResolveAddressesAsync(host, allowInternet, resolve, ct);
+            verifiedIp = addresses[0];
+        }
+        catch (SocketException)
+        {
+            throw new MqttFailure("dns");
+        }
+        catch (NetworkGuard.NotLocalException)
+        {
+            throw new MqttFailure("notLocal");
+        }
         trust ??= new MqttTrust(cfg);
         var client = new MqttClientFactory().CreateMqttClient();
         try
@@ -363,7 +396,8 @@ public sealed class MqttConnection(ConfigStore config, ILogger<MqttConnection> l
             attach?.Invoke(client);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(ConnectTimeout);
-            var result = await client.ConnectAsync(Options(cfg, idSuffix, trust), timeout.Token);
+            NetworkGuard.RecordSocketConnect(new System.Net.IPEndPoint(verifiedIp, cfg.Port));
+            var result = await client.ConnectAsync(Options(cfg, idSuffix, trust, verifiedIp), timeout.Token);
             // a broker that refuses the login answers with a code instead of failing the call
             if (result.ResultCode != MqttClientConnectResultCode.Success) throw new MqttFailure(KindOf(result.ResultCode));
             return client;
@@ -376,7 +410,7 @@ public sealed class MqttConnection(ConfigStore config, ILogger<MqttConnection> l
         }
     }
 
-    internal static MqttClientOptions Options(MqttConfig cfg, string idSuffix, MqttTrust trust)
+    internal static MqttClientOptions Options(MqttConfig cfg, string idSuffix, MqttTrust trust, System.Net.IPAddress? verifiedIp = null)
     {
         var id = ClientIdOf(cfg);
         var b = new MqttClientOptionsBuilder()
@@ -391,12 +425,13 @@ public sealed class MqttConnection(ConfigStore config, ILogger<MqttConnection> l
             b.WithWillTopic(topic).WithWillPayload(cfg.WillPayload ?? "").WithWillRetain(cfg.WillRetain)
                 .WithWillQualityOfServiceLevel((MqttQualityOfServiceLevel)cfg.WillQos);
         var host = MqttConfig.CleanHost(cfg.Host)!;
+        var targetHost = verifiedIp?.ToString() ?? host;
         if (cfg.Transport == MqttConfig.WebSocket)
         {
-            var name = host.Contains(':') ? $"[{host}]" : host;
+            var name = targetHost.Contains(':') ? $"[{targetHost}]" : targetHost;
             b.WithWebSocketServer(w => w.WithUri($"{(cfg.Tls ? "wss" : "ws")}://{name}:{cfg.Port}{cfg.WebSocketPath}"));
         }
-        else b.WithTcpServer(host, cfg.Port);
+        else b.WithTcpServer(targetHost, cfg.Port);
         if (cfg.Tls) b.WithTlsOptions(t => t.UseTls().WithCertificateValidationHandler(trust.Validate));
         return b.Build();
     }

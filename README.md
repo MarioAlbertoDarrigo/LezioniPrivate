@@ -44,7 +44,7 @@ Progettato per funzionare <b>100% offline</b>, con accesso a internet limitato a
 </p>
 
 <p align="center"><img src="docs/hero-0.6.png" width="900" alt="PhoneBox"><br>
-<sub>Plancia touch PhoneBox con layout a card personalizzabile (**163 widgets**, **33 templates** nel catalogo base upstream).</sub></p>
+<sub>Plancia touch PhoneBox con layout a card personalizzabile (**158 widgets**, **29 templates**).</sub></p>
 
 ---
 
@@ -56,17 +56,11 @@ Questo repository è un fork personalizzato di [`ersinkoc/phonebox`](https://git
 - **Telefono di test: Emulatore Android e Android 5.0+ (API 21)**: l'app Android (`Kotlin + WebView`, `minSdk = 21`) può essere provata direttamente nell'**Emulatore Android** su macOS oppure installata tramite sideload APK su telefoni fisici Android 5.0+.
 - **Connessione USB (`adb reverse`) e Wi-Fi locale (LAN)**: entrambe le modalità sono supportate e documentate nell'MVP, incluso il caso dell'emulatore Android collegato via `adb reverse` o tramite rete virtuale verso l'host macOS (`10.0.2.2` / IP LAN).
 - **Politica Internet / Offline**: tutte le funzionalità dell'MVP operano **offline** e **nessun dato esce dalla rete locale**, con le sole eccezioni del **Meteo** (opzionale e disattivabile, mediato dall'agent desktop) e, nel futuro Backlog post-MVP, dei moduli **Cursor** (Cloud Agents API) e **Grok Bot** (lancio routine via webhook + apertura app), che saranno accesi di default ma sempre disattivabili dalle impostazioni.
+- **Sicurezza dei Comandi e degli Eseguibili Esterni**: ogni comando da terminale o eseguibile esterno (così come `Sospendi`, `Riavvia`, `Spegni il Mac` e `Termina` processo) **chiede sempre conferma (tocco per armare, poi conferma entro 30 s)** tramite challenge/lease monouso emessa dal server.
 
 ---
 
-## Sincronizzazione con Upstream (`ersinkoc/phonebox`)
-
-Per configurare il remote `upstream` e sincronizzare periodicamente questo repository con [`ersinkoc/phonebox`](https://github.com/ersinkoc/phonebox) preservando la storia Git:
-
-```bash
-git remote add upstream https://github.com/ersinkoc/phonebox.git
-git fetch upstream --tags
-```
+## Sincronizzazione con Upstream
 
 La procedura passo-passo per aggiornare il fork e verificare i controlli è documentata in [`docs/UPSTREAM_SYNC.md`](docs/UPSTREAM_SYNC.md).
 
@@ -190,7 +184,7 @@ Apri quindi <http://127.0.0.1:8790/panel/> (pannello) oppure <http://127.0.0.1:8
 | [`ROADMAP.md`](ROADMAP.md) | Obiettivi dell'MVP (macOS, Emulatore Android, offline-first, meteo opzionale con switch, azioni rapide, media, Pomodoro, processi, schermata Licenze) e Backlog futuro (Cursor Cloud Agents API, Grok Bot) |
 | [`docs/ANALISI_FORK.md`](docs/ANALISI_FORK.md) | Analisi tecnica di cosa è già presente nel commit upstream `46f72ad2` (`v0.11.2` + 2 commit), cosa manca per l'MVP e audit riga per riga di file locali, token e chiamate Internet |
 | [`docs/SICUREZZA.md`](docs/SICUREZZA.md) | Specifica del log di sicurezza JSONL (`security-rejections.jsonl`), rotazione, anti-injection e lista dichiarata di domini, endpoint, dati inviati e toggle |
-| [`docs/UPSTREAM_SYNC.md`](docs/UPSTREAM_SYNC.md) | Istruzioni per configurare il remote `upstream` e sincronizzarsi con `ersinkoc/phonebox` |
+| [`docs/UPSTREAM_SYNC.md`](docs/UPSTREAM_SYNC.md) | Istruzioni per configurare il remote `upstream` e sincronizzare il fork |
 | [`NOTICE`](NOTICE) | Avvisi di copyright (`Ersin KOÇ` e `Mario Alberto D'Arrigo`) e piano di inclusione nelle build APK e desktop |
 | [`LICENSE`](LICENSE) | Licenza MIT originale |
 | [`docs/SETUP.md`](docs/SETUP.md) | Guida storica upstream a installazione e connessioni |

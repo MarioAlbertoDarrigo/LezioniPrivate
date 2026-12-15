@@ -44,7 +44,8 @@ public sealed class GitHubStarsTests : IDisposable
     }
 
     private static string Config(string widgets, bool enabled = true) => $$"""
-        { "pages": [ { "id": "p", "title": "P", "enabled": {{(enabled ? "true" : "false")}}, "widgets": [ {{widgets}} ] },
+        { "enableOptionalInternetFeatures": true,
+          "pages": [ { "id": "p", "title": "P", "enabled": {{(enabled ? "true" : "false")}}, "widgets": [ {{widgets}} ] },
                      { "id": "q", "title": "Q", "widgets": [ { "type": "clock", "x": 0, "y": 0, "w": 4, "h": 3 } ] } ] }
         """;
 

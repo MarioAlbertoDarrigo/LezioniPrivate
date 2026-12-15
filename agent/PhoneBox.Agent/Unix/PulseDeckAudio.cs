@@ -107,7 +107,7 @@ internal sealed partial class PulseDeckAudio(Func<IReadOnlyList<string>, string?
             // No "--" is needed before a device name: pactl parses its options with getopt_long("+s:n:…"), which stops at
             // the command word, so a name that starts with "-" is taken as the name. A "--" after the command would itself
             // be taken as the name.
-            var psi = new ProcessStartInfo(path);
+            var psi = ToolProcess.CreateLocalStartInfo(path);
             foreach (var a in args) psi.ArgumentList.Add(a);
             psi.Environment["LC_ALL"] = "C"; // field names in English, values (names, titles) still UTF-8
             var result = Task.Run(() => ToolProcess.RunAsync(psi, TimeSpan.FromMilliseconds(TimeoutMs), CancellationToken.None))

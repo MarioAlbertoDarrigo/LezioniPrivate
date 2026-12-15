@@ -6,7 +6,7 @@ using Xunit;
 public sealed class ProcessMonitorTests
 {
     private static ProcessMonitor NewMonitor() =>
-        new(NullLogger<ProcessMonitor>.Instance, new SessionMonitor(NullLogger<SessionMonitor>.Instance));
+        new(NullLogger<ProcessMonitor>.Instance);
 
     private static void SampleTwice(ProcessMonitor mon)
     {

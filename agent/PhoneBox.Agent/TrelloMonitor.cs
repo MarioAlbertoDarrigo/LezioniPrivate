@@ -55,7 +55,7 @@ public sealed class TrelloMonitor : BackgroundService
     internal Action<Uri> Opener { get; init; } = FeedMonitor.OpenInBrowser;
 
     public TrelloMonitor(ConfigStore config, ILogger<TrelloMonitor> log)
-        : this(config, log, new HttpClientHandler { AllowAutoRedirect = false }, TimeProvider.System) { }
+        : this(config, log, NetworkGuard.CreateHttpHandler(() => NetworkGuard.IsInternetAllowed(config.Get())), TimeProvider.System) { }
 
     /// <summary>No redirects: the key and the token go to api.trello.com and nowhere else.</summary>
     internal TrelloMonitor(ConfigStore config, ILogger<TrelloMonitor> log, HttpMessageHandler handler, TimeProvider time)
@@ -63,7 +63,7 @@ public sealed class TrelloMonitor : BackgroundService
         _config = config;
         _log = log;
         _time = time;
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
+        _http = NetworkGuard.WrapHttpClient(handler, timeout: TimeSpan.FromSeconds(20), maxResponseBufferBytes: 4 * 1024 * 1024);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
     }
 
@@ -97,14 +97,14 @@ public sealed class TrelloMonitor : BackgroundService
 
     private static string AccountOf(AgentConfig c) => (c.Trello.Key ?? "") + ":" + (c.Trello.Token ?? "");
 
-    private static bool IsActive(AgentConfig c, string account) => c.Trello.Enabled && Wanted(c) && AccountOf(c) == account;
+    private static bool IsActive(AgentConfig c, string account) => NetworkGuard.IsInternetAllowed(c) && c.Trello.Enabled && Wanted(c) && AccountOf(c) == account;
 
     /// <summary>The cached snapshot for the phone; never calls Trello. Empty while Trello is off or unused, or after the key or token changed.</summary>
     public TrelloSnapshot Snapshot()
     {
         var c = _config.Get();
         var published = _published;
-        return c.Trello.Enabled && Wanted(c) && published.Account == AccountOf(c) ? published.Value : Empty(null);
+        return NetworkGuard.IsInternetAllowed(c) && c.Trello.Enabled && Wanted(c) && published.Account == AccountOf(c) ? published.Value : Empty(null);
     }
 
     /// <summary>
@@ -166,7 +166,7 @@ public sealed class TrelloMonitor : BackgroundService
     internal async Task Tick(CancellationToken ct)
     {
         var c = _config.Get();
-        if (!c.Trello.Enabled || !Wanted(c))
+        if (!NetworkGuard.IsInternetAllowed(c) || !c.Trello.Enabled || !Wanted(c))
         {
             Reset(null);
             return;

@@ -46,7 +46,7 @@ Funzionamento offline-first; accesso a internet ammesso solo per funzioni opzion
 <sub>Layout di esempio con dati dimostrativi.</sub></p>
 
 Consulta il [`README.md`](../README.md) principale (in italiano) per le istruzioni complete su:
-- Configurazione del remote `upstream` e sincronizzazione con `ersinkoc/phonebox` (importato da `upstream/main` al commit `46f72ad2d6a7ddf9514c988037e67589b6cc795b`, ovvero `v0.11.2` + 2 commit).
+- Configurazione del remote `upstream` e sincronizzazione con `MarioAlbertoDarrigo/LezioniPrivate` (importato da `upstream/main` al commit `46f72ad2d6a7ddf9514c988037e67589b6cc795b`, ovvero `v0.11.2` + 2 commit).
 - Compilazione ed esecuzione dell'agent desktop (`.NET 10`) su **macOS** (`osx-arm64` e `osx-x64`).
 - Compilazione dell'APK Android (`Kotlin + WebView`, `minSdk = 21`) e avvio dell'**Emulatore Android** su macOS.
 - Collegamento tramite **USB (`adb reverse`)** e **Wi-Fi locale** (incluso `10.0.2.2` / IP LAN per l'emulatore).

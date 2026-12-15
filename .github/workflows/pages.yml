@@ -1,11 +1,15 @@
 name: pages
 
 # Publishes the live web demo (the real panel and settings page with made-up data) to GitHub Pages.
+# Manual-only (workflow_dispatch with explicit PUBLISH confirmation guard).
 on:
-  push:
-    branches: [main]
-    paths: ['android/app/src/main/assets/www/**', 'agent/PhoneBox.Agent/settings.html', 'agent/PhoneBox.Agent/*.json', 'agent/PhoneBox.Agent/PhoneBox.Agent.csproj', 'tools/pages/**', '.github/workflows/pages.yml']
   workflow_dispatch:
+    inputs:
+      confirm_publish:
+        description: Type PUBLISH to confirm manual GitHub Pages deployment
+        type: string
+        required: true
+        default: ""
 
 permissions:
   contents: read
@@ -18,6 +22,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: inputs.confirm_publish == 'PUBLISH'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -35,8 +40,6 @@ jobs:
           path: ${{ runner.temp }}/artifact.tar
           retention-days: 1
           if-no-files-found: error
-      # Right after the upload the artifact listing sometimes comes back empty ("No artifacts named github-pages were
-      # found", 2 of ~10 runs in 2026-11), although the upload succeeded. Give it a moment and deploy once more.
       - id: deploy
         continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

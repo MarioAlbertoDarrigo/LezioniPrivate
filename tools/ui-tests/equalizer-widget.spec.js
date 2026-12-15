@@ -101,7 +101,7 @@ test('the PipeWire-missing message and the control option are translated in ever
   // catalog: neither can be left in English in any of the 24 interface languages
   const fs = require('fs'), path = require('path');
   const dir = path.join(__dirname, '..', '..', 'android', 'app', 'src', 'main', 'assets', 'www');
-  const files = fs.readdirSync(dir).filter((f) => /^locale-(?!zz-|workbuddy).*\.js$/.test(f));
+  const files = fs.readdirSync(dir).filter((f) => /^locale-(?!zz-).*\.js$/.test(f));
   for (const key of ['The equalizer needs PipeWire (pipewire, pw-cli, pw-dump and pactl)', 'Allow turning the equalizer on and changing it from the phone']) {
     const values = [];
     for (const f of files) {

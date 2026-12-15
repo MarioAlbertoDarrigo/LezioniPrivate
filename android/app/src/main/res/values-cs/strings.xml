@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">Poslední oznámení se do Macu nedostalo; uchovává se dvě minuty</string>
     <string name="bridge_access_idle">Přístup k oznámením je povolen, ale Android ještě nespustil naslouchání. Otevřete tuto obrazovku znovu nebo zkontrolujte nastavení baterie PhoneBoxu.</string>
     <string name="no_clock_app">Nenašla se žádná aplikace hodin</string>
+    <string name="licenses_short">Licence</string>
+    <string name="licenses_button">Open-source licence</string>
+    <string name="pair_manual_button">Ruční kód (IP:port + 8 znaků)</string>
+    <string name="pair_manual_short">Ruční kód</string>
+    <string name="pair_manual_host_label">Hostitel / IP a port:</string>
+    <string name="pair_manual_code_label">Jednorázový ruční kód (8 znaků, 5 min, max. 5 pokusů):</string>
+    <string name="pair_apk_ci_note">Poznámka: zatím nejsou vydána žádná veřejná vydání; testovací APK stáhněte z artefaktů CI (GitHub Actions).</string>
+    <string name="pair_sas_message">Před potvrzením zkontrolujte, zda počítač zobrazuje 6místný potvrzovací kód %1$s pro %2$s (%3$s).</string>
 </resources>

@@ -519,22 +519,26 @@ test('Process Manager End button keeps button semantics, announces armed state v
   await expect(armStatus).toHaveAttribute('role', 'status');
   await expect(armStatus).toHaveAttribute('aria-live', 'polite');
 
-  // First tap: arms the button, keeps button semantics (no role="status" on button), announces in #armStatus, and sends NO kill request
+  // First tap: arms the button via ?arm=true, keeps button semantics (no role="status" on button), announces in #armStatus, and sends NO actual kill execution without lease
   await endBtn.click();
   await expect(endBtn).toHaveClass(/\barmed\b/);
   expect(await endBtn.getAttribute('role')).toBeNull();
   await expect(endBtn).toHaveAttribute('aria-label', 'Conferma');
   await expect(endBtn).toHaveText('Conferma');
   await expect(armStatus).toHaveText('Conferma');
-  expect(await page.evaluate(() => window.__killCalls)).toEqual([]);
+  const callsAfterArm = await page.evaluate(() => window.__killCalls);
+  expect(callsAfterArm.length).toBe(1);
+  expect(callsAfterArm[0]).toContain('arm=true');
 
   const endBox = await endBtn.boundingBox();
   expect(endBox.width).toBeGreaterThanOrEqual(48);
   expect(endBox.height).toBeGreaterThanOrEqual(48);
 
-  // Second tap within 3.5s: executes kill action and clears announcement
+  // Second tap within 3.5s: consumes lease to execute kill action and clears announcement
   await endBtn.click();
-  await expect.poll(() => page.evaluate(() => window.__killCalls.length)).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.__killCalls.length)).toBe(2);
+  const callsAfterConfirm = await page.evaluate(() => window.__killCalls);
+  expect(callsAfterConfirm[1]).toContain('lease=');
   await expect(armStatus).toHaveText('');
 });
 
@@ -546,11 +550,11 @@ test('default config files enable home, system, procs, deck, music, focus, disab
   for (const name of files) {
     const cfg = parseJsonc(path.join(AGENT_DIR, name));
     const enabled = cfg.pages.filter((p) => p.enabled !== false).map((p) => p.template);
-    const disabled = cfg.pages.filter((p) => p.enabled === false).map((p) => p.template);
+    const allTemplates = cfg.pages.map((p) => p.template);
 
     expect(enabled, `${name} enabled pages`).toEqual(['home', 'system', 'procs', 'deck', 'music', 'focus']);
-    expect(disabled, `${name} disabled pages`).toContain('ai');
-    expect(disabled, `${name} disabled pages`).toContain('work');
+    expect(allTemplates, `${name} omits ai`).not.toContain('ai');
+    expect(allTemplates, `${name} omits work`).not.toContain('work');
   }
 
   // Every widget on every template has w >= 2 (no 1x1 compressed interactive widgets)

@@ -16,7 +16,7 @@ test('the index groups every general setting under its area', async ({ page }) =
     'Layout', 'Widgets & data', 'Connections', 'Device', 'AI agents', 'System',
   ]);
   // a floor, so a card that disappears from the page is still noticed
-  expect(await cardCount(page)).toBeGreaterThanOrEqual(44);
+  expect(await cardCount(page)).toBeGreaterThanOrEqual(42);
   await expect(generalCards(page)).toHaveCount(await cardCount(page));
   // One row per card in the DOM, and each row sits in the area its card declares.
   await expect(page.locator('#nav .idx-group[data-area="device"] a[data-slug]')).toHaveCount(10);

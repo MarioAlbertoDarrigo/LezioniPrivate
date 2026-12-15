@@ -39,21 +39,15 @@ public static class WidgetFeedProxy
 
     private static HttpClient CreateHttpClient()
     {
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            UseProxy = false,
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-            ConnectTimeout = TimeSpan.FromSeconds(8),
-            ConnectCallback = async (ctx, token) =>
+        var handler = NetworkGuard.CreateCustomSocketsHttpHandler(
+            connectCallback: async (ctx, token) =>
             {
-                var addresses = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, token);
-                var publicIps = addresses.Where(IsPublicAddress)
+                var addresses = await NetworkGuard.CurrentResolver(ctx.DnsEndPoint.Host, token);
+                if (addresses.Length == 0 || !addresses.All(IsPublicAddress))
+                    throw new HttpRequestException("Refused non-public address for feed host");
+                var publicIps = addresses
                     .OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)
                     .ToArray();
-                if (publicIps.Length == 0)
-                    throw new HttpRequestException("Refused non-public address for feed host");
                 Exception? last = null;
                 foreach (var publicIp in publicIps)
                 {
@@ -61,9 +55,11 @@ public static class WidgetFeedProxy
                     Socket? socket = null;
                     try
                     {
-                        socket = new Socket(publicIp.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                        await socket.ConnectAsync(new IPEndPoint(publicIp, ctx.DnsEndPoint.Port), token);
-                        return new NetworkStream(socket, ownsSocket: true);
+                        var ep = new IPEndPoint(publicIp, ctx.DnsEndPoint.Port);
+                        socket = NetworkGuard.CreateRawSocket(publicIp.AddressFamily);
+                        NetworkGuard.RecordSocketConnect(ep);
+                        await socket.ConnectAsync(ep, token);
+                        return NetworkGuard.WrapNetworkStream(socket, ownsSocket: true);
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested)
                     {
@@ -78,8 +74,9 @@ public static class WidgetFeedProxy
                 }
                 throw last ?? new HttpRequestException("Could not connect to feed host");
             },
-        };
-        return new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
+            connectTimeout: TimeSpan.FromSeconds(8),
+            decompression: DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli);
+        return NetworkGuard.WrapHttpClient(handler, timeout: Timeout.InfiniteTimeSpan, disposeHandler: true);
     }
 
     public static bool TryValidateTarget(string? rawUrl, out Uri? target)
@@ -136,6 +133,22 @@ public static class WidgetFeedProxy
         return false;
     }
 
+    public static bool IsWeatherHost(Uri target) =>
+        target.Host.Equals("api.open-meteo.com", StringComparison.OrdinalIgnoreCase)
+        || target.Host.Equals("air-quality-api.open-meteo.com", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsAllowedByConfig(Uri target, AgentConfig config) =>
+        config.EnableOptionalInternetFeatures && (!IsWeatherHost(target) || config.WeatherEnabled);
+
+    public static Task<IResult> FetchAsync(string? rawUrl, AgentConfig config, CancellationToken ct, HttpClient? client = null)
+    {
+        if (!TryValidateTarget(rawUrl, out var target) || target is null)
+            return Task.FromResult(Results.BadRequest(new { error = "Disallowed or invalid feed URL" }));
+        if (!IsAllowedByConfig(target, config))
+            return Task.FromResult(Results.Json(new { error = "Optional internet features are disabled in the settings" }, statusCode: StatusCodes.Status403Forbidden));
+        return FetchAsync(rawUrl, ct, client);
+    }
+
     public static async Task<IResult> FetchAsync(string? rawUrl, CancellationToken ct, HttpClient? client = null)
     {
         if (!TryValidateTarget(rawUrl, out var target) || target is null)
@@ -148,7 +161,7 @@ public static class WidgetFeedProxy
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, target);
             // CoinGecko answers 403 to a request without one, so a phone with no internet of its own got no prices
-            req.Headers.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version} (+https://github.com/ersinkoc/phonebox)");
+            req.Headers.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version} (+https://github.com/MarioAlbertoDarrigo/LezioniPrivate)");
             using var res = await (client ?? SharedClient).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             var code = (int)res.StatusCode;
             if (code is >= 300 and < 400)

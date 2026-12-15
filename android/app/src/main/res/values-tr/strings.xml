@@ -54,4 +54,12 @@
     <string name="bridge_last_failed">Son bildirim Mac\'e ulaşamadı; iki dakika saklanır</string>
     <string name="bridge_access_idle">Bildirim erişimine izin verildi, ancak Android dinleyiciyi henüz başlatmadı. Bu ekranı tekrar açın veya PhoneBox\'ın pil ayarını kontrol edin.</string>
     <string name="no_clock_app">Saat uygulaması bulunamadı</string>
+    <string name="licenses_short">Lisanslar</string>
+    <string name="licenses_button">Açık kaynak lisansları</string>
+    <string name="pair_manual_button">Manuel kod (IP:port + 8 karakter)</string>
+    <string name="pair_manual_short">Manuel kod</string>
+    <string name="pair_manual_host_label">Aracı sunucu / IP ve port:</string>
+    <string name="pair_manual_code_label">Tek kullanımlık manuel kod (8 karakter, 5 dk, en fazla 5 deneme):</string>
+    <string name="pair_apk_ci_note">Not: henüz herkese açık sürüm yayımlanmadı; test APK dosyasını GitHub Actions CI yapıtlarından indirin.</string>
+    <string name="pair_sas_message">Onaylamadan önce bilgisayarın %2$s (%3$s) için 6 haneli %1$s onay kodunu gösterdiğini doğrulayın.</string>
 </resources>
